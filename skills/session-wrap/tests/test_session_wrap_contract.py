@@ -71,7 +71,10 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("说人话", SKILL)
         self.assertIn("每条一行短句，空区块省略", SKILL)
         self.assertIn("第一轮尽量控制在半屏以内", SKILL)
-        self.assertIn("两边不重复列选项", SKILL)
+        self.assertIn("正文必给清单", SKILL)
+        self.assertIn("始终在正文用简明编号列出选项与推荐，不单靠结构化提问工具承载", SKILL)
+        self.assertNotIn("两边不重复列选项", SKILL)
+        self.assertIn("始终在正文用简明编号直接列出选项与推荐，不单靠结构化提问工具承载", PLAN)
         self.assertIn("第一轮不下结束结论", SKILL)
         self.assertIn("用一句大白话交代现状并点明四种终态之一", SKILL)
         for verdict in ("**彻底收工**", "**本地收尾、剩外部等待**", "**已暂停挂起**", "**已确认中止**"):
