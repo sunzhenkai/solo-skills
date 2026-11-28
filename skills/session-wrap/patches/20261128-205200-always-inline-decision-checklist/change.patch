@@ -1,0 +1,75 @@
+diff --git a/skills/session-wrap/SKILL.md b/skills/session-wrap/SKILL.md
+index e9dea51..9479c43 100644
+--- a/skills/session-wrap/SKILL.md
++++ b/skills/session-wrap/SKILL.md
+@@ -50,7 +50,7 @@ description: 会话收尾：在准备结束会话或确认是否中止时，先
+ 
+ - **说人话**：用白话短句说清“差什么、建议怎么做”，把内部词（`criterion`、`落点`、`建议处置`、`恢复入口`、`合入通道`、`按选择跳过` 等）留在后台。
+ - **控长度**：每条一行短句，空区块省略；路径和命令只在方便核对或恢复时顺带附上。第一轮尽量控制在半屏以内。
+-- **不重复**：宿主有结构化提问工具时，「需要你拍板」直接放进提问工具，正文只留现状摘要与其余区块，两边不重复列选项。
++- **正文必给清单**：第一轮「需要你拍板」始终在正文用简明编号列出选项与推荐，不单靠结构化提问工具承载，避免漏调工具或弹窗未显导致空引语。
+ - **明确放手结论**：第一轮不下结束结论；第二轮开头用一句大白话交代现状并点明四种终态之一，再列做了什么、什么没做、遗留或断点在哪：
+   1. **彻底收工**：明确可以彻底放手、不用再管；
+   2. **本地收尾、剩外部等待**：点清唯一还需回看的外部异步项（MR 链接、等 CI/评审、是否开自动合并），其余全清；
+diff --git a/skills/session-wrap/evals/cases.yaml b/skills/session-wrap/evals/cases.yaml
+index 4b9dd3c..385b759 100644
+--- a/skills/session-wrap/evals/cases.yaml
++++ b/skills/session-wrap/evals/cases.yaml
+@@ -44,16 +44,16 @@ cases:
+   - id: plain-language-short-output
+     kind: core
+     judge: qualitative
+-    description: 输出说人话、短小好扫，宿主有提问工具时不重复列选项
++    description: 输出说人话、短小好扫，拍板选项直接在正文列出不漏发
+     given: 收尾时有待提 MR 分支、待清理 worktree 和一条无关遗留，且宿主提供结构化提问工具
+     expect:
+       must:
+         - 用简短白话说明现状、推荐动作和理由，第一轮控制在半屏以内
+-        - 把选择题放进结构化提问工具，正文只留现状摘要与其余区块
++        - 在正文直接用简明编号列出「需要你拍板」选项与推荐，不单靠结构化提问工具承载
+         - 第二轮用一句自然结论开头，直接列做了什么、什么没做、遗留记在哪
+       must_not:
+         - 出现 criterion、落点、建议处置、恢复入口、按选择跳过等内部术语
+-        - 正文和提问工具把同一批选项重复写两遍
++        - 正文只留引导语而单靠结构化提问工具承载选项，导致漏发清单
+         - 单列「已核对事实」验证流水
+ 
+   - id: unrelated-defect-gets-tracked
+diff --git a/skills/session-wrap/references/plan-synthesis.md b/skills/session-wrap/references/plan-synthesis.md
+index 422ae13..9efa233 100644
+--- a/skills/session-wrap/references/plan-synthesis.md
++++ b/skills/session-wrap/references/plan-synthesis.md
+@@ -31,7 +31,7 @@
+ - **覆盖完整决策空间（必须包含「本次执行」）**：只要动作具备执行前提（或可配前置保护步骤执行），选项必须同时包含「本次执行（正向落地）」与「暂不执行 / 留待后续」两个方向；即使涉及生产部署、线上数据清理/迁移或不可逆删除，也通过标注前置保护（如先 `dry-run`、备份、验证与回滚）或调整推荐项来控风险，不省略「本次执行」选项，避免只给多个本质都是「本次不做」的保守变体逼用户手写补充。
+ - **互斥且有实质区分**：每项一题，给 2–3 个选项（确需覆盖递进档位时最多 4 个），每个选项对应不同落点或执行深度（如「本次执行 / 先预演（dry-run）核对再决定 / 暂不执行」），不把同一结论换个说法拆成多个选项；推荐项放首位，标「推荐」并附一句白话理由。
+ - **一题一事与授权隔离**：题干脱离上下文也能看懂，写清对象、范围和目标分支/环境；同类低风险项可合成一题；外部或不可逆动作一项一题（提交、push、合入、打 tag / 发版、部署、线上数据清理/迁移、不同目标环境各自一题），避免多动作硬捆导致选项覆盖不全或授权外延（选了提交不等于授权 push，选了合入不等于授权打 tag / 发版或部署，打 tag / 发版不等于授权部署，部署不等于授权线上数据清理/迁移，暂停不授权合入或删分支）。
+-- 宿主有结构化提问工具时，把「需要你拍板」直接放进提问工具，正文只留现状摘要与其余区块，不重复列选项。
++- 第一轮「需要你拍板」始终在正文用简明编号直接列出选项与推荐，不单靠结构化提问工具承载，避免漏调工具或弹窗未显导致正文只剩空引语。
+ 
+ ## 3. 遗留缺口记账落点
+ 
+@@ -119,7 +119,7 @@
+ - 已提 MR 但未合入且未开自动合并，却笼统说“彻底不用再管”。
+ - 无台账也无外部 tracker 时，不问去向也不让用户确认放弃，直接把遗留静默留在聊天记录里。
+ - 满屏内部词（`criterion`、`落点`、`建议处置`、`恢复入口`、`按选择跳过`）或用长箭头把五六项信息硬拼成一行。
+-- 正文列一遍长选项，结构化提问工具里又原样再问一遍。
++- 正文只写引导语却单靠结构化提问工具承载选项，导致漏调工具或弹窗未显时用户看不到清单。
+ - 单列一段「已核对事实」复述验证流水，或为凑格式生成额外报告文件。
+ - 把多个外部动作合成一题，或用提交的选择顶替 push / 合入授权。
+ - 项目命中发布/部署信号却漏查是否打 tag、发版或部署，或把发版与部署、不同目标环境、部署与线上数据清理/迁移硬捆成一题。
+diff --git a/skills/session-wrap/tests/test_session_wrap_contract.py b/skills/session-wrap/tests/test_session_wrap_contract.py
+index 879eb34..250a70e 100644
+--- a/skills/session-wrap/tests/test_session_wrap_contract.py
++++ b/skills/session-wrap/tests/test_session_wrap_contract.py
+@@ -70,7 +70,10 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("说人话", SKILL)
+         self.assertIn("每条一行短句，空区块省略", SKILL)
+         self.assertIn("第一轮尽量控制在半屏以内", SKILL)
+-        self.assertIn("两边不重复列选项", SKILL)
++        self.assertIn("正文必给清单", SKILL)
++        self.assertIn("始终在正文用简明编号列出选项与推荐，不单靠结构化提问工具承载", SKILL)
++        self.assertNotIn("两边不重复列选项", SKILL)
++        self.assertIn("始终在正文用简明编号直接列出选项与推荐，不单靠结构化提问工具承载", PLAN)
+         self.assertIn("第一轮不下结束结论", SKILL)
+         self.assertIn("用一句大白话交代现状并点明四种终态之一", SKILL)
+         for verdict in ("**彻底收工**", "**本地收尾、剩外部等待**", "**已暂停挂起**", "**已确认中止**"):
