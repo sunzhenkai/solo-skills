@@ -198,6 +198,25 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("mock/单测环境下通过", RELEASE)
         self.assertIn("显式标注验证边界", RELEASE)
 
+    def test_low_gate_direct_merge_cleanup_and_release_recommendation(self) -> None:
+        self.assertIn("本轮拟合入主分支", SKILL)
+        self.assertIn("合入后同步删已合入临时分支", SKILL)
+        for expected in (
+            "无分支保护与强制评审/CI 门禁",
+            "合入后清理闭环",
+            "不因第一轮尚未合入或尚未建分支而漏掉清理项",
+            "用户确认「直接合入默认分支」后",
+            "git branch -d",
+        ):
+            self.assertIn(expected, MERGE)
+        for expected in (
+            "影响面与项目属性",
+            "本轮拟直接合入默认分支且无外部评审等待",
+            "前置合入顺序",
+            "不以已通过的本地验证或预览作为",
+        ):
+            self.assertIn(expected, RELEASE)
+
 
 if __name__ == "__main__":
     unittest.main()

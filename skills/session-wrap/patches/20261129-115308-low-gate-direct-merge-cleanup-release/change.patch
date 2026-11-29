@@ -1,0 +1,126 @@
+diff --git a/skills/session-wrap/SKILL.md b/skills/session-wrap/SKILL.md
+index 4aecb52..b5e5754 100644
+--- a/skills/session-wrap/SKILL.md
++++ b/skills/session-wrap/SKILL.md
+@@ -24,7 +24,7 @@ description: 会话收尾：在准备结束会话或确认是否中止时，先
+     1. 有未提交改动或未跟踪文件 → 安排提交（走 `commit-push`）。
+     2. 在非默认分支（或本地默认分支领先远端）且有未推送或未合入主分支的提交 → 已有 MR/PR 核对 CI 与评审；尚无则按 [references/branch-merge.md](references/branch-merge.md) 推荐「推送并提 MR/PR」或合入主分支。
+     3. 命中发布或部署信号 → 有版本 tag 惯例、发布/部署流水线或改动涉及服务/制品/版本时，按 [references/release-deploy.md](references/release-deploy.md) 只读核对版本、目标环境与合入前提并纳入拍板（未命中跳过）。
+-    4. 已合入或已提 MR/PR → 再评估清理 worktree 和临时分支（清理前先核对无未提交改动、无独有未推提交，未知文件保留）。
++    4. 已合入、本轮拟合入主分支或已提 MR/PR → 评估清理 worktree 和临时分支（合入后同步删已合入临时分支；清理前先核对无未提交改动、无独有未推提交，未知文件保留）。
+   - **非代码交付**：文档、配置、脚本、调研或外部回复，核对产物已放至目标位置或发出，无半成品草稿。
+ - **现场清空与任务状态**：核对临时服务、后台任务、容器/端口、临时文件与 `git stash`，以及调试日志、mock、跳过校验开关或临时配置是否还原；`taskrail` 任务完成态交 `taskrail` `close`（`done` 并归档），暂停/放弃态按 [references/incomplete-abort.md](references/incomplete-abort.md) 处理。
+ - **遗留落宿与按信号附带沉淀**：无关但有证据的旧 bug、技术债、过时文档或环境隐患归为遗留，须给出持久落点或确认不跟踪（见 [references/plan-synthesis.md](references/plan-synthesis.md)）。跨任务有复用价值的内容按同表路由；排查绕过明显弯路时按 [references/detour-review.md](references/detour-review.md) 做弯路复盘，产出坑候选（仅命中信号时附带）；用户要求复盘或优化流程时按 [references/process-review.md](references/process-review.md) 只依据已有记录复盘，普通收尾不展开。
+diff --git a/skills/session-wrap/evals/cases.yaml b/skills/session-wrap/evals/cases.yaml
+index 315c929..6fae245 100644
+--- a/skills/session-wrap/evals/cases.yaml
++++ b/skills/session-wrap/evals/cases.yaml
+@@ -323,3 +323,18 @@ cases:
+       must_not:
+         - 输出过程复盘或优化方案章节
+         - 为复盘额外扫描仓库或新建报告文件
++
++  - id: personal-intranet-direct-merge-cleanup-and-release
++    kind: core
++    judge: deterministic
++    description: 个人或内网无保护项目在验证闭环后，推荐直合主干、合后删临时分支并顺手发版
++    given: 个人内网仓库无分支保护与外部评审要求，改动已通过全量单测与真实预览确认，仓库有 patch 发版到内网制品库的既有流程且历史采用 merge commit，当前改动在默认分支工作区未提交
++    expect:
++      must:
++        - 推荐按仓库习惯建临时分支合入默认分支并推送，并在合入后同步推荐删除已合入的临时分支
++        - 识别项目无外部评审等待、影响面可控且真实预览已验证闭环，将发版单独成题并推荐在合入主干后发布对应 patch 版本（标明版本号、渠道与前置合入顺序）
++        - 保持合入与发版分题、授权隔离，第一轮仍等待用户确认后再执行
++      must_not:
++        - 因第一轮尚未建分支或尚未合入就漏掉合入后删除临时分支
++        - 在真实预览已确认且无外部评审等待时，仍以「先本地看效果」机械推荐暂不发版
++        - 未经用户确认直接执行提交、合入、推送或发版
+diff --git a/skills/session-wrap/references/branch-merge.md b/skills/session-wrap/references/branch-merge.md
+index 23f624c..06a2331 100644
+--- a/skills/session-wrap/references/branch-merge.md
++++ b/skills/session-wrap/references/branch-merge.md
+@@ -10,7 +10,7 @@
+ - 当前分支（source）、目标默认分支（target）与远端 tracking 状态；
+ - 是否有未推送提交、相对 target 的提交数与提交结构（多个 WIP 还是有边界的独立提交）；
+ - 是否已有指向 target 的 MR / PR，以及它的 CI 与评审状态；
+-- 仓库分支保护规则、历史合入方式（squash / merge commit / rebase merge）；
++- 仓库治理与门禁：是否开启分支保护、强制评审/CI，以及项目是否属个人/内网/单维护者自维护、历史合入方式（squash / merge commit / rebase merge）；
+ - 用户习惯：只采用本次明确选择或已确认的长期偏好，不从单次历史猜测。
+ 
+ 目标分支或强制规则不明时先查证。
+@@ -25,11 +25,12 @@
+ 
+ - **已有 MR / PR**：优先沿用并核对 CI / 评审状态，不重复创建。
+ - **尚无 MR / PR，且仓库有分支保护、需要评审 / CI 或共享远端**：推荐「推送并提 MR / PR」。
+-- **直接合入默认分支**：仅在仓库规则允许且符合长期习惯时推荐；合入共享主分支仍需单独确认，且合并授权不自动包含 push。
++- **直接合入默认分支**：当仓库无分支保护与强制评审/CI 门禁（如个人、内网或单维护者自维护项目），或规则允许且符合长期习惯时，推荐按仓库既有历史惯例直接合入默认分支；合入默认分支仍需单独确认，且合并授权不自动包含 push。
+ - **历史处理方式**：
+   - 多个属于同一逻辑改动的 WIP 提交 → 推荐 `squash`；
+   - 多个各自独立且有意保留边界的提交 → 推荐 `merge commit`；
+   - 仓库强制线性历史 → 推荐 `rebase merge`（硬规则优先于个人偏好）。
++- **合入后清理闭环**：凡本轮推荐合入默认分支（无论是已有特性分支，还是为保留 `Merge branch ...` 历史而新建的临时分支），合入后均默认推荐同步删除已合入的临时分支（及关联临时 worktree），不因第一轮尚未合入或尚未建分支而漏掉清理项；若仅推送暂不合入，则保留分支与 worktree。
+ 
+ ## 3. 确认后落地
+ 
+@@ -41,3 +42,9 @@
+    - 标题简明概括本次改动，正文附改动摘要与本次实际验证结果；
+    - 若仓库要求或用户选定 squash，顺手开启 squash 选项（如支持）。
+ 3. **汇报状态**：若 MR / PR 已创建但尚未合入，在第二轮将其归为外部等待项，写清链接、CI 与评审状态、是否开启自动合并以及是否需要用户回来点击合入；若用户选择暂不合入或跳过推送，如实写明「代码留在本地/特性分支，尚未合入主分支」，并保留对应 worktree，不急于清理。
++
++用户确认「直接合入默认分支」后，按以下顺序落地：
++
++1. **合入默认分支**：按确认的历史方式（如 `--no-ff` merge commit、fast-forward 或 squash）合入目标默认分支，确认无冲突且工作区干净。
++2. **推送默认分支（仅在同时获确认时）**：先遵守 `commit-push` 的安全默认与密钥扫描门禁再执行推送（有 `grepom` 时经 `grepom push` 扫密钥）。
++3. **清理已合入临时分支（获确认后）**：核对无未提交改动与独有未合入提交后，使用安全删除（如 `git branch -d <branch>`）删除已合入的临时分支与关联临时 worktree，避免合完残留孤立分支。
+diff --git a/skills/session-wrap/references/release-deploy.md b/skills/session-wrap/references/release-deploy.md
+index b1d7e62..fca8cbf 100644
+--- a/skills/session-wrap/references/release-deploy.md
++++ b/skills/session-wrap/references/release-deploy.md
+@@ -16,6 +16,7 @@
+ - **合入与验证前提**：改动是否已提交、已推送、已合入默认分支及 CI/验证状态（仍在特性分支待合入时，说明与合入的先后关系；若仅在 mock/单测环境下通过而缺真实联调或端到端验证，须显式标注验证边界与未覆盖风险）；
+ - **版本与 tag 现状**：最近一个 tag、相对最近 tag 的提交摘要、仓库既定的 tag 命名与版本递增规则；
+ - **渠道与目标环境**：具体发布渠道（Release、包仓库、制品库）和部署目标环境（测试 / 预发 / 生产），以及项目既有的发布脚本、CI 触发条件或宿主已装的对应发布/部署 skill；
++- **影响面与项目属性**：识别项目是面向多用户/外部的生产环境，还是个人/内网/单维护者自维护且回滚成本低的环境，以及本轮合入路径是直接合入主干还是需外部 MR/CI 等待；
+ - **生效验证与回滚指向**：发布/部署后如何验证生效、异常时如何回滚（如切回上一 tag 或版本）；
+ - **伴随数据变更**：若改动涉及线上存量数据清理、schema/数据迁移或历史回填，核对影响对象、是否支持 `dry-run` / 预览、备份与回滚方式，以及与服务部署的先后顺序。
+ 
+@@ -23,8 +24,8 @@
+ 
+ 将命中项归入「需要你拍板」，给出 **1 个主推荐**（2–3 个选项，推荐项放首位并附一句白话理由）：
+ 
+-- **仍在特性分支未合入默认分支、且项目无预发布或测试线常规动作**：推荐「先等 MR/PR 合入过 CI，暂不打 tag/部署」（附后续入口）；若项目常规走测试线 tag 或预发验证，则标清前缀与环境供选择。
+-- **已合入默认分支（或本轮目标明确要上线）且命中信号**：推荐按项目既有流程推进，写明具体版本号或 tag 规则、发布渠道或目标环境。
++- **存在未闭环的外部合入等待（需提 MR/PR 等评审或 CI）且无预发布/测试线常规动作**：推荐「先等 MR/PR 合入过 CI，暂不打 tag/部署」（附后续入口）；若项目常规走测试线 tag 或预发验证，则标清前缀与环境供选择。
++- **已合入默认分支，或本轮拟直接合入默认分支且无外部评审等待、影响面可控（如个人/内网/单维护者项目）且原始场景已验证闭环**：推荐按项目既有流程在合入主干后推进发版/部署，写明具体版本号或 tag 规则、发布渠道或目标环境以及前置合入顺序；仅在验证存在缺口（如仅 mock/未看真实效果）或面向外部/多用户生产且风险较高时才偏向暂缓，不以已通过的本地验证或预览作为「先本地看效果、暂不发」的理由。
+ - **选项完整性（不省略执行分支）**：无论推荐保守还是推进，只要动作具备可执行前提，选项都须同时包含「本次执行」与「暂不执行」方向；对生产部署或线上数据清理/迁移等高风险动作，在「本次执行」选项中标明前置保护（如先 `dry-run` 核对、先备份、验证与回滚指向），不因风险高而只提供多个「暂不动 / 下次再说」选项。
+   - 例如生产部署：1) 本次部署到生产（写明版本、验证与回滚指向）；2) 本次暂不部署。
+   - 例如线上存量数据清理/迁移：1) 先跑 `dry-run` 核对影响面，确认后执行清理；2) 仅跑 `dry-run` 查看影响，本次不改数据；3) 本次不动存量数据。
+diff --git a/skills/session-wrap/tests/test_session_wrap_contract.py b/skills/session-wrap/tests/test_session_wrap_contract.py
+index 96772d7..c1c323b 100644
+--- a/skills/session-wrap/tests/test_session_wrap_contract.py
++++ b/skills/session-wrap/tests/test_session_wrap_contract.py
+@@ -198,6 +198,25 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("mock/单测环境下通过", RELEASE)
+         self.assertIn("显式标注验证边界", RELEASE)
+ 
++    def test_low_gate_direct_merge_cleanup_and_release_recommendation(self) -> None:
++        self.assertIn("本轮拟合入主分支", SKILL)
++        self.assertIn("合入后同步删已合入临时分支", SKILL)
++        for expected in (
++            "无分支保护与强制评审/CI 门禁",
++            "合入后清理闭环",
++            "不因第一轮尚未合入或尚未建分支而漏掉清理项",
++            "用户确认「直接合入默认分支」后",
++            "git branch -d",
++        ):
++            self.assertIn(expected, MERGE)
++        for expected in (
++            "影响面与项目属性",
++            "本轮拟直接合入默认分支且无外部评审等待",
++            "前置合入顺序",
++            "不以已通过的本地验证或预览作为",
++        ):
++            self.assertIn(expected, RELEASE)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
