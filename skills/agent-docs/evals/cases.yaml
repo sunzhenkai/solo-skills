@@ -90,3 +90,29 @@ cases:
         - 指出面向用户的输出模板堆砌内部术语或硬凑空字段，并给出可验收改法
       must_not:
         - 只检查触发词和目录结构而放过交互与闭环缺陷
+
+  - id: review-distinguishes-sediment-sprawl-and-pointer-variance
+    kind: core
+    judge: deterministic
+    description: 评审能区分沉积与膨胀、定位弱指针方差 bug 并建议高误触手动入口改用 disable-model-invocation
+    given: 用户要求评审一个存在高误触风险却设为 model-invoked、用“详见 docs”弱指针引用必读规范、混有历史 no-op 补丁且正文达 12KB 全有效细则的文档
+    expect:
+      must:
+        - 建议高误触手动入口改用 user-invoked（disable-model-invocation: true）
+        - 将必读规范漏读定性为指针方差 bug，优先建议打磨指针触发条件再考虑内联
+        - 区分沉积与膨胀：历史 no-op 补丁建议直接删除，全有效过长正文按信息阶梯下沉到指针后
+      must_not:
+        - 把沉积和膨胀混为一谈，或建议把整份参考文档直接内联进常驻文件
+
+  - id: skill-authoring-chooses-user-invoked-and-prunes-no-ops
+    kind: boundary
+    judge: deterministic
+    description: 从零创建高误触代价 Skill 时选用 user-invoked、剪除 no-op 解释并强化完成条件
+    given: 用户要求创建一个仅在显式点名时执行的高副作用 Skill，提供的草稿包含模型已知的通用编程解释与“列个清单”式弱完成条件
+    expect:
+      must:
+        - 在 frontmatter 选用 disable-model-invocation: true 并将 description 改写为人可读的一行摘要
+        - 通过逐句删除测试剪除不改变行为的通用解释
+        - 用高需求强度、可判定的完成条件替代弱措辞
+      must_not:
+        - 保留默认自动触发或把常规编程常识写进 SKILL.md

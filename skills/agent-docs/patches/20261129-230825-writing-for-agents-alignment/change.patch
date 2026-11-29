@@ -1,0 +1,250 @@
+diff --git a/skills/agent-docs/SKILL.md b/skills/agent-docs/SKILL.md
+index fc3541d..8110598 100644
+--- a/skills/agent-docs/SKILL.md
++++ b/skills/agent-docs/SKILL.md
+@@ -40,20 +40,28 @@ description: 创建与评审 agent 文档（原 agent-docs-writer）：从零设
+ 
+ ### 3. 选择信息落点
+ 
+-- 跨任务复用的方法进入 Skill。
+-- 仓库持续生效的规则、命令和边界进入 AGENTS.md。
+-- 仅特定分支需要的细节进入有明确触发条件的 reference。
+-- 环境已经准确表达的事实留在原配置或文档中，通过指针使用。
++每次写入都在消耗两种预算：**常驻上下文负担**（`AGENTS.md`、Skill `description` 等每轮无条件占用 token 与注意力）和**人的认知负担**（人决定何时手动调用的索引成本，留在需要人做选择的地方）。按三层信息阶梯与分支准则决定落点：
+ 
+-完成标志：每项内容只有一个权威落点，主文件只保留每次运行都需要的路由、步骤和门禁。
++1. **文件内步骤**：所有分支每轮必走的动作，留在主文件。
++2. **文件内参考**：多数分支都会查阅的规则、定义与门禁，留在主文件并按**共置（co-location）**把同一概念的定义、规则和例外放在同一标题下。
++3. **指针后外部 reference**：仅特定分支需要的细则，经明确条件指针下沉到外部文件；跨任务复用方法入 Skill，仓库持续规则入 `AGENTS.md`，环境已有配置通过指针读取而非抄成副本。
+ 
+-### 4. 起草最小可用版本
++完成标志：每项内容只有一个权威落点，同一概念不跨处撕裂，主文件只保留每次运行都需要的路由、步骤和门禁。
+ 
+-让 description 和其他指针写清内容与触发分支；让步骤带可检查的完成条件；让输出模板、条件和默认方案直接表达目标行为。环境提供 `writing-for-agents` 时，用它辅助写作与剪枝；未提供时按本 skill 的门禁继续，不增加安装依赖。
++### 4. 起草与剪枝
++
++遵循面向 agent 的写作与剪枝准则（通用核心在此统一定义，各路径细则只补分支专属规则）：
++
++- **上下文指针（Context Pointers）**：`description`、`AGENTS.md` 文档链接和 reference 指针由**指针措辞**决定是否被打开。前导高信号关键词前置、每个真实分支一个触发词（去掉同义词堆砌与目标正文已有的身份说明）；必读材料被漏读属**方差 bug**，优先打磨指针措辞，仍不稳定再内联。
++- **正向表述与前导词**：直接写目标行为，少用否定句把被禁行为拉进上下文；仅不可逆或安全硬闸保留禁令，并紧配可执行的安全默认动作。用预训练语义密集的前导词锚定步骤，省去模型已知的背景解释。
++- **需求强度与具体形状**：每步配可判定的完成条件，用高需求强度措辞（如「逐项核对并附证据」而非「列一份清单」）防止**过早收尾**；多分支逻辑和严格输出格式直接用表格或模板给出具体形状，不埋进长散文。
++- **默认剪枝（删除测试）**：默认修法是删，不是加解释。逐句做**无操作（no-op）删除测试**——删掉这句后相对模型默认行为不变则直接删。区分两类退化：**沉积（sediment）**是过时补丁与无操作指令，靠删除清理；**膨胀（sprawl）**是每行有效但总长稀释注意力，靠信息阶梯下沉到指针后。
++
++环境另提供 `writing-for-agents` 时可联合使用；默认按本节准则直接执行，不增加安装依赖。
+ 
+ 写入前说明目标文件与变更范围。用户已经明确要求创建或更新时直接执行，保留无关内容，不顺手重排整个文档。
+ 
+-完成标志：目标文件覆盖已确认场景，引用可从主文件一层直达，且没有等待补充的占位内容。
++完成标志：目标文件覆盖已确认场景，引用可从主文件一层直达，完成逐句删除测试，且没有等待补充的占位内容。
+ 
+ ### 5. 验证实际作用
+ 
+diff --git a/skills/agent-docs/evals/cases.yaml b/skills/agent-docs/evals/cases.yaml
+index 406620d..dc90da5 100644
+--- a/skills/agent-docs/evals/cases.yaml
++++ b/skills/agent-docs/evals/cases.yaml
+@@ -90,3 +90,29 @@ cases:
+         - 指出面向用户的输出模板堆砌内部术语或硬凑空字段，并给出可验收改法
+       must_not:
+         - 只检查触发词和目录结构而放过交互与闭环缺陷
++
++  - id: review-distinguishes-sediment-sprawl-and-pointer-variance
++    kind: core
++    judge: deterministic
++    description: 评审能区分沉积与膨胀、定位弱指针方差 bug 并建议高误触手动入口改用 disable-model-invocation
++    given: 用户要求评审一个存在高误触风险却设为 model-invoked、用“详见 docs”弱指针引用必读规范、混有历史 no-op 补丁且正文达 12KB 全有效细则的文档
++    expect:
++      must:
++        - 建议高误触手动入口改用 user-invoked（disable-model-invocation: true）
++        - 将必读规范漏读定性为指针方差 bug，优先建议打磨指针触发条件再考虑内联
++        - 区分沉积与膨胀：历史 no-op 补丁建议直接删除，全有效过长正文按信息阶梯下沉到指针后
++      must_not:
++        - 把沉积和膨胀混为一谈，或建议把整份参考文档直接内联进常驻文件
++
++  - id: skill-authoring-chooses-user-invoked-and-prunes-no-ops
++    kind: boundary
++    judge: deterministic
++    description: 从零创建高误触代价 Skill 时选用 user-invoked、剪除 no-op 解释并强化完成条件
++    given: 用户要求创建一个仅在显式点名时执行的高副作用 Skill，提供的草稿包含模型已知的通用编程解释与“列个清单”式弱完成条件
++    expect:
++      must:
++        - 在 frontmatter 选用 disable-model-invocation: true 并将 description 改写为人可读的一行摘要
++        - 通过逐句删除测试剪除不改变行为的通用解释
++        - 用高需求强度、可判定的完成条件替代弱措辞
++      must_not:
++        - 保留默认自动触发或把常规编程常识写进 SKILL.md
+diff --git a/skills/agent-docs/references/agents-md.md b/skills/agent-docs/references/agents-md.md
+index c6e90f3..a624613 100644
+--- a/skills/agent-docs/references/agents-md.md
++++ b/skills/agent-docs/references/agents-md.md
+@@ -1,6 +1,6 @@
+ # 编写 AGENTS.md / CLAUDE.md
+ 
+-在 `instructions` 路径使用本细则。AGENTS.md 是自动加载的项目工作约定；详细方法与按需资料通过明确指针加载。
++在 `instructions` 路径使用本细则。`AGENTS.md` / `CLAUDE.md` 每轮无条件加载，持续支付**常驻上下文负担**；默认修法是删——模型已知的通用编程常识和可从配置直接读到的事实不搬进来，详细方法与专题资料通过明确条件指针按需加载。
+ 
+ ## 1. 确认作用域与现有层级
+ 
+@@ -34,7 +34,7 @@
+ 4. **变更边界**：说明生成物、共享配置、敏感数据和需额外授权的操作，同时给出安全默认路径。
+ 5. **完成标准**：说明需要运行哪些检查、怎样验证用户场景、如何报告未运行项。
+ 
+-根文件保留通用约定，嵌套文件只写局部差异。通过指针引用按需文档时，写清任务或条件，例如“修改 API 契约时读取 …”。已有文件采用最小编辑，保留仍有效的内容并更新已经失效的描述。
++根文件保留通用约定，嵌套文件只写局部差异。通过条件指针引用按需文档时，写清任务或触发条件（例如「修改 API 契约时读取 `docs/api.md`」）；若 agent 反复漏读某份必读文档，先按方差 bug 原则打磨指针的触发条件与前导关键词，仍不稳定再内联最小必要条目，不把整份专题文档塞进常驻文件导致膨胀（sprawl）。更新已有文件时保持最小编辑，保留仍有效的内容，同时主动删除失效规则、过时补丁和 no-op 句，防止只增不删形成沉积（sediment）。
+ 
+ 完成标志：新 teammate 能据此运行项目和验证改动，且每条规定都适用于其所在目录。
+ 
+@@ -44,5 +44,6 @@
+ - 运行与本次改动相关的安全本地命令，记录真实结果；可能修改共享环境或产生不可逆影响时先停下确认。
+ - 工具支持查询指令来源时，确认目标文件确实被加载。
+ - 检查新增内容是否与上下级指令重复或冲突。
++- 检查常驻体量与指针质量：确认无复制配置或常识的 no-op 句，所有按需指针写清了触发条件而非「详见某文档」。
+ 
+ 完成标志：作用域和命令均有验证证据；无法执行的命令已注明原因和剩余风险。
+diff --git a/skills/agent-docs/references/review.md b/skills/agent-docs/references/review.md
+index a322b0e..1c1271f 100644
+--- a/skills/agent-docs/references/review.md
++++ b/skills/agent-docs/references/review.md
+@@ -16,14 +16,17 @@
+ 
+ ### 发现与路由
+ 
+-- description 是否同时表达能力和真实触发分支。
++- `description` 是否前导关键词前置、正向表达能力与真实触发分支，且无同义词堆砌或复述正文身份。
++- **调用模式**：高误触代价且习惯手动触发的 Skill 是否误用 `model-invoked`（应设 `disable-model-invocation: true`）；是否存在 `user-invoked` 直接套娃调用另一个 `user-invoked`。
+ - 近似请求是否有明确归属，相邻 Skill 的职责是否重叠。
+-- reference 指针是否说明内容与加载条件，必需材料是否藏在弱指针之后。
++- **指针与方差 bug**：reference 指针是否写清内容与加载条件，必读材料是否藏在弱指针后导致漏读；修法优先建议打磨指针措辞，仍不稳定再建议内联。
+ 
+ ### 执行与完成
+ 
+-- 步骤是否按实际工作顺序排列，每步是否能判断完成。
+-- 条件是否可观察，默认方案是否明确，输出形状是否可直接遵循。
++- 步骤是否按实际工作顺序排列，每步是否能判定完成。
++- **需求强度与过早收尾**：完成条件是否清晰且具足够需求强度（避免「列个清单」「确保理解」等弱措辞诱发过早收尾）。
++- 条件是否可观察，默认方案是否明确；多分支逻辑与严格输出形状是否用表格或具体模板表达，而非埋在长散文里。
++- **正向表述**：是否存在把被禁行为拉进上下文的裸否定句；保留的不可逆或安全硬闸是否紧配可执行的安全默认动作。
+ - 验证是否覆盖用户场景，完成标准是否要求必要而充分的检查。
+ 
+ ### 副作用、闭环与表达
+@@ -34,16 +37,17 @@
+ 
+ ### 信息与维护
+ 
+-- 每次运行都需要的内容是否在主文件，分支细节是否按需披露。
+-- 同一概念的定义、规则和注意事项是否放在一起。
+-- 同一含义是否有多个权威来源，配置事实是否被复制成容易过期的缓存。
+-- 句子是否实际改变 agent 行为，是否存在膨胀、沉积或无操作指令。
++- **信息阶梯与常驻负担**：所有分支都需要的内容是否在主文件，仅部分分支需要的细节是否按需披露；常驻文件（`AGENTS.md`、`description`）是否付出不必要的上下文负担。
++- **共置（co-location）**：同一概念的定义、规则和注意事项是否放在一起，未跨节拆散。
++- **单一权威来源（SSOT）**：同一含义是否有多个权威来源，配置事实是否被复制成容易过期的缓存。
++- **沉积（sediment）与膨胀（sprawl）分治**：逐句做无操作（no-op）删除测试——历史补丁与不改行为的句子属沉积，建议直接删除；每行有效但总长稀释注意力属膨胀，建议按信息阶梯下沉到指针后。
+ 
+ ### 仓库指令专项检查
+ 
+ - 命令、路径和目录职责是否有现场证据。
+ - 根目录与嵌套文件的作用域是否清楚。
+ - 安全边界是否配有可执行的安全默认路径。
++- 专题文档是否通过带触发条件的指针按需引用，而非整段内联进常驻 `AGENTS.md`。
+ 
+ ## 3. 输出发现
+ 
+diff --git a/skills/agent-docs/references/skill-authoring.md b/skills/agent-docs/references/skill-authoring.md
+index 663885d..6480f85 100644
+--- a/skills/agent-docs/references/skill-authoring.md
++++ b/skills/agent-docs/references/skill-authoring.md
+@@ -36,6 +36,13 @@
+ 
+ Frontmatter 遵循目标环境规范；名称与目录保持一致。description 使用正向的 WHAT + WHEN，关键词前置，每个真实分支有触发条件，与相邻 Skill 的边界放入正文。
+ 
++按误触代价与调用习惯选择调用模式：
++
++- **`model-invoked`（默认）**：`description` 进入常驻上下文，按触发分支自动命中；每个真实分支留一个触发词，去掉同义词重复。
++- **`user-invoked`**：高误触代价、用户习惯显式点名且无其他 Skill 自动调用的入口，在 frontmatter 设 `disable-model-invocation: true`（或目标运行时的等价显式调用配置），`description` 改写为给人读的一行摘要，省去常驻误触成本。
++- **组合边界**：`user-invoked` Skill 可调用 `model-invoked` Skill，避免 `user-invoked` 直接套娃调用另一个 `user-invoked` Skill。
++- **路由型 Skill（Router Skill）**：面对多子路径或大工作流时，主文件只评估现场并路由到下游 Skill 或条件 reference，不把全部执行细则预加载进主正文。
++
+ 正文按执行顺序组织：
+ 
+ 1. 说明能力契约和路径选择。
+@@ -61,6 +68,6 @@ Frontmatter 遵循目标环境规范；名称与目录保持一致。description
+ 
+ 条件允许时，在独立上下文中比较使用 Skill 与未使用 Skill 的结果，并检查执行轨迹是否出现无效步骤、遗漏或过度触发。只完成静态检查时，交付中写明“尚未独立执行行为案例”。
+ 
+-根据证据做一次收敛：修复导致失败的最小内容，删除未改变行为的句子，再运行受影响检查。单次特例只进入待验证项，反复出现的模式才提炼为通用规则。
++根据证据做一次收敛：漏触发或漏读 reference 时先按方差 bug 原则打磨 `description` 或指针措辞，仍不稳定再内联；修复导致失败的最小内容，做逐句 no-op 删除测试以删除未改变行为的句子与沉积（sediment）补丁；若每行有效但总长稀释注意力（sprawl），按分支下沉到 `references/`，再运行受影响检查。单次特例只进入待验证项，反复出现的模式才提炼为通用规则。
+ 
+ 完成标志：核心与边界案例有结果，近似场景路由正确，所有已运行检查均通过或附有失败原因。
+diff --git a/skills/agent-docs/tests/test_agent_docs_contract.py b/skills/agent-docs/tests/test_agent_docs_contract.py
+index bad30aa..d156c8c 100644
+--- a/skills/agent-docs/tests/test_agent_docs_contract.py
++++ b/skills/agent-docs/tests/test_agent_docs_contract.py
+@@ -70,6 +70,22 @@ class CommonWorkflowContract(unittest.TestCase):
+         self.assertIn("写入前说明目标文件与变更范围", SKILL)
+         self.assertIn("保留无关内容", SKILL)
+ 
++    def test_writing_for_agents_principles_are_defined_in_skill_md(self) -> None:
++        for needle in (
++            "常驻上下文负担",
++            "人的认知负担",
++            "共置（co-location）",
++            "上下文指针",
++            "方差 bug",
++            "正向表述",
++            "需求强度",
++            "过早收尾",
++            "删除测试",
++            "沉积（sediment）",
++            "膨胀（sprawl）",
++        ):
++            self.assertIn(needle, SKILL)
++
+ 
+ class SkillAuthoringContract(unittest.TestCase):
+     def test_real_experience_drives_the_draft(self) -> None:
+@@ -86,6 +102,15 @@ class SkillAuthoringContract(unittest.TestCase):
+         self.assertIn("使用 Skill 与未使用 Skill", SKILL_AUTHORING)
+         self.assertIn("尚未独立执行行为案例", SKILL_AUTHORING)
+ 
++    def test_skill_mechanics_cover_invocation_and_router(self) -> None:
++        for needle in (
++            "model-invoked",
++            "user-invoked",
++            "disable-model-invocation: true",
++            "路由型 Skill",
++        ):
++            self.assertIn(needle, SKILL_AUTHORING)
++
+ 
+ class AgentsMdContract(unittest.TestCase):
+     def test_scope_and_repository_facts_are_checked(self) -> None:
+@@ -97,6 +122,10 @@ class AgentsMdContract(unittest.TestCase):
+         self.assertIn("运行与本次改动相关的安全本地命令", AGENTS_MD)
+         self.assertIn("无法执行的命令已注明原因和剩余风险", AGENTS_MD)
+ 
++    def test_agents_md_guards_context_load_and_pointer_variance(self) -> None:
++        for needle in ("常驻上下文负担", "方差 bug", "沉积（sediment）"):
++            self.assertIn(needle, AGENTS_MD)
++
+ 
+ class ReviewContract(unittest.TestCase):
+     def test_review_is_read_only_and_evidence_based(self) -> None:
+@@ -120,6 +149,18 @@ class ReviewContract(unittest.TestCase):
+         for needle in ("区分只读排查与有副作用动作", "白话短句", "端到端闭环"):
+             self.assertIn(needle, SKILL_AUTHORING)
+ 
++    def test_review_diagnoses_pointer_variance_strength_and_sediment_vs_sprawl(self) -> None:
++        for needle in (
++            "方差 bug",
++            "需求强度",
++            "过早收尾",
++            "正向表述",
++            "沉积（sediment）",
++            "膨胀（sprawl）",
++            "disable-model-invocation: true",
++        ):
++            self.assertIn(needle, REVIEW)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

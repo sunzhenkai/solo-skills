@@ -70,6 +70,22 @@ class CommonWorkflowContract(unittest.TestCase):
         self.assertIn("写入前说明目标文件与变更范围", SKILL)
         self.assertIn("保留无关内容", SKILL)
 
+    def test_writing_for_agents_principles_are_defined_in_skill_md(self) -> None:
+        for needle in (
+            "常驻上下文负担",
+            "人的认知负担",
+            "共置（co-location）",
+            "上下文指针",
+            "方差 bug",
+            "正向表述",
+            "需求强度",
+            "过早收尾",
+            "删除测试",
+            "沉积（sediment）",
+            "膨胀（sprawl）",
+        ):
+            self.assertIn(needle, SKILL)
+
 
 class SkillAuthoringContract(unittest.TestCase):
     def test_real_experience_drives_the_draft(self) -> None:
@@ -86,6 +102,15 @@ class SkillAuthoringContract(unittest.TestCase):
         self.assertIn("使用 Skill 与未使用 Skill", SKILL_AUTHORING)
         self.assertIn("尚未独立执行行为案例", SKILL_AUTHORING)
 
+    def test_skill_mechanics_cover_invocation_and_router(self) -> None:
+        for needle in (
+            "model-invoked",
+            "user-invoked",
+            "disable-model-invocation: true",
+            "路由型 Skill",
+        ):
+            self.assertIn(needle, SKILL_AUTHORING)
+
 
 class AgentsMdContract(unittest.TestCase):
     def test_scope_and_repository_facts_are_checked(self) -> None:
@@ -96,6 +121,10 @@ class AgentsMdContract(unittest.TestCase):
     def test_related_commands_are_executed_or_reported(self) -> None:
         self.assertIn("运行与本次改动相关的安全本地命令", AGENTS_MD)
         self.assertIn("无法执行的命令已注明原因和剩余风险", AGENTS_MD)
+
+    def test_agents_md_guards_context_load_and_pointer_variance(self) -> None:
+        for needle in ("常驻上下文负担", "方差 bug", "沉积（sediment）"):
+            self.assertIn(needle, AGENTS_MD)
 
 
 class ReviewContract(unittest.TestCase):
@@ -119,6 +148,18 @@ class ReviewContract(unittest.TestCase):
             self.assertIn(needle, REVIEW)
         for needle in ("区分只读排查与有副作用动作", "白话短句", "端到端闭环"):
             self.assertIn(needle, SKILL_AUTHORING)
+
+    def test_review_diagnoses_pointer_variance_strength_and_sediment_vs_sprawl(self) -> None:
+        for needle in (
+            "方差 bug",
+            "需求强度",
+            "过早收尾",
+            "正向表述",
+            "沉积（sediment）",
+            "膨胀（sprawl）",
+            "disable-model-invocation: true",
+        ):
+            self.assertIn(needle, REVIEW)
 
 
 if __name__ == "__main__":
