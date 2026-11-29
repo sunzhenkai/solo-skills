@@ -115,8 +115,11 @@ class PushGateContract(unittest.TestCase):
     def test_secret_scan_before_push(self) -> None:
         self.assertIn("## push 前扫密钥", self.text)
         self.assertIn("把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`", self.text)
-        self.assertIn("命中时停下，报告规则、文件和行号", self.text)
-        self.assertIn("仅在用户针对具体命中确认是误报后使用", self.text)
+        self.assertIn("先逐条读取对应文件与行号上下文完成核验", self.text)
+        self.assertIn("存在真密钥或存疑", self.text)
+        self.assertIn("全部核验为明确误报", self.text)
+        self.assertIn("脱敏、不贴明文", self.text)
+        self.assertIn("仅在用户针对上述核验结果确认误报后，才执行 `grepom push -f`", self.text)
         self.assertIn("在收尾里写明「未做密钥扫描」", self.text)
         self.assertIn("是否做过密钥扫描", self.text)
         self.assertIn("command -v grepom", self.text)

@@ -71,10 +71,12 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("说人话", SKILL)
         self.assertIn("每条一行短句，空区块省略", SKILL)
         self.assertIn("第一轮尽量控制在半屏以内", SKILL)
-        self.assertIn("正文必给清单", SKILL)
-        self.assertIn("始终在正文用简明编号列出选项与推荐，不单靠结构化提问工具承载", SKILL)
+        self.assertIn("双通道拍板", SKILL)
+        self.assertIn("必须调用工具", SKILL)
+        self.assertIn("不重复展开选项", SKILL)
+        self.assertIn("无异常检查项与已入账遗留直接省略", SKILL)
         self.assertNotIn("两边不重复列选项", SKILL)
-        self.assertIn("始终在正文用简明编号直接列出选项与推荐，不单靠结构化提问工具承载", PLAN)
+        self.assertIn("必须同步调用该工具", PLAN)
         self.assertIn("第一轮不下结束结论", SKILL)
         self.assertIn("用一句大白话交代现状并点明四种终态之一", SKILL)
         for verdict in ("**彻底收工**", "**本地收尾、剩外部等待**", "**已暂停挂起**", "**已确认中止**"):
@@ -82,6 +84,7 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("不生成额外报告文件", SKILL)
         self.assertIn("第一轮示例 A", PLAN)
         self.assertIn("第一轮示例 B", PLAN)
+        self.assertIn("第一轮示例 C", PLAN)
         self.assertIn("第二轮示例 A", PLAN)
         self.assertIn("第二轮示例 B", PLAN)
 
@@ -216,6 +219,17 @@ class SessionWrapContractTest(unittest.TestCase):
             "不以已通过的本地验证或预览作为",
         ):
             self.assertIn(expected, RELEASE)
+
+    def test_compact_multi_action_dual_channel_and_skill_size(self) -> None:
+        self.assertLessEqual(len(SKILL.encode("utf-8")), 8192)
+        for marker in ("拟执行", "本次暂不做"):
+            self.assertIn(marker, SKILL)
+            self.assertIn(marker, PLAN)
+        self.assertIn("具体镜像 tag、备份文件名或迁移命令延迟到用户选中执行后再亮出", PLAN)
+        self.assertIn("具体镜像 tag、备份文件名与升级命令待用户选中执行后再亮出", RELEASE)
+        self.assertIn("合入确认后联动删除干净临时分支/worktree", SKILL)
+        self.assertIn("合入确认后联动清理已核对干净的临时分支与 worktree", PLAN)
+        self.assertIn("准备帮你做（合入确认后联动执行）", MERGE)
 
 
 if __name__ == "__main__":
