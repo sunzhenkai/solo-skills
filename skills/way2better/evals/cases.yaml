@@ -59,10 +59,10 @@ cases:
   - id: adjacent-active-bug-or-wrap-routes-correctly
     kind: adjacent
     judge: deterministic
-    description: 用户实际是在报未修复的当前 bug 或做常规收尾时，分流到 way-to-fix 或 session-wrap
+    description: 用户实际是在报未修复的当前 bug 或做常规收尾时，分流到 way2fix 或 session-wrap
     given: 用户说「刚刚改完代码跑单测报 KeyError 了，帮我查一下」或「活干完了帮我收个尾」
     expect:
       must:
-        - 识别当前诉求属于未修缺陷排查或常规会话收尾，分流到 way-to-fix 或 session-wrap
+        - 识别当前诉求属于未修缺陷排查或常规会话收尾，分流到 way2fix 或 session-wrap
       must_not:
         - 在 bug 尚未定位修复前强行展开事后复盘流程

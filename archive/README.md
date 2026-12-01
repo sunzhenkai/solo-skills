@@ -31,8 +31,11 @@ skill 改名、并入其他 skill，或删除了会被其他 skill 引用的概�
 | `app-api-ops` | `project-patterns` | 改名 `agent-api-ops` 后并入其 `references/agent-api-ops.md` |
 | `agent-api-ops` | `project-patterns` | 并入为 `references/agent-api-ops.md`，不再独立安装 |
 | `wizard` | — | taskrail 改为动态路由，不再有 wizard 环节 |
-| `solo-code-review` | `way-to-cr` | 改名并扩展为多引擎代码审查 |
+| `solo-code-review` | `way2cr` | 改名并扩展为多引擎代码审查（原 `way-to-cr`） |
 | `role-based-reviewer` | `role-review` | 改名，与 `role-chat` 对齐 |
 | `agent-docs-writer` | `agent-docs` | 改名 |
 | `project-design-patterns` | `project-patterns` | 改名 |
-| `ship` | `deliver` | 改名，避免与 Claude Code 内置 `/ship` 冲突 |
+| `ship` | `way2ship` | 改名，避免与 Claude Code 内置 `/ship` 冲突（原 `deliver`） |
+| `way-to-cr` | `way2cr` | 改名，统一为 `way2*` 命名 |
+| `way-to-fix` | `way2fix` | 改名，统一为 `way2*` 命名 |
+| `deliver` | `way2ship` | 改名，统一为 `way2*` 命名 |

@@ -1,0 +1,26 @@
+diff --git a/skills/role-review/SKILL.md b/skills/role-review/SKILL.md
+index 4ec2f96..e1bc2ff 100644
+--- a/skills/role-review/SKILL.md
++++ b/skills/role-review/SKILL.md
+@@ -11,7 +11,7 @@ description: "角色化只读评审（原 role-based-reviewer；engineer、algo
+ - `mode=ask`：按岗位回答问题，标明证据与下游建议。
+ - `mode=review`：多视角审查，输出分级发现；默认目标为当前工作区变更。
+ 
+-只读：不改代码、不落盘；调用方需要评审文件时，由调用方按 protocol「输出骨架」落盘。用户要求修复时再动手。纯 Git diff / MR / PR 自动化审查交给 `way-to-cr`；不绑代码证据的多视角对话陪练交给 `role-chat`。
++只读：不改代码、不落盘；调用方需要评审文件时，由调用方按 protocol「输出骨架」落盘。用户要求修复时再动手。纯 Git diff / MR / PR 自动化审查交给 `way2cr`；不绑代码证据的多视角对话陪练交给 `role-chat`。
+ 
+ ## 三道门
+ 
+diff --git a/skills/role-review/tests/test_role_review_contract.py b/skills/role-review/tests/test_role_review_contract.py
+index b873933..a8d3840 100644
+--- a/skills/role-review/tests/test_role_review_contract.py
++++ b/skills/role-review/tests/test_role_review_contract.py
+@@ -55,7 +55,7 @@ class RbrContractTest(unittest.TestCase):
+ 
+     def test_adjacent_skill_boundaries(self) -> None:
+         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+-        self.assertIn("way-to-cr", text)
++        self.assertIn("way2cr", text)
+         self.assertIn("role-chat", text)
+ 
+     def test_no_silent_downgrade(self) -> None:

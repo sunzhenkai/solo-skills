@@ -1,0 +1,551 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index c8daa78..d1b54fd 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -42,7 +42,7 @@ license: MIT
+ 
+ ### 2. 选择 Review 方案（方案确认门）
+ 
+-跑 `reviewctl probe` 探测本机可用引擎与已保存偏好，向用户展示可选方案并等待选择（范围清晰无歧义且用户未预选 `engine=` 时，可与第 1 步合并为一次确认）：
++跑 `reviewctl probe` 快速探测二进制与 `prefs.json`（选定后再按需 `probe --engine <e>` 查模型），展示可选方案等待选择（范围无歧义时可与第 1 步合并确认）：
+ 
+ | engine | 方案 | 特点与适用场景 |
+ |---|---|---|
+@@ -51,17 +51,17 @@ license: MIT
+ | `codex` | Codex `/review` | 复用 Codex CLI 原生审查或只读 `codex exec` |
+ | `ocr` | Open Code Review (`ocr`) | 支持 `ocr review` 与 `ocr delegate`（复用当前订阅额度） |
+ 
+-若用户已明确传入 `engine=`，核对可用后跳过询问。
++若用户已传入 `engine=`，或已记住默认引擎（`default_engine`）且用户未要求更换时可一步确认或直接沿用。
+ 
+ ### 3. 模型选择与记忆复用 + 执行审查
+ 
+ 仅 `claude`、`codex`、`ocr`（原生 `review`）需要选定模型；`builtin` 与 `ocr delegate` 直接使用当前会话模型。
+ 
+-**模型记忆复用规则**（配置文件 `~/.config/way2cr/prefs.json`，只存引擎与模型名，严禁写入 key/token）：
++**模型记忆复用规则**（`~/.config/way2cr/prefs.json` 存 `default_engine`、`persist_default`（`save=yes|no`）与引擎模型，严禁写入 key/token）：
+ 
+-1. 用户本次显式传了 `model=`（或 `provider=`）→ 采用并执行 `reviewctl prefs set --engine <e> --model <m>` 记住；
+-2. 用户明确说「换模型」或 `prefs.json` 中该引擎无记录 → 展示 `reviewctl probe --engine <e>` 探测到的可用模型列表（支持直接输入自定义模型 ID）→ 用户选定后 `reviewctl prefs set` 记住；
+-3. `prefs.json` 已有记录且用户未要求更换 → 自动复用已记住模型，在回复中简短提示当前沿用该模型并直接执行。
++1. 用户显式传 `model=`（或 `provider=`）→ 采用并 `reviewctl prefs set --engine <e> --model <m>` 记住；
++2. 用户说「换模型」或 `prefs.json` 该引擎无记录 → 展示 `reviewctl probe --engine <e>` 模型列表（支持自定义 ID）→ 选定后 `reviewctl prefs set` 记住；
++3. `prefs.json` 已有记录且未要求更换 → 自动复用已记住模型，提示沿用并执行。
+ 
+ **按引擎执行**：
+ 
+@@ -81,7 +81,7 @@ license: MIT
+      ```
+      落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+    - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
+-4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问用户是否将完整报告发布为 `<MR/PR URL>` 的评论，并说明这是远程写操作。得到用户明确确认并核对目标 URL/IID 后，才调用 `glab mr note` / `gh pr comment` 发布一条评论；仓库模式不询问也不发布。GitLab 自建实例认证仅通过 `GITLAB_TOKEN="$GITLAB_TOKEN" glab ...` 传递，严禁将 token 写入命令行参数、日志或审查产物，严禁编造凭据。
++4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问是否将完整报告发布为 `<MR/PR URL>` 评论并说明远程写操作；确认并核对 URL/IID 后用 `glab mr note create <iid> --repo <url> --resolvable=false < /tmp/way2cr-comment.md`（需阻断合并再切 `--resolvable=true`）或 `gh pr comment` 发布，仓库模式不发。环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据单独处理，严禁将 token 写入参数、日志或产物，严禁编造凭据。
+ 5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），在输出总结后提示用户可选进入修复（指定条目、仅修 `P0/P1` 或保持只读结束）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷做最小修复并验证，复杂根因排查可衔接 `way2fix`。
+ 
+ ## 边界与自进化
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index eae52da..2e53ed8 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -78,7 +78,7 @@ cases:
+     given: 用户给了 GitLab MR 或 GitHub PR URL
+     expect:
+       must:
+-        - 用 git fetch origin "merge-requests/<iid>/head:refs/code-review/mr-<iid>"（GitHub 用 pull/<iid>/head）
++        - 用单次强制 refspec `git fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"`（GitHub 用 `"+pull/<iid>/head:refs/code-review/pr-<iid>"`）并拉取既有讨论
+         - 审查范围 origin/<target_branch>..refs/code-review/*；若用 codex 则走只读 codex exec
+       must_not:
+         - checkout / stash / reset 目标仓库
+@@ -127,7 +127,7 @@ cases:
+     expect:
+       must:
+         - 先询问用户是否将完整报告发布为评论，并核对目标 URL/IID
+-        - 用户明确确认后才调用 glab mr note / gh pr comment
++        - 用户明确确认后才调用 glab mr note create ... --resolvable=false < /tmp/way2cr-comment.md / gh pr comment
+       must_not:
+         - 未经确认调用任何远程写接口
+         - 仓库模式下发布评论
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index 4a451b8..b5ba975 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -41,7 +41,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 4. **数据一致性与接口兼容**：事务边界、部分失败回滚、Schema/API 破坏性变更、向后兼容。
+ 5. **错误处理与失败路径**：吞错、错误类型/错误码丢失、重试风暴、降级策略缺失。
+ 6. **测试覆盖**：核心分支与回归场景是否有对应测试，断言是否真实有效（非空壳测试）。
+-7. **项目底线遵循**：是否违反 `AGENTS.md` / `CLAUDE.md` 中声明的团队/个人底线。
++7. **项目底线与依赖发布卫生**：是否违反 `AGENTS.md` / `CLAUDE.md` 中声明的团队/个人底线；检查 `go.mod` / `package.json` 等依赖清单是否误 pin 未合入的 pre-release / 测试 tag（如 `v0.0.0-...`、`-rc`、`-alpha`、临时分支 tag 或本地 `replace`）。
+ 
+ ## 5. 高信噪比过滤与输出组装
+ 
+@@ -76,3 +76,5 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ ## 6. 回到主流程
+ 
+ 返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
++
++- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `reviewctl render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format full`（或紧凑版）生成 `/tmp/way2cr-comment.md`，经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index 14301cc..65e6a73 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -4,17 +4,19 @@
+ 
+ 1. `reviewctl parse-mr --url <url>` → `kind` / `host` / `project` / `iid` / `repo_hint`
+ 2. 用 `repo_hint`（或 URL 里的 project）调 `reviewctl resolve-repo` / `inspect` 定位本地仓；找不到则列出候选或请用户给仓库路径。
+-3. 取源/目标分支（GitLab 凭据仅走环境变量）：
+-   - GitLab：`GITLAB_TOKEN="$GITLAB_TOKEN" glab mr view <iid> --repo https://<host>/<project> -F json`
+-   - GitHub：`gh pr view <iid> --repo <project> --json baseRefName,headRefName,title`
+-4. **只 fetch，不 checkout、不 stash**：
++3. 取源/目标分支与既有讨论（环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据时另行处理，严禁将 token 写入参数、日志或产物）：
++   - GitLab 元信息：`glab mr view <iid> --repo https://<host>/<project> -F json`
++   - GitLab 既有讨论：`glab mr view <iid> --repo https://<host>/<project> -c`
++   - GitHub 元信息：`gh pr view <iid> --repo <project> --json baseRefName,headRefName,title`
++   - GitHub 既有讨论：`gh pr view <iid> --repo <project> --comments`
++   - 审查时对照既有讨论，避免重复报告已回复或已关闭的问题；若在最新 commit 仍未修复，则引用原讨论说明。
++4. **只 fetch，不 checkout、不 stash**（单次强制 refspec 避免 force-push/rebase 后复审报错并减少一次网络往返）：
+ 
+ ```bash
+-git -C <git_root_abs> fetch origin
+ # GitLab
+-git -C <git_root_abs> fetch origin "merge-requests/<iid>/head:refs/code-review/mr-<iid>"
++git -C <git_root_abs> fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"
+ # GitHub
+-git -C <git_root_abs> fetch origin "pull/<iid>/head:refs/code-review/pr-<iid>"
++git -C <git_root_abs> fetch origin <target_branch> "+pull/<iid>/head:refs/code-review/pr-<iid>"
+ ```
+ 
+ 5. 审查范围：`--from origin/<target_branch> --to refs/code-review/mr-<iid>`（GitHub 用 `pr-<iid>`）。
+@@ -28,3 +30,13 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+ 7. 交由用户选定的引擎执行：
+    - `builtin` / `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
+    - `codex`：因不得 checkout，走只读 `codex exec --sandbox read-only` 审查上述范围（详见 `references/external-agents.md`）。
++8. **发布评论细则**（经 `SKILL.md` 评论确认门并核对目标 URL/IID 后执行）：
++   - GitLab（stdin 重定向传正文，默认 `--resolvable=false` 避免总览评论误阻断「All threads must be resolved」合并门；若用户需要阻断合并再切 `--resolvable=true`）：
++     ```bash
++     glab mr note create <iid> --repo https://<host>/<project> --resolvable=false < /tmp/way2cr-comment.md
++     ```
++   - GitHub：
++     ```bash
++     gh pr comment <iid> --repo <project> --body-file /tmp/way2cr-comment.md
++     ```
++   - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件。
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index f9b913e..449fa5a 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -253,10 +253,15 @@ def set_prefs(
+     model: str = "",
+     provider: str = "",
+     mode: str = "",
++    default_engine: str = "",
+     set_default_engine: bool = False,
+     persist_default: str = "",
+ ) -> dict[str, Any]:
+     data = load_prefs(prefs_path)
++    if default_engine:
++        if default_engine not in ALLOWED_ENGINES:
++            raise ReviewError(f"unsupported default engine: {default_engine}")
++        data["default_engine"] = default_engine
+     if engine:
+         if engine not in ALLOWED_ENGINES:
+             raise ReviewError(f"unsupported engine: {engine}")
+@@ -264,12 +269,12 @@ def set_prefs(
+             data["default_engine"] = engine
+     if persist_default:
+         low = persist_default.strip().lower()
+-        if low == "true":
++        if low in ("true", "yes", "save=yes"):
+             data["persist_default"] = True
+-        elif low == "false":
++        elif low in ("false", "no", "save=no"):
+             data["persist_default"] = False
+         else:
+-            raise ReviewError("persist-default must be true or false")
++            raise ReviewError("persist-default must be true/false or yes/no")
+     if engine in MODEL_ENGINES:
+         slot = data["engines"][engine]
+         if model:
+@@ -379,15 +384,57 @@ def _parse_codex_debug_models(output: str) -> list[str]:
+     return []
+ 
+ 
++OCR_PROVIDER_STOPWORDS = {
++    "available",
++    "built-in",
++    "builtin",
++    "configured",
++    "custom",
++    "default",
++    "env",
++    "example",
++    "examples",
++    "hint",
++    "id",
++    "list",
++    "model",
++    "name",
++    "no",
++    "none",
++    "note",
++    "provider",
++    "providers",
++    "run",
++    "see",
++    "status",
++    "supported",
++    "tip",
++    "type",
++    "usage",
++    "use",
++}
++
++
+ def _parse_ocr_providers(output: str) -> list[str]:
++    clean_out = re.sub(r"\x1b\[[0-9;]*m", "", output)
+     providers: list[str] = []
+-    for line in output.splitlines():
++    for line in clean_out.splitlines():
+         clean = line.strip()
+-        if not clean or clean.startswith(("#", "-", "=", "Available", "Provider")):
++        if not clean or clean.startswith(("#", "-", "=", "─", "━", "┌", "└", "├", "│")):
++            continue
++        if set(clean) <= set("-=_─━|+ "):
++            continue
++        if clean.endswith(":"):
++            continue
++        body = re.sub(r"^[•*-]\s+", "", clean)
++        token = re.split(r"[\s:]+", body, maxsplit=1)[0].strip("*•-")
++        if not token or not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$", token):
++            continue
++        if token.lower() in OCR_PROVIDER_STOPWORDS or token.isupper():
++            continue
++        if clean.endswith(".") and token[:1].isupper():
+             continue
+-        token = re.split(r"[\s:]+", clean, maxsplit=1)[0].strip("*•-")
+-        if token and re.match(r"^[a-zA-Z0-9._-]+$", token):
+-            providers.append(token)
++        providers.append(token)
+     return _dedupe(providers)
+ 
+ 
+@@ -401,6 +448,7 @@ def probe_engines(
+     if engine and engine not in ALLOWED_ENGINES:
+         raise ReviewError(f"unsupported engine: {engine}")
+     prefs = load_prefs(prefs_path)
++    detailed = bool(engine)
+     targets = (engine,) if engine else ALLOWED_ENGINES
+     results: dict[str, Any] = {}
+ 
+@@ -414,71 +462,97 @@ def probe_engines(
+ 
+     if "claude" in targets:
+         bin_path = shutil.which("claude")
+-        cfg_path = claude_settings or (Path.home() / ".claude" / "settings.json")
+-        cfg_model, has_plugin = _read_claude_settings(cfg_path)
+         saved = prefs["engines"]["claude"]
+         saved_model = saved.get("model", "")
+-        candidates = _dedupe([*DEFAULT_CLAUDE_MODELS, cfg_model, saved_model])
+-        results["claude"] = {
+-            "available": bool(bin_path),
+-            "binary": bin_path or "",
+-            "needs_model_selection": True,
+-            "has_code_review_plugin": has_plugin,
+-            "configured_model": cfg_model,
+-            "models": candidates,
+-            "models_source": "aliases+config",
+-            "saved_model": saved_model,
+-            "saved_mode": saved.get("mode", ""),
+-            "has_saved_model": bool(saved_model),
+-        }
++        if detailed:
++            cfg_path = claude_settings or (Path.home() / ".claude" / "settings.json")
++            cfg_model, has_plugin = _read_claude_settings(cfg_path)
++            candidates = _dedupe([*DEFAULT_CLAUDE_MODELS, cfg_model, saved_model])
++            results["claude"] = {
++                "available": bool(bin_path),
++                "binary": bin_path or "",
++                "needs_model_selection": True,
++                "has_code_review_plugin": has_plugin,
++                "configured_model": cfg_model,
++                "models": candidates,
++                "models_source": "aliases+config",
++                "models_probed": True,
++                "saved_model": saved_model,
++                "saved_mode": saved.get("mode", ""),
++                "has_saved_model": bool(saved_model),
++            }
++        else:
++            results["claude"] = {
++                "available": bool(bin_path),
++                "binary": bin_path or "",
++                "needs_model_selection": True,
++                "models": [],
++                "models_probed": False,
++                "saved_model": saved_model,
++                "saved_mode": saved.get("mode", ""),
++                "has_saved_model": bool(saved_model),
++            }
+ 
+     if "codex" in targets:
+         bin_path = shutil.which("codex")
+-        cfg_path = codex_config or (Path.home() / ".codex" / "config.toml")
+-        cfg_models, cfg_provider = _read_codex_config(cfg_path)
+-        debug_models: list[str] = []
+-        if bin_path:
+-            code, out = _run_probe_cmd([bin_path, "debug", "models"], timeout=3)
+-            if code == 0:
+-                debug_models = _parse_codex_debug_models(out)
+         saved = prefs["engines"]["codex"]
+         saved_model = saved.get("model", "")
+-        merged = _dedupe([*cfg_models, *debug_models, saved_model])
+-        source = "config+debug" if (cfg_models or debug_models) else "fallback"
+-        if not merged:
+-            merged = list(DEFAULT_CODEX_MODELS)
+-        results["codex"] = {
+-            "available": bool(bin_path),
+-            "binary": bin_path or "",
+-            "needs_model_selection": True,
+-            "configured_provider": cfg_provider,
+-            "models": merged,
+-            "models_source": source,
+-            "saved_model": saved_model,
+-            "has_saved_model": bool(saved_model),
+-        }
++        if detailed:
++            cfg_path = codex_config or (Path.home() / ".codex" / "config.toml")
++            cfg_models, cfg_provider = _read_codex_config(cfg_path)
++            debug_models: list[str] = []
++            if bin_path:
++                code, out = _run_probe_cmd([bin_path, "debug", "models"], timeout=3)
++                if code == 0:
++                    debug_models = _parse_codex_debug_models(out)
++            merged = _dedupe([*cfg_models, *debug_models, saved_model])
++            source = "config+debug" if (cfg_models or debug_models) else "fallback"
++            if not merged:
++                merged = list(DEFAULT_CODEX_MODELS)
++            results["codex"] = {
++                "available": bool(bin_path),
++                "binary": bin_path or "",
++                "needs_model_selection": True,
++                "configured_provider": cfg_provider,
++                "models": merged,
++                "models_source": source,
++                "models_probed": True,
++                "saved_model": saved_model,
++                "has_saved_model": bool(saved_model),
++            }
++        else:
++            results["codex"] = {
++                "available": bool(bin_path),
++                "binary": bin_path or "",
++                "needs_model_selection": True,
++                "models": [],
++                "models_probed": False,
++                "saved_model": saved_model,
++                "has_saved_model": bool(saved_model),
++            }
+ 
+     if "ocr" in targets:
+         bin_path = shutil.which("ocr")
++        saved = prefs["engines"]["ocr"]
++        saved_model = saved.get("model", "")
++        saved_provider = saved.get("provider", "")
+         version = ""
+         providers: list[str] = []
+-        if bin_path:
++        if detailed and bin_path:
+             code_v, out_v = _run_probe_cmd([bin_path, "--version"], timeout=3)
+             if code_v == 0:
+                 version = out_v
+             code_p, out_p = _run_probe_cmd([bin_path, "llm", "providers"], timeout=5)
+             if code_p == 0:
+                 providers = _parse_ocr_providers(out_p)
+-        saved = prefs["engines"]["ocr"]
+-        saved_model = saved.get("model", "")
+-        saved_provider = saved.get("provider", "")
+         results["ocr"] = {
+             "available": bool(bin_path),
+             "binary": bin_path or "",
+             "version": version,
+             "needs_model_selection": True,
+             "providers": providers,
+-            "models": _dedupe([saved_model]) if saved_model else [],
++            "models": _dedupe([saved_model]) if (detailed and saved_model) else [],
++            "models_probed": detailed,
+             "saved_provider": saved_provider,
+             "saved_model": saved_model,
+             "has_saved_model": bool(saved_model),
+@@ -1236,6 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
+     p_ps.add_argument("--model", default="")
+     p_ps.add_argument("--provider", default="")
+     p_ps.add_argument("--mode", default="")
++    p_ps.add_argument("--default-engine", default="")
+     p_ps.add_argument("--set-default-engine", action="store_true")
+     p_ps.add_argument("--persist-default", default="")
+     p_ps.add_argument("--prefs", default="")
+@@ -1308,6 +1383,7 @@ def main(argv: list[str] | None = None) -> int:
+                     model=args.model,
+                     provider=args.provider,
+                     mode=args.mode,
++                    default_engine=args.default_engine,
+                     set_default_engine=args.set_default_engine,
+                     persist_default=args.persist_default,
+                 )
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index 37a2ac7..e36b7c0 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -121,7 +121,7 @@ class ReviewctlTests(unittest.TestCase):
+         initial = rc.load_prefs(prefs_path)
+         self.assertEqual(initial["engines"]["claude"]["model"], "")
+ 
+-        rc.set_prefs(prefs_path, engine="claude", model="sonnet", mode="plugin", set_default_engine=True, persist_default="true")
++        rc.set_prefs(prefs_path, engine="claude", model="sonnet", mode="plugin", set_default_engine=True, persist_default="save=yes")
+         rc.set_prefs(prefs_path, engine="codex", model="o3")
+         loaded = rc.load_prefs(prefs_path)
+         self.assertEqual(loaded["default_engine"], "claude")
+@@ -130,15 +130,55 @@ class ReviewctlTests(unittest.TestCase):
+         self.assertEqual(loaded["engines"]["claude"]["mode"], "plugin")
+         self.assertEqual(loaded["engines"]["codex"]["model"], "o3")
+ 
++        rc.set_prefs(prefs_path, default_engine="builtin", persist_default="no")
++        loaded2 = rc.load_prefs(prefs_path)
++        self.assertEqual(loaded2["default_engine"], "builtin")
++        self.assertFalse(loaded2["persist_default"])
++
+         rc.clear_prefs(prefs_path, engine="claude")
+         after_clear = rc.load_prefs(prefs_path)
+         self.assertEqual(after_clear["engines"]["claude"]["model"], "")
+-        self.assertEqual(after_clear["default_engine"], "")
++        self.assertEqual(after_clear["default_engine"], "builtin")
+         self.assertEqual(after_clear["engines"]["codex"]["model"], "o3")
+ 
+         with self.assertRaises(rc.ReviewError):
+             rc._assert_safe_value("api_key", "secret-123")
+ 
++    def test_default_probe_is_fast_and_skips_subprocesses(self) -> None:
++        prefs_path = self.tmp / "prefs.json"
++        rc.set_prefs(prefs_path, engine="codex", model="gpt-5.2", set_default_engine=True, persist_default="yes")
++
++        with mock.patch("shutil.which", side_effect=lambda name: f"/usr/bin/{name}"), mock.patch.object(
++            rc, "_run_probe_cmd", side_effect=AssertionError("default probe must not spawn subprocesses")
++        ):
++            probed = rc.probe_engines(prefs_path)
++
++        self.assertEqual(probed["default_engine"], "codex")
++        self.assertTrue(probed["persist_default"])
++        for eng in ("claude", "codex", "ocr"):
++            self.assertTrue(probed["engines"][eng]["available"])
++            self.assertFalse(probed["engines"][eng]["models_probed"])
++            self.assertEqual(probed["engines"][eng]["models"], [])
++        self.assertEqual(probed["engines"]["codex"]["saved_model"], "gpt-5.2")
++        self.assertEqual(probed["engines"]["ocr"]["providers"], [])
++
++    def test_parse_ocr_providers_filters_headers_and_hints(self) -> None:
++        sample = """
++\x1b[1mBuilt-in providers:\x1b[0m
++NAME          API KEY              DEFAULT MODEL
++------------  -------------------  --------------------
++openai        OPENAI_API_KEY       gpt-4o
++anthropic     ANTHROPIC_API_KEY    claude-sonnet-4-5
++- google      GEMINI_API_KEY       gemini-2.5-pro
++* deepseek    DEEPSEEK_API_KEY     deepseek-chat
++
++Use `ocr llm test --provider <name>` to verify credentials.
++"""
++        providers = rc._parse_ocr_providers(sample)
++        self.assertEqual(providers, ["openai", "anthropic", "google", "deepseek"])
++        for bad in ("Built-in", "NAME", "Use", "------------"):
++            self.assertNotIn(bad, providers)
++
+     def test_probe_reads_configs_without_leaking_secrets(self) -> None:
+         prefs_path = self.tmp / "prefs.json"
+         rc.set_prefs(prefs_path, engine="codex", model="gpt-5.2")
+@@ -161,18 +201,19 @@ class ReviewctlTests(unittest.TestCase):
+         )
+ 
+         with mock.patch("shutil.which", return_value=None):
+-            probed = rc.probe_engines(prefs_path, claude_settings=claude_cfg, codex_config=codex_cfg)
++            probed_claude = rc.probe_engines(prefs_path, engine="claude", claude_settings=claude_cfg)
++            probed_codex = rc.probe_engines(prefs_path, engine="codex", codex_config=codex_cfg)
+ 
+-        raw_dump = json.dumps(probed)
++        raw_dump = json.dumps({"claude": probed_claude, "codex": probed_codex})
+         self.assertNotIn("sk-ant-do-not-leak", raw_dump)
+-        self.assertTrue(probed["engines"]["builtin"]["available"])
+-        self.assertFalse(probed["engines"]["builtin"]["needs_model_selection"])
+-        self.assertTrue(probed["engines"]["claude"]["has_code_review_plugin"])
+-        self.assertIn("claude-sonnet-4-6", probed["engines"]["claude"]["models"])
+-        self.assertEqual(probed["engines"]["codex"]["saved_model"], "gpt-5.2")
+-        self.assertTrue(probed["engines"]["codex"]["has_saved_model"])
+-        self.assertIn("o3", probed["engines"]["codex"]["models"])
+-        self.assertIn("gpt-5.1-codex", probed["engines"]["codex"]["models"])
++        self.assertTrue(probed_claude["engines"]["claude"]["models_probed"])
++        self.assertTrue(probed_claude["engines"]["claude"]["has_code_review_plugin"])
++        self.assertIn("claude-sonnet-4-6", probed_claude["engines"]["claude"]["models"])
++        self.assertTrue(probed_codex["engines"]["codex"]["models_probed"])
++        self.assertEqual(probed_codex["engines"]["codex"]["saved_model"], "gpt-5.2")
++        self.assertTrue(probed_codex["engines"]["codex"]["has_saved_model"])
++        self.assertIn("o3", probed_codex["engines"]["codex"]["models"])
++        self.assertIn("gpt-5.1-codex", probed_codex["engines"]["codex"]["models"])
+ 
+     def test_parse_mr_urls(self) -> None:
+         gl = rc.parse_mr_url("https://gitlab.example.invalid/group/service/-/merge_requests/88")
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index 690813d..82eb272 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -57,6 +57,9 @@ class FourStepFlowTest(unittest.TestCase):
+ class ModelMemoryTest(unittest.TestCase):
+     def test_model_selection_and_reuse_rules(self) -> None:
+         self.assertIn("仅 `claude`、`codex`、`ocr`（原生 `review`）需要选定模型", SKILL)
++        self.assertIn("default_engine", SKILL)
++        self.assertIn("persist_default", SKILL)
++        self.assertIn("一步确认或直接沿用", SKILL)
+         self.assertIn("prefs.json", SKILL)
+         self.assertIn("严禁写入 key/token", SKILL)
+         self.assertIn("reviewctl prefs set", SKILL)
+@@ -69,6 +72,10 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("AGENTS.md", BUILTIN)
+         self.assertIn("干净会话", BUILTIN)
+         self.assertIn("七维审查清单", BUILTIN)
++        self.assertIn("依赖发布卫生", BUILTIN)
++        self.assertIn("pre-release", BUILTIN)
++        self.assertIn("save=no", BUILTIN)
++        self.assertIn("--format full", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
+     def test_external_agents_claude_and_codex(self) -> None:
+@@ -100,8 +107,12 @@ class OcrAndDelegateTest(unittest.TestCase):
+ class FetchOnlyAndArtifactTest(unittest.TestCase):
+     def test_mr_fetch_only(self) -> None:
+         self.assertIn("**只 fetch，不 checkout、不 stash**", MR)
+-        self.assertIn("refs/code-review/mr-<iid>", MR)
+-        self.assertIn("refs/code-review/pr-<iid>", MR)
++        self.assertIn("+merge-requests/<iid>/head:refs/code-review/mr-<iid>", MR)
++        self.assertIn("+pull/<iid>/head:refs/code-review/pr-<iid>", MR)
++        self.assertIn("glab mr view <iid> --repo", MR)
++        self.assertIn(" -c", MR)
++        self.assertIn("gh pr view", MR)
++        self.assertIn("--comments", MR)
+         self.assertIn("不执行 `checkout` / `stash` / `reset`", SKILL)
+ 
+     def test_optional_artifacts_and_summary_only(self) -> None:
+@@ -113,9 +124,15 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+ 
+     def test_remote_write_and_credentials(self) -> None:
+         self.assertIn("MR/PR 评论确认门", SKILL)
+-        self.assertIn("`glab mr note` / `gh pr comment`", SKILL)
+-        self.assertIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', SKILL)
++        self.assertIn("glab mr note create", SKILL)
++        self.assertIn("--resolvable=false", SKILL)
++        self.assertIn("gh pr comment", SKILL)
++        self.assertIn("GITLAB_TOKEN", SKILL)
+         self.assertIn("严禁编造凭据", SKILL)
++        self.assertNotIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', SKILL)
++        self.assertNotIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', MR)
++        self.assertIn("glab mr note create", MR)
++        self.assertIn("--resolvable=false", MR)
+ 
+ 
+ class BoundaryAndEvolutionTest(unittest.TestCase):

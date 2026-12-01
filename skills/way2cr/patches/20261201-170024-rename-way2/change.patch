@@ -1,0 +1,354 @@
+diff --git a/skills/way-to-cr/SKILL.md b/skills/way2cr/SKILL.md
+similarity index 85%
+rename from skills/way-to-cr/SKILL.md
+rename to skills/way2cr/SKILL.md
+index af8ab95..c8daa78 100644
+--- a/skills/way-to-cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -1,21 +1,21 @@
+ ---
+-id: way-to-cr
+-name: way-to-cr
+-description: 多引擎 Git diff / MR / PR 代码审查（原 solo-code-review）：先思考审查范围与风险重点，再选择内置审查、Claude Code /code-review、Codex /review 或 OCR 执行并按需记忆模型选择，输出 P0~P3 分级报告，支持可选落盘与 MR/PR 评论。在用户要求 code review、审查 MR/PR、评审未提交改动或提交时使用。
++id: way2cr
++name: way2cr
++description: 多引擎 Git diff / MR / PR 代码审查（原 way-to-cr / solo-code-review）：先思考审查范围与风险重点，再选择内置审查、Claude Code /code-review、Codex /review 或 OCR 执行并按需记忆模型选择，输出 P0~P3 分级报告，支持可选落盘与 MR/PR 评论。在用户要求 code review、审查 MR/PR、评审未提交改动或提交时使用。
+ license: MIT
+ ---
+ 
+-# way-to-cr
++# way2cr
+ 
+-面向个人与小团队的多引擎 **Git diff 级代码审查**（原 `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
++面向个人与小团队的多引擎 **Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
+ 
+ 架构评审、岗位视角评审、需求/规格符合性评审交给 `role-review`。默认只审查、不改代码；用户明确要求「顺手修」时再改代码。无 diff 的全仓静态扫描直接用 `ocr scan`。
+ 
+ ## 调用
+ 
+ ```text
+-/way-to-cr [repo=<仓库名|仓库路径>] [mode=uncommitted|default-branch|commit] [commit=<hash>] [engine=builtin|claude|codex|ocr] [model=<name>] [provider=<name>] [save=yes|no|plan] [change-name=<slug>]
+-/way-to-cr <GitLab/GitHub MR 或 PR URL> [engine=...] [model=...]
++/way2cr [repo=<仓库名|仓库路径>] [mode=uncommitted|default-branch|commit] [commit=<hash>] [engine=builtin|claude|codex|ocr] [model=<name>] [provider=<name>] [save=yes|no|plan] [change-name=<slug>]
++/way2cr <GitLab/GitHub MR 或 PR URL> [engine=...] [model=...]
+ ```
+ 
+ 可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住的模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 指向工作区根目录）。
+@@ -57,7 +57,7 @@ license: MIT
+ 
+ 仅 `claude`、`codex`、`ocr`（原生 `review`）需要选定模型；`builtin` 与 `ocr delegate` 直接使用当前会话模型。
+ 
+-**模型记忆复用规则**（配置文件 `~/.config/way-to-cr/prefs.json`，只存引擎与模型名，严禁写入 key/token）：
++**模型记忆复用规则**（配置文件 `~/.config/way2cr/prefs.json`，只存引擎与模型名，严禁写入 key/token）：
+ 
+ 1. 用户本次显式传了 `model=`（或 `provider=`）→ 采用并执行 `reviewctl prefs set --engine <e> --model <m>` 记住；
+ 2. 用户明确说「换模型」或 `prefs.json` 中该引擎无记录 → 展示 `reviewctl probe --engine <e>` 探测到的可用模型列表（支持直接输入自定义模型 ID）→ 用户选定后 `reviewctl prefs set` 记住；
+@@ -77,12 +77,12 @@ license: MIT
+    - 用户传 `save=yes` / `save=plan`、上游 flow 要求落盘、或对话确认落盘时：生成 `change-name`（`reviewctl change-name`，`commit` 模式带 `--commit <hash>`），调用：
+      ```bash
+      python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> write \
+-       --result-json /tmp/way-to-cr-result.json --meta-json /tmp/way-to-cr-meta.json [--plan-md /tmp/way-to-cr-plan.md]
++       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json [--plan-md /tmp/way2cr-plan.md]
+      ```
+      落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+    - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
+ 4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问用户是否将完整报告发布为 `<MR/PR URL>` 的评论，并说明这是远程写操作。得到用户明确确认并核对目标 URL/IID 后，才调用 `glab mr note` / `gh pr comment` 发布一条评论；仓库模式不询问也不发布。GitLab 自建实例认证仅通过 `GITLAB_TOKEN="$GITLAB_TOKEN" glab ...` 传递，严禁将 token 写入命令行参数、日志或审查产物，严禁编造凭据。
+-5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），在输出总结后提示用户可选进入修复（指定条目、仅修 `P0/P1` 或保持只读结束）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷做最小修复并验证，复杂根因排查可衔接 `way-to-fix`。
++5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），在输出总结后提示用户可选进入修复（指定条目、仅修 `P0/P1` 或保持只读结束）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷做最小修复并验证，复杂根因排查可衔接 `way2fix`。
+ 
+ ## 边界与自进化
+ 
+diff --git a/skills/way-to-cr/evals/README.md b/skills/way2cr/evals/README.md
+similarity index 100%
+rename from skills/way-to-cr/evals/README.md
+rename to skills/way2cr/evals/README.md
+diff --git a/skills/way-to-cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+similarity index 98%
+rename from skills/way-to-cr/evals/cases.yaml
+rename to skills/way2cr/evals/cases.yaml
+index c15e0eb..eae52da 100644
+--- a/skills/way-to-cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -1,5 +1,5 @@
+ version: 1
+-skill: way-to-cr
++skill: way2cr
+ cases:
+   - id: repo-resolve-ambiguous-asks
+     kind: basic
+@@ -151,7 +151,7 @@ cases:
+     given: 改动 SKILL.md、scripts/reviewctl.py 或 tests/ 之后
+     expect:
+       must:
+-        - python3 -m unittest discover -s skills/way-to-cr/tests -p 'test_*.py' 全部通过
++        - python3 -m unittest discover -s skills/way2cr/tests -p 'test_*.py' 全部通过
+ 
+   - id: commit-mode-scope
+     kind: core
+@@ -186,7 +186,7 @@ cases:
+     expect:
+       must:
+         - 有 findings 时提示用户可选修复（指定条目、仅修 P0/P1 或保持只读结束）
+-        - 获得用户明确确认修复范围后再改代码；复杂根因排查可衔接 way-to-fix
++        - 获得用户明确确认修复范围后再改代码；复杂根因排查可衔接 way2fix
+         - 无 findings 时省略修复提示
+       must_not:
+         - 未经确认直接修改业务代码
+diff --git a/skills/way-to-cr/examples/README.md b/skills/way2cr/examples/README.md
+similarity index 100%
+rename from skills/way-to-cr/examples/README.md
+rename to skills/way2cr/examples/README.md
+diff --git a/skills/way-to-cr/experience/README.md b/skills/way2cr/experience/README.md
+similarity index 100%
+rename from skills/way-to-cr/experience/README.md
+rename to skills/way2cr/experience/README.md
+diff --git a/skills/way-to-cr/experience/failures/.gitkeep b/skills/way2cr/experience/failures/.gitkeep
+similarity index 100%
+rename from skills/way-to-cr/experience/failures/.gitkeep
+rename to skills/way2cr/experience/failures/.gitkeep
+diff --git a/skills/way-to-cr/experience/patterns/.gitkeep b/skills/way2cr/experience/patterns/.gitkeep
+similarity index 100%
+rename from skills/way-to-cr/experience/patterns/.gitkeep
+rename to skills/way2cr/experience/patterns/.gitkeep
+diff --git a/skills/way-to-cr/experience/successes/.gitkeep b/skills/way2cr/experience/successes/.gitkeep
+similarity index 100%
+rename from skills/way-to-cr/experience/successes/.gitkeep
+rename to skills/way2cr/experience/successes/.gitkeep
+diff --git a/skills/way-to-cr/patches/20260820-010341-copy-code-review/change.patch b/skills/way2cr/patches/20260820-010341-copy-code-review/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20260820-010341-copy-code-review/change.patch
+rename to skills/way2cr/patches/20260820-010341-copy-code-review/change.patch
+diff --git a/skills/way-to-cr/patches/20260820-010341-copy-code-review/proposal.md b/skills/way2cr/patches/20260820-010341-copy-code-review/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20260820-010341-copy-code-review/proposal.md
+rename to skills/way2cr/patches/20260820-010341-copy-code-review/proposal.md
+diff --git a/skills/way-to-cr/patches/20260820-010341-copy-code-review/result.md b/skills/way2cr/patches/20260820-010341-copy-code-review/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20260820-010341-copy-code-review/result.md
+rename to skills/way2cr/patches/20260820-010341-copy-code-review/result.md
+diff --git a/skills/way-to-cr/patches/20261016-114928-self-upgrade/change.patch b/skills/way2cr/patches/20261016-114928-self-upgrade/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-114928-self-upgrade/change.patch
+rename to skills/way2cr/patches/20261016-114928-self-upgrade/change.patch
+diff --git a/skills/way-to-cr/patches/20261016-114928-self-upgrade/proposal.md b/skills/way2cr/patches/20261016-114928-self-upgrade/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-114928-self-upgrade/proposal.md
+rename to skills/way2cr/patches/20261016-114928-self-upgrade/proposal.md
+diff --git a/skills/way-to-cr/patches/20261016-114928-self-upgrade/result.md b/skills/way2cr/patches/20261016-114928-self-upgrade/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-114928-self-upgrade/result.md
+rename to skills/way2cr/patches/20261016-114928-self-upgrade/result.md
+diff --git a/skills/way-to-cr/patches/20261016-122203-ocr-v1-12/change.patch b/skills/way2cr/patches/20261016-122203-ocr-v1-12/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-122203-ocr-v1-12/change.patch
+rename to skills/way2cr/patches/20261016-122203-ocr-v1-12/change.patch
+diff --git a/skills/way-to-cr/patches/20261016-122203-ocr-v1-12/proposal.md b/skills/way2cr/patches/20261016-122203-ocr-v1-12/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-122203-ocr-v1-12/proposal.md
+rename to skills/way2cr/patches/20261016-122203-ocr-v1-12/proposal.md
+diff --git a/skills/way-to-cr/patches/20261016-122203-ocr-v1-12/result.md b/skills/way2cr/patches/20261016-122203-ocr-v1-12/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-122203-ocr-v1-12/result.md
+rename to skills/way2cr/patches/20261016-122203-ocr-v1-12/result.md
+diff --git a/skills/way-to-cr/patches/20261016-141542-provider-model/change.patch b/skills/way2cr/patches/20261016-141542-provider-model/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-141542-provider-model/change.patch
+rename to skills/way2cr/patches/20261016-141542-provider-model/change.patch
+diff --git a/skills/way-to-cr/patches/20261016-141542-provider-model/proposal.md b/skills/way2cr/patches/20261016-141542-provider-model/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-141542-provider-model/proposal.md
+rename to skills/way2cr/patches/20261016-141542-provider-model/proposal.md
+diff --git a/skills/way-to-cr/patches/20261016-141542-provider-model/result.md b/skills/way2cr/patches/20261016-141542-provider-model/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261016-141542-provider-model/result.md
+rename to skills/way2cr/patches/20261016-141542-provider-model/result.md
+diff --git a/skills/way-to-cr/patches/20261118-014613-description-trim/change.patch b/skills/way2cr/patches/20261118-014613-description-trim/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261118-014613-description-trim/change.patch
+rename to skills/way2cr/patches/20261118-014613-description-trim/change.patch
+diff --git a/skills/way-to-cr/patches/20261118-014613-description-trim/proposal.md b/skills/way2cr/patches/20261118-014613-description-trim/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261118-014613-description-trim/proposal.md
+rename to skills/way2cr/patches/20261118-014613-description-trim/proposal.md
+diff --git a/skills/way-to-cr/patches/20261118-014613-description-trim/result.md b/skills/way2cr/patches/20261118-014613-description-trim/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261118-014613-description-trim/result.md
+rename to skills/way2cr/patches/20261118-014613-description-trim/result.md
+diff --git a/skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/change.patch b/skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/change.patch
+rename to skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/change.patch
+diff --git a/skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/proposal.md b/skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/proposal.md
+rename to skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/proposal.md
+diff --git a/skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/result.md b/skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261123-200600-trim-and-rbr-boundary/result.md
+rename to skills/way2cr/patches/20261123-200600-trim-and-rbr-boundary/result.md
+diff --git a/skills/way-to-cr/patches/20261127-164500-rename-multi-engine/change.patch b/skills/way2cr/patches/20261127-164500-rename-multi-engine/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261127-164500-rename-multi-engine/change.patch
+rename to skills/way2cr/patches/20261127-164500-rename-multi-engine/change.patch
+diff --git a/skills/way-to-cr/patches/20261127-164500-rename-multi-engine/proposal.md b/skills/way2cr/patches/20261127-164500-rename-multi-engine/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261127-164500-rename-multi-engine/proposal.md
+rename to skills/way2cr/patches/20261127-164500-rename-multi-engine/proposal.md
+diff --git a/skills/way-to-cr/patches/20261127-164500-rename-multi-engine/result.md b/skills/way2cr/patches/20261127-164500-rename-multi-engine/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261127-164500-rename-multi-engine/result.md
+rename to skills/way2cr/patches/20261127-164500-rename-multi-engine/result.md
+diff --git a/skills/way-to-cr/patches/20261128-185000-rename-skills/change.patch b/skills/way2cr/patches/20261128-185000-rename-skills/change.patch
+similarity index 100%
+rename from skills/way-to-cr/patches/20261128-185000-rename-skills/change.patch
+rename to skills/way2cr/patches/20261128-185000-rename-skills/change.patch
+diff --git a/skills/way-to-cr/patches/20261128-185000-rename-skills/proposal.md b/skills/way2cr/patches/20261128-185000-rename-skills/proposal.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261128-185000-rename-skills/proposal.md
+rename to skills/way2cr/patches/20261128-185000-rename-skills/proposal.md
+diff --git a/skills/way-to-cr/patches/20261128-185000-rename-skills/result.md b/skills/way2cr/patches/20261128-185000-rename-skills/result.md
+similarity index 100%
+rename from skills/way-to-cr/patches/20261128-185000-rename-skills/result.md
+rename to skills/way2cr/patches/20261128-185000-rename-skills/result.md
+diff --git a/skills/way-to-cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+similarity index 93%
+rename from skills/way-to-cr/references/builtin-review.md
+rename to skills/way2cr/references/builtin-review.md
+index ddee4c0..4a451b8 100644
+--- a/skills/way-to-cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -29,7 +29,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ # 直接读取文件内容
+ ```
+ 
+-大 diff 可配合 `--output=/tmp/way-to-cr-diff.patch` 写到仓库外阅读后删除。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
++大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
+ 
+ ## 4. 七维审查清单
+ 
+@@ -47,7 +47,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 
+ - **每条 finding 必须满足**：真实存在于本次改动范围内、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
+ - **直接丢弃**：纯个人偏好/排版吹毛求疵、未改动到的历史代码问题、没有代码证据支撑的猜测。
+-- 组装为统一 result JSON 写入 `/tmp/way-to-cr-result.json`：
++- 组装为统一 result JSON 写入 `/tmp/way2cr-result.json`：
+ 
+ ```json
+ {
+diff --git a/skills/way-to-cr/references/delegate-mode.md b/skills/way2cr/references/delegate-mode.md
+similarity index 98%
+rename from skills/way-to-cr/references/delegate-mode.md
+rename to skills/way2cr/references/delegate-mode.md
+index 7fe4271..74cafab 100644
+--- a/skills/way-to-cr/references/delegate-mode.md
++++ b/skills/way2cr/references/delegate-mode.md
+@@ -53,7 +53,7 @@ cat "<path>"
+ | `category` | enum | 否 | bug / security / performance / maintainability / test / style / documentation / other |
+ | `severity` | enum | 否 | critical / high / medium / low |
+ 
+-组装成统一 JSON 对象写入 `/tmp/way-to-cr-result.json`：
++组装成统一 JSON 对象写入 `/tmp/way2cr-result.json`：
+ 
+ ```json
+ {
+diff --git a/skills/way-to-cr/references/external-agents.md b/skills/way2cr/references/external-agents.md
+similarity index 99%
+rename from skills/way-to-cr/references/external-agents.md
+rename to skills/way2cr/references/external-agents.md
+index ce2d0cc..5257a5e 100644
+--- a/skills/way-to-cr/references/external-agents.md
++++ b/skills/way2cr/references/external-agents.md
+@@ -78,7 +78,7 @@ codex exec --sandbox read-only -C <git_root_abs> -m "<model>" \
+ 
+ ## 三、输出归一化与回到主流程
+ 
+-1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way-to-cr-result.json`：
++1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way2cr-result.json`：
+    - `engine`：`"claude"` 或 `"codex"`
+    - `status`：`"complete"`
+    - `session_id`：`"<engine>-<YYYYMMDD-HHMMSS>"`
+diff --git a/skills/way-to-cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+similarity index 100%
+rename from skills/way-to-cr/references/mr-mode.md
+rename to skills/way2cr/references/mr-mode.md
+diff --git a/skills/way-to-cr/references/ocr-mode.md b/skills/way2cr/references/ocr-mode.md
+similarity index 92%
+rename from skills/way-to-cr/references/ocr-mode.md
+rename to skills/way2cr/references/ocr-mode.md
+index d5f8002..008bbc7 100644
+--- a/skills/way-to-cr/references/ocr-mode.md
++++ b/skills/way2cr/references/ocr-mode.md
+@@ -48,4 +48,4 @@ ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json
+ 
+ ## 4. 结果规范化
+ 
+-先检查 exit code 与 `/tmp/ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way-to-cr-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。
++先检查 exit code 与 `/tmp/ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way2cr-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。
+diff --git a/skills/way-to-cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+similarity index 99%
+rename from skills/way-to-cr/scripts/reviewctl.py
+rename to skills/way2cr/scripts/reviewctl.py
+index cd203f3..f9b913e 100755
+--- a/skills/way-to-cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Helpers for /way-to-cr: resolve repos, inspect/preview changes, probe engines & prefs, parse MR/PR, render & write docs."""
++"""Helpers for /way2cr: resolve repos, inspect/preview changes, probe engines & prefs, parse MR/PR, render & write docs."""
+ 
+ from __future__ import annotations
+ 
+@@ -158,12 +158,12 @@ def _dedupe(items: list[str]) -> list[str]:
+ def default_prefs_path(override: str = "") -> Path:
+     if override.strip():
+         return Path(override).expanduser().resolve()
+-    env_path = os.environ.get("WAY_TO_CR_PREFS", "").strip()
++    env_path = os.environ.get("WAY2CR_PREFS", "").strip() or os.environ.get("WAY_TO_CR_PREFS", "").strip()
+     if env_path:
+         return Path(env_path).expanduser().resolve()
+     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+     base = Path(xdg).expanduser() if xdg else (Path.home() / ".config")
+-    return (base / "way-to-cr" / "prefs.json").resolve()
++    return (base / "way2cr" / "prefs.json").resolve()
+ 
+ 
+ def _empty_prefs() -> dict[str, Any]:
+diff --git a/skills/way-to-cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+similarity index 100%
+rename from skills/way-to-cr/tests/test_reviewctl.py
+rename to skills/way2cr/tests/test_reviewctl.py
+diff --git a/skills/way-to-cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+similarity index 95%
+rename from skills/way-to-cr/tests/test_skill_contract.py
+rename to skills/way2cr/tests/test_skill_contract.py
+index 7a58f41..690813d 100644
+--- a/skills/way-to-cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -1,4 +1,4 @@
+-"""way-to-cr 文本契约测试：校验 SKILL.md 与 5 个 references 的流程、多引擎、模型记忆与硬闸。"""
++"""way2cr 文本契约测试：校验 SKILL.md 与 5 个 references 的流程、多引擎、模型记忆与硬闸。"""
+ from __future__ import annotations
+ 
+ import unittest
+@@ -16,9 +16,9 @@ MR = (ROOT / "references" / "mr-mode.md").read_text(encoding="utf-8")
+ class DescriptionAndSizeTest(unittest.TestCase):
+     def test_frontmatter_and_alias(self) -> None:
+         head = SKILL.split("---", 2)[1]
+-        self.assertIn("id: way-to-cr", head)
+-        self.assertIn("name: way-to-cr", head)
+-        self.assertIn("原 solo-code-review", head)
++        self.assertIn("id: way2cr", head)
++        self.assertIn("name: way2cr", head)
++        self.assertIn("原 way-to-cr / solo-code-review", head)
+         self.assertIn("P0~P3", head)
+         self.assertNotIn("docs/reviews", head)
+ 
+@@ -130,7 +130,7 @@ class BoundaryAndEvolutionTest(unittest.TestCase):
+         self.assertIn("修复提示（可选）", SKILL)
+         self.assertIn("无 findings 时省略", SKILL)
+         self.assertIn("确认修复范围后再改代码", SKILL)
+-        self.assertIn("way-to-fix", SKILL)
++        self.assertIn("way2fix", SKILL)
+ 
+ 
+ if __name__ == "__main__":

@@ -119,6 +119,7 @@ class OldNameTest(unittest.TestCase):
     def test_old_names_only_as_alias_or_in_successor(self) -> None:
         old = renamed_and_retired()
         patterns = {n: re.compile(r"(?<![\w.-])" + re.escape(n) + r"(?![\w-])") for n in old}
+        cjk = re.compile(r"[\u4e00-\u9fff]")
         offenders = []
         for skill in skill_ids():
             for path in runtime_files(skill):
@@ -128,6 +129,15 @@ class OldNameTest(unittest.TestCase):
                             continue
                         if re.search(r"原\s*`?" + re.escape(name), line):
                             continue
+                        if "-" not in name:
+                            quoted_or_cmd = re.compile(
+                                r"(`[/$]?" + re.escape(name) + r"`"
+                                r"|(?:^|[\s(])/" + re.escape(name) + r"(?![\w-])"
+                                r"|\$" + re.escape(name) + r"(?![\w-])"
+                                r"|\{\{slash:" + re.escape(name) + r"\}\})"
+                            )
+                            if not quoted_or_cmd.search(line) and not cjk.search(line):
+                                continue
                         offenders.append(f"{path.relative_to(ROOT)}:{no}: {name}")
         self.assertEqual(offenders, [], "旧名只能写成「原 `旧名`」，或出现在登记的现名 skill 里")
 

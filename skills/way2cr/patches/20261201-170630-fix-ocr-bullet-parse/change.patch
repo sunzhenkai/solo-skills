@@ -1,0 +1,13 @@
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index 449fa5a..104d108 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -420,7 +420,7 @@ def _parse_ocr_providers(output: str) -> list[str]:
+     providers: list[str] = []
+     for line in clean_out.splitlines():
+         clean = line.strip()
+-        if not clean or clean.startswith(("#", "-", "=", "─", "━", "┌", "└", "├", "│")):
++        if not clean or clean.startswith(("#", "=", "─", "━", "┌", "└", "├", "│")) or clean.startswith("---"):
+             continue
+         if set(clean) <= set("-=_─━|+ "):
+             continue

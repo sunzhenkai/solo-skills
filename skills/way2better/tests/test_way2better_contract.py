@@ -24,14 +24,14 @@ class Way2BetterContractTest(unittest.TestCase):
         self.assertIn("## 定位与相邻 Skill 边界", SKILL)
         for partner in (
             "session-wrap",
-            "way-to-fix",
+            "way2fix",
             "trouble-grill",
             "agent-docs",
             "skill-upgrader",
             "wiki-data",
             "project-patterns",
             "project-atlas",
-            "deliver",
+            "way2ship",
             "taskrail",
             "anti-lazy",
         ):

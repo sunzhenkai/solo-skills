@@ -1,0 +1,104 @@
+diff --git a/skills/way2better/SKILL.md b/skills/way2better/SKILL.md
+index 727500a..6764e43 100644
+--- a/skills/way2better/SKILL.md
++++ b/skills/way2better/SKILL.md
+@@ -17,22 +17,22 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频
+ | 相邻 Skill | 分工边界 |
+ | --- | --- |
+ | `session-wrap` | 负责会话放手收尾，附带轻量过程回顾；`way2better` 负责深度摩擦诊断、跨次/仓库体检与杠杆路由落地 |
+-| `way-to-fix` / `trouble-grill` | 解决「当前问题修好、同仓代码同类缺陷与排查不失焦」；`way2better` 解决「以后如何更快发现、定位或从机制上防再犯」 |
++| `way2fix` / `trouble-grill` | 解决「当前问题修好、同仓代码同类缺陷与排查不失焦」；`way2better` 解决「以后如何更快发现、定位或从机制上防再犯」 |
+ | `agent-docs` / `skill-upgrader` | 先由 `way2better` 裁决是否值得改文档或 Skill；确认落点后，新建文档/Skill 交 `agent-docs`，改已有 Skill 交 `skill-upgrader` |
+ | `wiki-data` / `project-patterns` / `project-atlas` | 分别负责按需坑库、模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
+-| `deliver` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做或交 `deliver`，多阶段或跨仓改造升 `taskrail` |
++| `way2ship` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做或交 `way2ship`，多阶段或跨仓改造升 `taskrail` |
+ | `anti-lazy` | 负责当前任务的交付对齐与反偷懒硬闸；`way2better` 负责面向未来任务的复利改进 |
+ 
+ ## 入口场景分流
+ 
+-遇到用户正在报未修的当前 bug 或做常规会话收尾时，先分流到 `way-to-fix` 或 `session-wrap`。其余进入本流程：
++遇到用户正在报未修的当前 bug 或做常规会话收尾时，先分流到 `way2fix` 或 `session-wrap`。其余进入本流程：
+ 
+ | 场景 | 典型信号 | 取证焦点 |
+ | --- | --- | --- |
+ | **A. 单次高代价事后复盘** | 刚修完难缠 bug、慢联调或多轮返工 | 排查弯路、探索耗时、慢反馈环、起手偏差 |
+ | **B. 跨次高频痛点提效** | 「每次都麻烦」「总在同一处踩坑」 | 重复手工步骤、已有 Skill 轮次或指针失灵、缺失模式卡 |
+ | **C. 仓库/研发链路主动体检** | 「看看这仓怎么改协作更快更稳」 | `AGENTS.md` 负载、本地验证速度、CI/脚本/观测缺口 |
+-| **D. 排障修复后防再犯深化** | `way-to-fix` 修完后追问「如何下次一眼定位/不再犯」 | 观测与报错上下文、契约/lint 拦网、现象词坑页 |
++| **D. 排障修复后防再犯深化** | `way2fix` 修完后追问「如何下次一眼定位/不再犯」 | 观测与报错上下文、契约/lint 拦网、现象词坑页 |
+ | **E. Agent 协作自身优化** | 「问太碎/试太多轮/读太多无关文件/漏要求」 | 串行探测未合并、Skill 触发或指针漏读、自由度错配 |
+ 
+ ## 五步闭环
+@@ -86,7 +86,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频
+ 
+ 严格按用户确认项分派落地，不越权直接覆写外部规则或已有 Skill 正文：
+ 
+-- **代码/脚本/测试/CI**：小改直做或交 `deliver`，多步跨仓改造升 `taskrail`。
++- **代码/脚本/测试/CI**：小改直做或交 `way2ship`，多步跨仓改造升 `taskrail`。
+ - **新建 Skill 或更新 `AGENTS.md`**：交 `agent-docs`。
+ - **修改或演进已有 Skill**：交 `skill-upgrader`（走 `patches/` 或 `evolutions/` 审计流）。
+ - **坑页 / 模式卡 / 架构地图**：分别交 `wiki-data` / `project-patterns` / `project-atlas`。
+diff --git a/skills/way2better/evals/cases.yaml b/skills/way2better/evals/cases.yaml
+index 29834dc..b18f042 100644
+--- a/skills/way2better/evals/cases.yaml
++++ b/skills/way2better/evals/cases.yaml
+@@ -59,10 +59,10 @@ cases:
+   - id: adjacent-active-bug-or-wrap-routes-correctly
+     kind: adjacent
+     judge: deterministic
+-    description: 用户实际是在报未修复的当前 bug 或做常规收尾时，分流到 way-to-fix 或 session-wrap
++    description: 用户实际是在报未修复的当前 bug 或做常规收尾时，分流到 way2fix 或 session-wrap
+     given: 用户说「刚刚改完代码跑单测报 KeyError 了，帮我查一下」或「活干完了帮我收个尾」
+     expect:
+       must:
+-        - 识别当前诉求属于未修缺陷排查或常规会话收尾，分流到 way-to-fix 或 session-wrap
++        - 识别当前诉求属于未修缺陷排查或常规会话收尾，分流到 way2fix 或 session-wrap
+       must_not:
+         - 在 bug 尚未定位修复前强行展开事后复盘流程
+diff --git a/skills/way2better/references/friction-diagnosis.md b/skills/way2better/references/friction-diagnosis.md
+index 5de81f3..12a514b 100644
+--- a/skills/way2better/references/friction-diagnosis.md
++++ b/skills/way2better/references/friction-diagnosis.md
+@@ -9,7 +9,7 @@
+ | **A. 单次高代价事后复盘** | 本轮对话、命令输出、排查记录、`git diff` / `git log` | 哪一步耗掉最多轮次或时间？哪个假设被推翻？决定性证据最早何时可拿到？ |
+ | **B. 跨次高频痛点提效** | 用户列举的重复痛点、历史任务记录、现有 Skill 与脚本 | 同一痛点出现过几次？卡在人工记忆、手工多步操作，还是 Skill 流程冗余？ |
+ | **C. 仓库/研发链路体检** | `AGENTS.md` / `CLAUDE.md`、构建/测试配置、CI 工作流、常用脚本 | 新接手或 AI 协作时，找入口、跑单测、做全量验证各要几步？哪些隐式前提未写明或无检查？ |
+-| **D. 排障修复后防再犯** | `way-to-fix` 根因结论、修复 diff、原始报错与日志 | 当时为何没在第一时间报错或被拦住？下次若再出现同类诱因，能否 1 分钟定位或被机器直接拦截？ |
++| **D. 排障修复后防再犯** | `way2fix` 根因结论、修复 diff、原始报错与日志 | 当时为何没在第一时间报错或被拦住？下次若再出现同类诱因，能否 1 分钟定位或被机器直接拦截？ |
+ | **E. Agent 协作自身优化** | 本轮工具调用序列、被用户打断/纠正的节点、触发的 Skill | 是否反复串行读小文件或猜命令？是否漏读 reference 或 `description` 误触？是否起手未对齐边界？ |
+ 
+ ## 2. 四维摩擦信号与结构性根因对照
+diff --git a/skills/way2better/references/leverage-and-routing.md b/skills/way2better/references/leverage-and-routing.md
+index 30aec2f..0db37a4 100644
+--- a/skills/way2better/references/leverage-and-routing.md
++++ b/skills/way2better/references/leverage-and-routing.md
+@@ -30,7 +30,7 @@
+ 
+ | 拟落地动作 | 首选路由 Skill | 未安装时的降级处理 |
+ | --- | --- | --- |
+-| 代码/脚本/测试/CI 单点或单会话小改 | 直接实施（小改）或 `deliver` | 按仓库既有规范直接修改并运行验证命令 |
++| 代码/脚本/测试/CI 单点或单会话小改 | 直接实施（小改）或 `way2ship` | 按仓库既有规范直接修改并运行验证命令 |
+ | 多阶段、多文件、跨仓系统性改造 | `taskrail` | 拆出明确步骤清单与验收点，分步确认后实施 |
+ | 新建 Skill 或更新 `AGENTS.md` / `CLAUDE.md` | `agent-docs` | 按目标仓库文档格式最小编辑，保留无关内容并跑仓库检查 |
+ | 修改、精简或基于多次经验演进已有 Skill | `skill-upgrader` | 若无 `skill-upgrader`，先输出最小 diff 提案与风险说明，待用户确认后修改并跑测试 |
+diff --git a/skills/way2better/tests/test_way2better_contract.py b/skills/way2better/tests/test_way2better_contract.py
+index 24b25a5..5aa34ee 100644
+--- a/skills/way2better/tests/test_way2better_contract.py
++++ b/skills/way2better/tests/test_way2better_contract.py
+@@ -24,14 +24,14 @@ class Way2BetterContractTest(unittest.TestCase):
+         self.assertIn("## 定位与相邻 Skill 边界", SKILL)
+         for partner in (
+             "session-wrap",
+-            "way-to-fix",
++            "way2fix",
+             "trouble-grill",
+             "agent-docs",
+             "skill-upgrader",
+             "wiki-data",
+             "project-patterns",
+             "project-atlas",
+-            "deliver",
++            "way2ship",
+             "taskrail",
+             "anti-lazy",
+         ):

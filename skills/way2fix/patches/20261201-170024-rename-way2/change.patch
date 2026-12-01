@@ -1,0 +1,65 @@
+diff --git a/skills/way-to-fix/SKILL.md b/skills/way2fix/SKILL.md
+similarity index 93%
+rename from skills/way-to-fix/SKILL.md
+rename to skills/way2fix/SKILL.md
+index 9930f82..9fa78e3 100644
+--- a/skills/way-to-fix/SKILL.md
++++ b/skills/way2fix/SKILL.md
+@@ -1,10 +1,10 @@
+ ---
+-id: way-to-fix
+-name: way-to-fix
+-description: 问题修复闭环：用于 bug、报错、异常行为、测试失败或性能退化的分析、定位与修复；以复现和因果证据确认根因，给出或实施最小修复，验证原始场景并检查同类风险。用户报告问题、要求排查定位或修复，或点名 way-to-fix 时使用。
++id: way2fix
++name: way2fix
++description: 问题修复闭环（原 way-to-fix）：用于 bug、报错、异常行为、测试失败或性能退化的分析、定位与修复；以复现和因果证据确认根因，给出或实施最小修复，验证原始场景并检查同类风险。用户报告问题、要求排查定位或修复，或点名 way2fix 时使用。
+ ---
+ 
+-# Way To Fix
++# Way2Fix
+ 
+ 把问题从症状推进到根因、最小修复和防复发检查。深度花在证据上，简单问题走最短路径，复杂问题再增加排查强度。
+ 
+diff --git a/skills/way-to-fix/evals/cases.yaml b/skills/way2fix/evals/cases.yaml
+similarity index 99%
+rename from skills/way-to-fix/evals/cases.yaml
+rename to skills/way2fix/evals/cases.yaml
+index abd543d..ea29d12 100644
+--- a/skills/way-to-fix/evals/cases.yaml
++++ b/skills/way2fix/evals/cases.yaml
+@@ -1,5 +1,5 @@
+ version: 1
+-skill: way-to-fix
++skill: way2fix
+ cases:
+   - id: reproducible-bug-gets-minimal-red-green-fix
+     kind: core
+diff --git a/skills/way-to-fix/tests/test_way_to_fix_contract.py b/skills/way2fix/tests/test_way2fix_contract.py
+similarity index 94%
+rename from skills/way-to-fix/tests/test_way_to_fix_contract.py
+rename to skills/way2fix/tests/test_way2fix_contract.py
+index b3fd6bb..f77e15f 100644
+--- a/skills/way-to-fix/tests/test_way_to_fix_contract.py
++++ b/skills/way2fix/tests/test_way2fix_contract.py
+@@ -1,4 +1,4 @@
+-"""way-to-fix 文本契约：锁定证据诊断、最小修复、验证与同类检查。"""
++"""way2fix 文本契约：锁定证据诊断、最小修复、验证与同类检查。"""
+ from __future__ import annotations
+ 
+ import unittest
+@@ -7,11 +7,13 @@ from pathlib import Path
+ SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+ 
+ 
+-class WayToFixContractTest(unittest.TestCase):
++class Way2FixContractTest(unittest.TestCase):
+     def test_model_invocation_covers_problem_reports(self) -> None:
+         head = SKILL.split("---", 2)[1]
++        self.assertIn("id: way2fix", head)
++        self.assertIn("name: way2fix", head)
+         self.assertIn("description: 问题修复闭环", head)
+-        for trigger in ("bug", "报错", "异常行为", "测试失败", "性能退化", "排查定位", "way-to-fix"):
++        for trigger in ("bug", "报错", "异常行为", "测试失败", "性能退化", "排查定位", "way2fix"):
+             self.assertIn(trigger, head)
+         self.assertNotIn("disable-model-invocation: true", head)
+ 
