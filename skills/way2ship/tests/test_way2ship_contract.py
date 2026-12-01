@@ -1,4 +1,4 @@
-"""way2ship 文本契约：锁定手动入口、按任务性质实施、动态闭环单次确认与自动无风险清理。"""
+"""way2ship 文本契约：锁定严格手动入口、按任务性质实施、自动闭环到底与高风险硬闸。"""
 from __future__ import annotations
 
 import unittest
@@ -8,51 +8,55 @@ SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="u
 
 
 class Way2ShipContractTest(unittest.TestCase):
-    def test_manual_invocation_and_general_closure_frontmatter(self) -> None:
+    def test_manual_invocation_and_auto_closure_frontmatter(self) -> None:
         head = SKILL.split("---", 2)[1]
         self.assertIn("id: way2ship", head)
         self.assertIn("name: way2ship", head)
         self.assertIn("disable-model-invocation: true", head)
+        self.assertIn("仅手动点名 /way2ship 使用", head)
         self.assertIn("way2fix", head)
-        self.assertIn("session-wrap", head)
+        self.assertIn("自动完成提交、合入或提 MR、扫密钥推送与无风险清理", head)
 
-    def test_triage_covers_general_tasks_and_escalates_complex_work(self) -> None:
+    def test_triage_locks_manual_only_and_escalates_complex_work(self) -> None:
         self.assertIn("## 入口分诊", SKILL)
+        self.assertIn("门 1 · 仅手动触发", SKILL)
         self.assertIn("/way2ship <任务或问题描述>", SKILL)
-        self.assertIn("修 bug、做改动、调配置、移动/整理文件等", SKILL)
+        self.assertIn("模型与其他 skill 均不代用户主动触发本入口", SKILL)
         self.assertIn("升级到 `taskrail`", SKILL)
         self.assertIn("停在只读分析", SKILL)
 
-    def test_stage_one_routes_by_task_nature_and_hands_off_automatically(self) -> None:
+    def test_stage_one_routes_by_task_nature_and_skips_second_confirm(self) -> None:
         self.assertIn("按 `way2fix` 闭环推进", SKILL)
         self.assertIn("明确的任务改动", SKILL)
-        self.assertIn("验证通过后无缝进入第 2 步", SKILL)
+        self.assertIn("跳过「拟执行闭环」确认停顿", SKILL)
         self.assertIn("原始场景或生效检查通过并留有命令或观测证据", SKILL)
 
-    def test_stage_two_assembles_closure_dynamically_into_single_choice(self) -> None:
+    def test_stage_two_auto_closes_normal_path_and_keeps_high_risk_gates(self) -> None:
         self.assertIn("按 `session-wrap` 做只读现场核对", SKILL)
-        self.assertIn("动态组装本轮闭环链路，未命中的环节直接省略", SKILL)
-        self.assertIn("浓缩为一次选择", SKILL)
-        self.assertIn("一次闭环（推荐）", SKILL)
-        self.assertIn("分步推进（按需提供）", SKILL)
-        self.assertIn("暂留本地", SKILL)
-        self.assertIn("无需多余拍板", SKILL)
-        self.assertIn("高风险拆题例外", SKILL)
-        self.assertIn("生产数据变更/迁移", SKILL)
+        self.assertIn("常规闭环（直接自动执行，不等二次拍板）", SKILL)
+        self.assertIn("跳过 `session-wrap` 第一轮只读等待与 `commit-push` 默认分支推送前二次确认", SKILL)
+        self.assertIn("高风险硬闸（仅命中以下项时停下确认，常规闭环直接跑完）", SKILL)
+        self.assertIn("未获点名的线上/共享环境发布与数据变更", SKILL)
+        self.assertIn("安全与冲突拦截", SKILL)
+        self.assertIn("路径重叠", SKILL)
+        self.assertIn("有风险清理", SKILL)
+        self.assertNotIn("浓缩为一次选择", SKILL)
+        self.assertNotIn("浓缩为一次确认", SKILL)
 
-    def test_stage_three_routes_matched_steps_and_auto_cleans_safe_artifacts(self) -> None:
+    def test_stage_three_runs_end_to_end_and_auto_cleans_safe_artifacts(self) -> None:
+        self.assertIn("未命中高风险硬闸时连续自动执行到底", SKILL)
         self.assertIn("读取并遵守 `commit-push`", SKILL)
         self.assertIn("grepom push", SKILL)
         self.assertIn("repo-manager", SKILL)
         self.assertIn("停在异步等待点", SKILL)
-        self.assertIn("完成生效验证并记录回滚指向", SKILL)
-        self.assertIn("无需再次询问", SKILL)
+        self.assertIn("已由本次 `/way2ship` 明确点名目标", SKILL)
+        self.assertIn("直接安全删除已合入的干净临时分支/worktree", SKILL)
         self.assertIn("存在脏改动或未知文件时原样保留", SKILL)
         self.assertIn("任一步骤失败、被门禁拦截或遇到冲突时立即停下", SKILL)
 
     def test_delivery_report_states_terminal_state_concisely(self) -> None:
         self.assertIn("## 交付汇报", SKILL)
-        for state in ("彻底收工", "剩外部 MR 等待", "停在某一步"):
+        for state in ("彻底收工", "剩外部 MR 等待", "代码已闭环，待确认发布", "停在某一步"):
             self.assertIn(state, SKILL)
 
 

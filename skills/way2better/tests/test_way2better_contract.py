@@ -37,6 +37,9 @@ class Way2BetterContractTest(unittest.TestCase):
         ):
             self.assertIn(partner, SKILL)
         self.assertIn("默认只读起手，止步于方案与拍板", SKILL)
+        self.assertIn("仅用户显式点名 `/way2ship` 时才走其自动闭环", SKILL)
+        self.assertIn("仅用户显式点名时走 `/way2ship`", SKILL)
+        self.assertIn("仅用户显式点名时走 `/way2ship`", ROUTE)
 
     def test_entry_triage_covers_five_scenarios(self) -> None:
         self.assertIn("## 入口场景分流", SKILL)

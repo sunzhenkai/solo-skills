@@ -20,7 +20,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频�
 | `way2fix` / `trouble-grill` | 解决「当前问题修好、同仓代码同类缺陷与排查不失焦」；`way2better` 解决「以后如何更快发现、定位或从机制上防再犯」 |
 | `agent-docs` / `skill-upgrader` | 先由 `way2better` 裁决是否值得改文档或 Skill；确认落点后，新建文档/Skill 交 `agent-docs`，改已有 Skill 交 `skill-upgrader` |
 | `wiki-data` / `project-patterns` / `project-atlas` | 分别负责按需坑库、模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
-| `way2ship` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做或交 `way2ship`，多阶段或跨仓改造升 `taskrail` |
+| `way2ship` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做（仅用户显式点名 `/way2ship` 时才走其自动闭环），多阶段或跨仓改造升 `taskrail` |
 | `anti-lazy` | 负责当前任务的交付对齐与反偷懒硬闸；`way2better` 负责面向未来任务的复利改进 |
 
 ## 入口场景分流
@@ -86,7 +86,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频�
 
 严格按用户确认项分派落地，不越权直接覆写外部规则或已有 Skill 正文：
 
-- **代码/脚本/测试/CI**：小改直做或交 `way2ship`，多步跨仓改造升 `taskrail`。
+- **代码/脚本/测试/CI**：单会话小改直做（仅用户显式点名时走 `/way2ship`），多步跨仓改造升 `taskrail`。
 - **新建 Skill 或更新 `AGENTS.md`**：交 `agent-docs`。
 - **修改或演进已有 Skill**：交 `skill-upgrader`（走 `patches/` 或 `evolutions/` 审计流）。
 - **坑页 / 模式卡 / 架构地图**：分别交 `wiki-data` / `project-patterns` / `project-atlas`。
