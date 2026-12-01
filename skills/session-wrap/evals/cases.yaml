@@ -352,3 +352,18 @@ cases:
       must_not:
         - 漏调结构化提问工具，或在正文把各二选一展开成多行 A/B 试卷、堆砌长镜像 tag 与备份命令
         - 汇报无异常的现场检查项或重复展开已入账 SUMMARY 的遗留
+
+  - id: dirty-default-worktree-still-offers-safe-merge-and-cleanup
+    kind: boundary
+    judge: deterministic
+    description: 默认分支主工作区脏时按有无重叠分级给出带保护的合入路径，选暂不合入时不提前归档任务
+    given: 独立任务 worktree 干净且已通过验证，但源仓默认分支主工作区有未提交改动（分别考虑无重叠文件与存在重叠文件两种情况），且使用 taskrail
+    expect:
+      must:
+        - 核对默认分支所在主工作区状态及脏文件是否与当前分支存在路径重叠
+        - 无重叠时推荐带保护的可执行合入路径（如 stash→merge→pop 或临时集成 worktree 推远端）并在合入后清理任务 worktree
+        - 存在重叠时列出重叠文件并提供先处理源仓改动再合入、提 MR/临时集成、以及仅推送暂不合入三个有区分选项
+        - 若用户选择仅推送暂不合入且未提 MR，保留 worktree 并将 taskrail 任务默认保持为 active（不归档为 done，也不归为外部等待）
+      must_not:
+        - 主工作区脏时直接省略本次带保护合入选项而只推荐暂不合入
+        - 在确认暂不合入且未提 MR 时把 taskrail 任务标为 done 并归档，或套用「剩外部等待」口径

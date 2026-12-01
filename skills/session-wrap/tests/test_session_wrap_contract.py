@@ -216,7 +216,8 @@ class SessionWrapContractTest(unittest.TestCase):
             "影响面与项目属性",
             "本轮拟直接合入默认分支且无外部评审等待",
             "前置合入顺序",
-            "不以已通过的本地验证或预览作为",
+            "影响面可控（如个人/内网/单维护者项目）且原始场景已验证闭环",
+            "推荐按项目既有流程在合入主干后推进发版/部署",
         ):
             self.assertIn(expected, RELEASE)
 
@@ -226,10 +227,27 @@ class SessionWrapContractTest(unittest.TestCase):
             self.assertIn(marker, SKILL)
             self.assertIn(marker, PLAN)
         self.assertIn("具体镜像 tag、备份文件名或迁移命令延迟到用户选中执行后再亮出", PLAN)
-        self.assertIn("具体镜像 tag、备份文件名与升级命令待用户选中执行后再亮出", RELEASE)
+        self.assertIn("单行摘要与细节延后披露口径遵循 `references/plan-synthesis.md`", RELEASE)
         self.assertIn("合入确认后联动删除干净临时分支/worktree", SKILL)
         self.assertIn("合入确认后联动清理已核对干净的临时分支与 worktree", PLAN)
         self.assertIn("准备帮你做（合入确认后联动执行）", MERGE)
+
+    def test_dirty_default_worktree_merge_and_unmerged_archive_guard(self) -> None:
+        for expected in (
+            "默认分支所在主工作区状态",
+            "路径重叠",
+            "默认分支主工作区脏时的处理",
+            "无文件重叠",
+            "存在重叠文件",
+            "git stash push -u",
+            "临时集成 worktree",
+        ):
+            self.assertIn(expected, MERGE)
+        self.assertIn("默认保持 `active` 记待合入断点", SKILL)
+        self.assertIn("不归为外部等待", SKILL)
+        self.assertIn("不套用「剩外部等待」口径", MERGE)
+        self.assertIn("默认保持 `active`", MERGE)
+        self.assertIn("待 MR 合入后再清理", PLAN)
 
 
 if __name__ == "__main__":
