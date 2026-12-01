@@ -131,11 +131,29 @@ echo "branch: $branch"
 echo "upstream: ${upstream:-<none>}"
 echo "ahead: $ahead behind: $behind"
 echo "operation: $operation"
+if command -v grepom >/dev/null 2>&1; then
+  echo "grepom: yes"
+else
+  echo "grepom: no"
+fi
 echo "changes: staged=$staged unstaged=$unstaged untracked=$untracked conflicts=$unmerged"
 print_paths "unmerged" "$unmerged_paths"
+print_paths "untracked" "$untracked_paths"
 
 case "$mode" in
   summary)
+    echo "== recent commits =="
+    if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      git log -3 --oneline || true
+    else
+      echo "(no commits)"
+    fi
+    echo "== diffstat (HEAD) =="
+    if ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || git diff --quiet HEAD -- 2>/dev/null; then
+      echo "(no tracked changes)"
+    else
+      git diff HEAD --stat
+    fi
     ;;
   push)
     echo "== unpushed commits =="
@@ -147,7 +165,7 @@ case "$mode" in
     ;;
   stat)
     echo "== diffstat (HEAD) =="
-    if git diff --quiet HEAD -- 2>/dev/null; then
+    if ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || git diff --quiet HEAD -- 2>/dev/null; then
       echo "(no tracked changes)"
     else
       git diff HEAD --stat

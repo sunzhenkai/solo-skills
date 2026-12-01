@@ -1,0 +1,180 @@
+diff --git a/skills/commit-push/SKILL.md b/skills/commit-push/SKILL.md
+index f42bade..fe14d39 100644
+--- a/skills/commit-push/SKILL.md
++++ b/skills/commit-push/SKILL.md
+@@ -14,35 +14,26 @@ description: "提交并推送：分析 git 变更、起草提交说明、commit
+ 
+ ## 收集（按规模分流）
+ 
+-先用通用只读脚本定路：
++首轮用一条内联只读命令收齐上下文（不依赖外部脚本路径，受限沙盒同样可用；不执行 add/commit/push）：
+ 
+ ```bash
+-scripts/commit_push_context.sh
++git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"; git diff HEAD --stat 2>/dev/null || true; echo "---"; command -v grepom >/dev/null 2>&1 && echo "grepom: yes" || echo "grepom: no"
+ ```
+ 
+-默认输出分支/upstream、ahead/behind、进行中的操作、staged/unstaged/untracked 分类、未合并文件；不执行 add/commit/push。按需加参数：`--push` 补未推送 commits，`--stat` 补 `git diff HEAD --stat`，`--conflicts` 补冲突盘点；`--full` 展开被裁剪的冲突侧，`--help` 看用法。
++一次拿齐分支/upstream/ahead-behind、staged/unstaged/untracked/unmerged 路径、近期 commit 风格、改动文件数与总行数以及 `grepom` 可用性，按结果分流：
+ 
+-**仅 push**（工作区干净、HEAD 有未推送 commit）：运行 `scripts/commit_push_context.sh --push`，跳过 diff 收集，核对 `git log @{u}..HEAD --oneline` 后将推送 commits，直接进「提交并推送」的 Push 部分。
+-
+-**小改动**（≤15 个文件且不含 lockfile/生成物）——脚本默认输出后，一条并行批次收齐，不再单独摸规模：
+-
+-```bash
+-git log -3 --oneline
+-git diff HEAD
+-```
+-
+-`git diff HEAD` 一次覆盖已暂存+未暂存，不再分开跑 stat 与两个 diff。untracked 新文件只看路径；核心新文件按需 `Read` 片段即可。
+-
+-**大改动**（>15 文件，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）——先运行 `scripts/commit_push_context.sh --stat`，从统计入手、按路径抽样（整库完整 `git diff` 通读会撑爆上下文）：
+-
+-1. 批次里把完整 diff 换成 `git diff HEAD --stat`。
+-2. 按目录与文件类型分组理解意图；只对**核心逻辑文件**抽样 `git diff -- <path>`（每次少量路径）。
+-3. lockfile、生成物、vendor、大 JSON/YAML、资源文件：**只看路径与是否应纳入提交，不读内容**。
+-4. 消息依据：**status + stat + 少量代表性 diff + 文件路径模式** 即可，不要求证明读过每一行；单文件 diff 过大时只看局部 hunk。
++- **有冲突**（出现 unmerged 状态或处于 merge/rebase/cherry-pick）：进「处理冲突」。
++- **仅 push**（工作区干净、HEAD 领先 upstream）：跳过 diff 收集，运行 `git log @{u}..HEAD --oneline` 核对将推送 commits，直接进「提交并推送」的 Push 部分。
++- **小改动**（≤15 个文件、总变更 ≤200 行且不含 lockfile/生成物）：只补一条 `git diff HEAD` 收齐完整改动（一次覆盖已暂存+未暂存，不再分开跑两个 diff）；untracked 新文件只看路径，核心新文件按需 `Read` 片段即可。
++- **大改动**（>15 文件、总变更 >200 行，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）：直接基于首轮 `git diff HEAD --stat` 从统计入手、按路径抽样（整库完整 `git diff` 通读会撑爆上下文）：
++  1. 按目录与文件类型分组理解意图，并检查是否混杂多项独立改动。
++  2. 只对**核心逻辑文件**抽样少量路径（优先跳过测试与生成文件），跑 `git diff HEAD -U1 -- <path1> <path2>`；单文件 diff 过大时只看局部 hunk。
++  3. lockfile、生成物、vendor、大 JSON/YAML、资源文件：**只看路径与是否应纳入提交，不读内容**。
++  4. 消息依据：**status + stat + 少量代表性 diff + 文件路径模式** 即可，不要求证明读过每一行。
+ 
+ ## 处理冲突
+ 
+-检测到 unmerged paths 或 merge/rebase/cherry-pick 进行中时，先读 [references/conflicts.md](references/conflicts.md)：用 `scripts/commit_push_context.sh --conflicts` 盘点，按**追加型** / **语义型** / **危险型**分流解决，按路径 `git add -- <paths>`（整体 `git add -A` 和盲取一侧都会吞掉另一侧）。
++检测到 unmerged paths 或 merge/rebase/cherry-pick 进行中时，先读 [references/conflicts.md](references/conflicts.md)：用 `scripts/commit_push_context.sh --conflicts` 盘点（脚本路径不可达时改用 `git diff --name-only --diff-filter=U` 与 `grep -n '^[<=>]\{7\}'`），按**追加型** / **语义型** / **危险型**分流解决，按路径 `git add -- <paths>`（整体 `git add -A` 和盲取一侧都会吞掉另一侧）。
+ 做完的标志：`git ls-files -u` 与 `git diff --check` 均无输出、无冲突标记；冲突处理不会自动获得推送授权。
+ 
+ ## 安全默认
+@@ -59,6 +50,7 @@ git diff HEAD
+ 
+ ## 暂存
+ 
++- 全部目标文件均已暂存且工作区无 unstaged / untracked 文件时，直接 `git commit`，跳过重复的 `git add`。
+ - 用路径级 `git add -- <paths>`（`git add -A` 容易带入无关或敏感文件）。
+ - 提交前过一遍 untracked 清单，排除 `.env`、密钥、大产物。
+ - 排除浏览器调试产物：`page-*.png` / `*screenshot*.png`、`trace.zip`、`playwright-report/`。
+diff --git a/skills/commit-push/references/conflicts.md b/skills/commit-push/references/conflicts.md
+index 656b04f..3a74937 100644
+--- a/skills/commit-push/references/conflicts.md
++++ b/skills/commit-push/references/conflicts.md
+@@ -2,7 +2,7 @@
+ 
+ [commit-push](../SKILL.md) 检测到冲突时按本页逐步走；每步做完再进下一步。
+ 
+-1. **盘点**：运行 `scripts/commit_push_context.sh --conflicts`，用输出确定冲突文件、冲突数和每侧内容。需要更多上下文时才用 `--full` 或按文件局部读取。
++1. **盘点**：运行 `scripts/commit_push_context.sh --conflicts`，用输出确定冲突文件、冲突数和每侧内容。需要更多上下文时才用 `--full` 或按文件局部读取。若脚本路径在当前环境不可达，改用 `git diff --name-only --diff-filter=U` 与 `grep -n '^[<=>]\{7\}' <file>` 盘点冲突块。
+ 2. **分流**：
+    - **追加型**（日志/台账/清单两侧各新增内容）：双侧都保留，按仓库既有时间或分组顺序归位。
+    - **语义型**（同一处代码/配置被两侧改成不同实现）：用 `git log --merge -- <path>` 与 `git log -S '<关键值>' -- <path>` 对比改动时间与意图，取较新的明确决策；若新侧只是实验或证据不足，停下问用户。
+diff --git a/skills/commit-push/scripts/commit_push_context.sh b/skills/commit-push/scripts/commit_push_context.sh
+index 35e229f..ccdc74d 100755
+--- a/skills/commit-push/scripts/commit_push_context.sh
++++ b/skills/commit-push/scripts/commit_push_context.sh
+@@ -131,11 +131,29 @@ echo "branch: $branch"
+ echo "upstream: ${upstream:-<none>}"
+ echo "ahead: $ahead behind: $behind"
+ echo "operation: $operation"
++if command -v grepom >/dev/null 2>&1; then
++  echo "grepom: yes"
++else
++  echo "grepom: no"
++fi
+ echo "changes: staged=$staged unstaged=$unstaged untracked=$untracked conflicts=$unmerged"
+ print_paths "unmerged" "$unmerged_paths"
++print_paths "untracked" "$untracked_paths"
+ 
+ case "$mode" in
+   summary)
++    echo "== recent commits =="
++    if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
++      git log -3 --oneline || true
++    else
++      echo "(no commits)"
++    fi
++    echo "== diffstat (HEAD) =="
++    if ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || git diff --quiet HEAD -- 2>/dev/null; then
++      echo "(no tracked changes)"
++    else
++      git diff HEAD --stat
++    fi
+     ;;
+   push)
+     echo "== unpushed commits =="
+@@ -147,7 +165,7 @@ case "$mode" in
+     ;;
+   stat)
+     echo "== diffstat (HEAD) =="
+-    if git diff --quiet HEAD -- 2>/dev/null; then
++    if ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || git diff --quiet HEAD -- 2>/dev/null; then
+       echo "(no tracked changes)"
+     else
+       git diff HEAD --stat
+diff --git a/skills/commit-push/tests/test_commit_push_contract.py b/skills/commit-push/tests/test_commit_push_contract.py
+index 48f261e..27af327 100644
+--- a/skills/commit-push/tests/test_commit_push_contract.py
++++ b/skills/commit-push/tests/test_commit_push_contract.py
+@@ -62,9 +62,16 @@ class ScaleRoutingContract(unittest.TestCase):
+         self.assertIn("跳过 diff 收集", self.text)
+         self.assertIn("git log @{u}..HEAD --oneline", self.text)
+ 
++    def test_first_round_inline_command_collects_all_context(self) -> None:
++        sec = self.text.split("## 收集（按规模分流）", 1)[1].split("\n## ", 1)[0]
++        for token in ("git status -sb", "git log -3 --oneline", "git diff HEAD --stat", "command -v grepom"):
++            self.assertIn(token, sec)
++
+     def test_small_change_single_batch(self) -> None:
+-        self.assertIn("一条并行批次收齐，不再单独摸规模", self.text)
++        self.assertIn("总变更 ≤200 行", self.text)
+         self.assertIn("git diff HEAD", self.text)
++        self.assertIn("总变更 >200 行", self.text)
++        self.assertIn("git diff HEAD -U1 --", self.text)
+ 
+     def test_large_change_never_full_diff_first(self) -> None:
+         self.assertIn("从统计入手、按路径抽样", self.text)
+@@ -88,6 +95,10 @@ class StagingContract(unittest.TestCase):
+         self.assertIn("playwright-report/", self.text)
+         self.assertIn("trace.zip", self.text)
+ 
++    def test_skip_redundant_add_when_all_staged(self) -> None:
++        self.assertIn("全部目标文件均已暂存", self.text)
++        self.assertIn("跳过重复的 `git add`", self.text)
++
+ 
+ class FastPathContract(unittest.TestCase):
+     def setUp(self) -> None:
+@@ -220,6 +231,30 @@ class ContextScriptContract(unittest.TestCase):
+             self.assertIn("file: a.txt", result.stdout)
+             self.assertIn("conflicts: 1", result.stdout)
+ 
++    def test_summary_includes_grepom_commits_and_diffstat(self) -> None:
++        with tempfile.TemporaryDirectory() as d:
++            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
++            Path(d, "a.txt").write_text("base\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "add", "a.txt"], check=True)
++            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
++
++            Path(d, "a.txt").write_text("base\nnext\n", encoding="utf-8")
++            Path(d, "untracked.txt").write_text("u\n", encoding="utf-8")
++
++            result = subprocess.run(
++                ["bash", str(self.script), "--summary"],
++                cwd=d,
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertRegex(result.stdout, r"grepom: (yes|no)")
++            self.assertIn("untracked: 1", result.stdout)
++            self.assertIn("== recent commits ==", result.stdout)
++            self.assertIn("== diffstat (HEAD) ==", result.stdout)
++
+ 
+ 
+ if __name__ == "__main__":

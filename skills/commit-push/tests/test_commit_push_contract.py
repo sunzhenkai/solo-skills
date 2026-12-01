@@ -62,9 +62,16 @@ class ScaleRoutingContract(unittest.TestCase):
         self.assertIn("跳过 diff 收集", self.text)
         self.assertIn("git log @{u}..HEAD --oneline", self.text)
 
+    def test_first_round_inline_command_collects_all_context(self) -> None:
+        sec = self.text.split("## 收集（按规模分流）", 1)[1].split("\n## ", 1)[0]
+        for token in ("git status -sb", "git log -3 --oneline", "git diff HEAD --stat", "command -v grepom"):
+            self.assertIn(token, sec)
+
     def test_small_change_single_batch(self) -> None:
-        self.assertIn("一条并行批次收齐，不再单独摸规模", self.text)
+        self.assertIn("总变更 ≤200 行", self.text)
         self.assertIn("git diff HEAD", self.text)
+        self.assertIn("总变更 >200 行", self.text)
+        self.assertIn("git diff HEAD -U1 --", self.text)
 
     def test_large_change_never_full_diff_first(self) -> None:
         self.assertIn("从统计入手、按路径抽样", self.text)
@@ -87,6 +94,10 @@ class StagingContract(unittest.TestCase):
     def test_browser_debug_artifacts_excluded(self) -> None:
         self.assertIn("playwright-report/", self.text)
         self.assertIn("trace.zip", self.text)
+
+    def test_skip_redundant_add_when_all_staged(self) -> None:
+        self.assertIn("全部目标文件均已暂存", self.text)
+        self.assertIn("跳过重复的 `git add`", self.text)
 
 
 class FastPathContract(unittest.TestCase):
@@ -219,6 +230,30 @@ class ContextScriptContract(unittest.TestCase):
             self.assertIn("operation: merge", result.stdout)
             self.assertIn("file: a.txt", result.stdout)
             self.assertIn("conflicts: 1", result.stdout)
+
+    def test_summary_includes_grepom_commits_and_diffstat(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
+            Path(d, "a.txt").write_text("base\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "add", "a.txt"], check=True)
+            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
+
+            Path(d, "a.txt").write_text("base\nnext\n", encoding="utf-8")
+            Path(d, "untracked.txt").write_text("u\n", encoding="utf-8")
+
+            result = subprocess.run(
+                ["bash", str(self.script), "--summary"],
+                cwd=d,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertRegex(result.stdout, r"grepom: (yes|no)")
+            self.assertIn("untracked: 1", result.stdout)
+            self.assertIn("== recent commits ==", result.stdout)
+            self.assertIn("== diffstat (HEAD) ==", result.stdout)
 
 
 

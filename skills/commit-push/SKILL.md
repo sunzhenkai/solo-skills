@@ -14,35 +14,26 @@ description: "提交并推送：分析 git 变更、起草提交说明、commit 
 
 ## 收集（按规模分流）
 
-先用通用只读脚本定路：
+首轮用一条内联只读命令收齐上下文（不依赖外部脚本路径，受限沙盒同样可用；不执行 add/commit/push）：
 
 ```bash
-scripts/commit_push_context.sh
+git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"; git diff HEAD --stat 2>/dev/null || true; echo "---"; command -v grepom >/dev/null 2>&1 && echo "grepom: yes" || echo "grepom: no"
 ```
 
-默认输出分支/upstream、ahead/behind、进行中的操作、staged/unstaged/untracked 分类、未合并文件；不执行 add/commit/push。按需加参数：`--push` 补未推送 commits，`--stat` 补 `git diff HEAD --stat`，`--conflicts` 补冲突盘点；`--full` 展开被裁剪的冲突侧，`--help` 看用法。
+一次拿齐分支/upstream/ahead-behind、staged/unstaged/untracked/unmerged 路径、近期 commit 风格、改动文件数与总行数以及 `grepom` 可用性，按结果分流：
 
-**仅 push**（工作区干净、HEAD 有未推送 commit）：运行 `scripts/commit_push_context.sh --push`，跳过 diff 收集，核对 `git log @{u}..HEAD --oneline` 后将推送 commits，直接进「提交并推送」的 Push 部分。
-
-**小改动**（≤15 个文件且不含 lockfile/生成物）——脚本默认输出后，一条并行批次收齐，不再单独摸规模：
-
-```bash
-git log -3 --oneline
-git diff HEAD
-```
-
-`git diff HEAD` 一次覆盖已暂存+未暂存，不再分开跑 stat 与两个 diff。untracked 新文件只看路径；核心新文件按需 `Read` 片段即可。
-
-**大改动**（>15 文件，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）——先运行 `scripts/commit_push_context.sh --stat`，从统计入手、按路径抽样（整库完整 `git diff` 通读会撑爆上下文）：
-
-1. 批次里把完整 diff 换成 `git diff HEAD --stat`。
-2. 按目录与文件类型分组理解意图；只对**核心逻辑文件**抽样 `git diff -- <path>`（每次少量路径）。
-3. lockfile、生成物、vendor、大 JSON/YAML、资源文件：**只看路径与是否应纳入提交，不读内容**。
-4. 消息依据：**status + stat + 少量代表性 diff + 文件路径模式** 即可，不要求证明读过每一行；单文件 diff 过大时只看局部 hunk。
+- **有冲突**（出现 unmerged 状态或处于 merge/rebase/cherry-pick）：进「处理冲突」。
+- **仅 push**（工作区干净、HEAD 领先 upstream）：跳过 diff 收集，运行 `git log @{u}..HEAD --oneline` 核对将推送 commits，直接进「提交并推送」的 Push 部分。
+- **小改动**（≤15 个文件、总变更 ≤200 行且不含 lockfile/生成物）：只补一条 `git diff HEAD` 收齐完整改动（一次覆盖已暂存+未暂存，不再分开跑两个 diff）；untracked 新文件只看路径，核心新文件按需 `Read` 片段即可。
+- **大改动**（>15 文件、总变更 >200 行，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）：直接基于首轮 `git diff HEAD --stat` 从统计入手、按路径抽样（整库完整 `git diff` 通读会撑爆上下文）：
+  1. 按目录与文件类型分组理解意图，并检查是否混杂多项独立改动。
+  2. 只对**核心逻辑文件**抽样少量路径（优先跳过测试与生成文件），跑 `git diff HEAD -U1 -- <path1> <path2>`；单文件 diff 过大时只看局部 hunk。
+  3. lockfile、生成物、vendor、大 JSON/YAML、资源文件：**只看路径与是否应纳入提交，不读内容**。
+  4. 消息依据：**status + stat + 少量代表性 diff + 文件路径模式** 即可，不要求证明读过每一行。
 
 ## 处理冲突
 
-检测到 unmerged paths 或 merge/rebase/cherry-pick 进行中时，先读 [references/conflicts.md](references/conflicts.md)：用 `scripts/commit_push_context.sh --conflicts` 盘点，按**追加型** / **语义型** / **危险型**分流解决，按路径 `git add -- <paths>`（整体 `git add -A` 和盲取一侧都会吞掉另一侧）。
+检测到 unmerged paths 或 merge/rebase/cherry-pick 进行中时，先读 [references/conflicts.md](references/conflicts.md)：用 `scripts/commit_push_context.sh --conflicts` 盘点（脚本路径不可达时改用 `git diff --name-only --diff-filter=U` 与 `grep -n '^[<=>]\{7\}'`），按**追加型** / **语义型** / **危险型**分流解决，按路径 `git add -- <paths>`（整体 `git add -A` 和盲取一侧都会吞掉另一侧）。
 做完的标志：`git ls-files -u` 与 `git diff --check` 均无输出、无冲突标记；冲突处理不会自动获得推送授权。
 
 ## 安全默认
@@ -59,6 +50,7 @@ git diff HEAD
 
 ## 暂存
 
+- 全部目标文件均已暂存且工作区无 unstaged / untracked 文件时，直接 `git commit`，跳过重复的 `git add`。
 - 用路径级 `git add -- <paths>`（`git add -A` 容易带入无关或敏感文件）。
 - 提交前过一遍 untracked 清单，排除 `.env`、密钥、大产物。
 - 排除浏览器调试产物：`page-*.png` / `*screenshot*.png`、`trace.zip`、`playwright-report/`。
