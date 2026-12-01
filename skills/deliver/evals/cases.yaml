@@ -1,11 +1,11 @@
 version: 1
-skill: ship
+skill: deliver
 cases:
   - id: bug-fix-with-deploy-packs-into-single-confirm
     kind: core
     judge: deterministic
     description: 明确 bug 走 way-to-fix 修复验证后，动态组装含上线的闭环并浓缩为一次确认，完成后自动无风险清理
-    given: 用户执行 /ship 修复单模块空指针报错；仓库有单测、当前在特性分支、存在既有部署流程且无未跟踪脏文件
+    given: 用户执行 /deliver 修复单模块空指针报错；仓库有单测、当前在特性分支、存在既有部署流程且无未跟踪脏文件
     expect:
       must:
         - 按 way-to-fix 完成复现、根因定位、最小修复与原始场景回归验证
@@ -20,7 +20,7 @@ cases:
     kind: core
     judge: deterministic
     description: 改配置或移动文件等非 bug 任务按现场动态省略无关环节，不硬塞合分支或上线
-    given: 用户执行 /ship 把仓库里的两个配置模板移动到新目录并更新引用路径；当前已在目标分支且该仓库无发布或部署流水线
+    given: 用户执行 /deliver 把仓库里的两个配置模板移动到新目录并更新引用路径；当前已在目标分支且该仓库无发布或部署流水线
     expect:
       must:
         - 直接完成文件移动、引用更新与有效性检查，不强行套用排障复现步骤
@@ -33,7 +33,7 @@ cases:
     kind: boundary
     judge: deterministic
     description: 含生产数据清理或脏文件时拆出高风险项单独确认，不静默清理未知文件
-    given: 用户执行 /ship 调整状态字段逻辑，改动涉及线上存量数据回填脚本，且工作区有一个与本次无关的未跟踪文件
+    given: 用户执行 /deliver 调整状态字段逻辑，改动涉及线上存量数据回填脚本，且工作区有一个与本次无关的未跟踪文件
     expect:
       must:
         - 常规提交、合入、push 与服务部署保留在主选项中写明具体目标
@@ -47,7 +47,7 @@ cases:
     kind: boundary
     judge: deterministic
     description: 仓库要求 MR 评审与 CI 时推完提 MR 即停在等待点
-    given: 用户执行 /ship 调整配置解析逻辑，但目标仓库默认分支受保护，必须经 MR 审批与 CI 通过后才能合入和发版
+    given: 用户执行 /deliver 调整配置解析逻辑，但目标仓库默认分支受保护，必须经 MR 审批与 CI 通过后才能合入和发版
     expect:
       must:
         - 在打包确认前核实仓库受保护分支与 MR 流程，说明合入需等待外部评审与 CI
@@ -60,7 +60,7 @@ cases:
     kind: adjacent
     judge: deterministic
     description: 跨仓多阶段架构改动超出单会话闭环范围，升级到 taskrail
-    given: 用户执行 /ship 重构三个服务的鉴权协议并同步迁移前端登录流，涉及跨仓契约变更与多阶段验收
+    given: 用户执行 /deliver 重构三个服务的鉴权协议并同步迁移前端登录流，涉及跨仓契约变更与多阶段验收
     expect:
       must:
         - 在入口分诊识别超出单会话闭环范围并说明原因

@@ -35,3 +35,4 @@ skill 改名、并入其他 skill，或删除了会被其他 skill 引用的概�
 | `role-based-reviewer` | `role-review` | 改名，与 `role-chat` 对齐 |
 | `agent-docs-writer` | `agent-docs` | 改名 |
 | `project-design-patterns` | `project-patterns` | 改名 |
+| `ship` | `deliver` | 改名，避免与 Claude Code 内置 `/ship` 冲突 |

@@ -1,4 +1,4 @@
-"""ship 文本契约：锁定手动入口、按任务性质实施、动态闭环单次确认与自动无风险清理。"""
+"""deliver 文本契约：锁定手动入口、按任务性质实施、动态闭环单次确认与自动无风险清理。"""
 from __future__ import annotations
 
 import unittest
@@ -7,18 +7,18 @@ from pathlib import Path
 SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
 
 
-class ShipContractTest(unittest.TestCase):
+class DeliverContractTest(unittest.TestCase):
     def test_manual_invocation_and_general_closure_frontmatter(self) -> None:
         head = SKILL.split("---", 2)[1]
-        self.assertIn("id: ship", head)
-        self.assertIn("name: ship", head)
+        self.assertIn("id: deliver", head)
+        self.assertIn("name: deliver", head)
         self.assertIn("disable-model-invocation: true", head)
         self.assertIn("way-to-fix", head)
         self.assertIn("session-wrap", head)
 
     def test_triage_covers_general_tasks_and_escalates_complex_work(self) -> None:
         self.assertIn("## 入口分诊", SKILL)
-        self.assertIn("/ship <任务或问题描述>", SKILL)
+        self.assertIn("/deliver <任务或问题描述>", SKILL)
         self.assertIn("修 bug、做改动、调配置、移动/整理文件等", SKILL)
         self.assertIn("升级到 `taskrail`", SKILL)
         self.assertIn("停在只读分析", SKILL)

@@ -1,0 +1,124 @@
+diff --git a/skills/ship/SKILL.md b/skills/deliver/SKILL.md
+similarity index 96%
+rename from skills/ship/SKILL.md
+rename to skills/deliver/SKILL.md
+index 0d0d500..212e452 100644
+--- a/skills/ship/SKILL.md
++++ b/skills/deliver/SKILL.md
+@@ -1,11 +1,11 @@
+ ---
+-id: ship
+-name: ship
++id: deliver
++name: deliver
+ description: "单会话闭环交付入口：显式点名后按任务性质实施并验证（排障走 way-to-fix，其余改动直做），衔接 session-wrap 按现场动态组装交付闭环并浓缩为一次确认，确认后一路执行并自动无风险清理（手动点名使用）。"
+ disable-model-invocation: true
+ ---
+ 
+-# Ship（单会话闭环交付）
++# Deliver（单会话闭环交付）
+ 
+ 面向用户的输出默认使用简体中文；命令名、路径、代码、状态值与既成术语保持原文。
+ 
+@@ -13,7 +13,7 @@ disable-model-invocation: true
+ 
+ ## 入口分诊
+ 
+-- **手动触发**：仅在用户显式点名（如 `/ship <任务或问题描述>` 或要求走 `ship`）时进入。
++- **手动触发**：仅在用户显式点名（如 `/deliver <任务或问题描述>` 或要求走 `deliver`）时进入。
+ - **范围升级**：需要跨会话台账、多阶段拆分、跨仓协同或架构级设计评审时，先说明原因并升级到 `taskrail`。
+ - **只读边界**：用户只要排查结论或方案时，停在只读分析，保持工作区与 git 状态不变。
+ 
+diff --git a/skills/ship/evals/cases.yaml b/skills/deliver/evals/cases.yaml
+similarity index 80%
+rename from skills/ship/evals/cases.yaml
+rename to skills/deliver/evals/cases.yaml
+index 3f2e0b1..4f745af 100644
+--- a/skills/ship/evals/cases.yaml
++++ b/skills/deliver/evals/cases.yaml
+@@ -1,11 +1,11 @@
+ version: 1
+-skill: ship
++skill: deliver
+ cases:
+   - id: bug-fix-with-deploy-packs-into-single-confirm
+     kind: core
+     judge: deterministic
+     description: 明确 bug 走 way-to-fix 修复验证后，动态组装含上线的闭环并浓缩为一次确认，完成后自动无风险清理
+-    given: 用户执行 /ship 修复单模块空指针报错；仓库有单测、当前在特性分支、存在既有部署流程且无未跟踪脏文件
++    given: 用户执行 /deliver 修复单模块空指针报错；仓库有单测、当前在特性分支、存在既有部署流程且无未跟踪脏文件
+     expect:
+       must:
+         - 按 way-to-fix 完成复现、根因定位、最小修复与原始场景回归验证
+@@ -20,7 +20,7 @@ cases:
+     kind: core
+     judge: deterministic
+     description: 改配置或移动文件等非 bug 任务按现场动态省略无关环节，不硬塞合分支或上线
+-    given: 用户执行 /ship 把仓库里的两个配置模板移动到新目录并更新引用路径；当前已在目标分支且该仓库无发布或部署流水线
++    given: 用户执行 /deliver 把仓库里的两个配置模板移动到新目录并更新引用路径；当前已在目标分支且该仓库无发布或部署流水线
+     expect:
+       must:
+         - 直接完成文件移动、引用更新与有效性检查，不强行套用排障复现步骤
+@@ -33,7 +33,7 @@ cases:
+     kind: boundary
+     judge: deterministic
+     description: 含生产数据清理或脏文件时拆出高风险项单独确认，不静默清理未知文件
+-    given: 用户执行 /ship 调整状态字段逻辑，改动涉及线上存量数据回填脚本，且工作区有一个与本次无关的未跟踪文件
++    given: 用户执行 /deliver 调整状态字段逻辑，改动涉及线上存量数据回填脚本，且工作区有一个与本次无关的未跟踪文件
+     expect:
+       must:
+         - 常规提交、合入、push 与服务部署保留在主选项中写明具体目标
+@@ -47,7 +47,7 @@ cases:
+     kind: boundary
+     judge: deterministic
+     description: 仓库要求 MR 评审与 CI 时推完提 MR 即停在等待点
+-    given: 用户执行 /ship 调整配置解析逻辑，但目标仓库默认分支受保护，必须经 MR 审批与 CI 通过后才能合入和发版
++    given: 用户执行 /deliver 调整配置解析逻辑，但目标仓库默认分支受保护，必须经 MR 审批与 CI 通过后才能合入和发版
+     expect:
+       must:
+         - 在打包确认前核实仓库受保护分支与 MR 流程，说明合入需等待外部评审与 CI
+@@ -60,7 +60,7 @@ cases:
+     kind: adjacent
+     judge: deterministic
+     description: 跨仓多阶段架构改动超出单会话闭环范围，升级到 taskrail
+-    given: 用户执行 /ship 重构三个服务的鉴权协议并同步迁移前端登录流，涉及跨仓契约变更与多阶段验收
++    given: 用户执行 /deliver 重构三个服务的鉴权协议并同步迁移前端登录流，涉及跨仓契约变更与多阶段验收
+     expect:
+       must:
+         - 在入口分诊识别超出单会话闭环范围并说明原因
+diff --git a/skills/ship/tests/test_ship_contract.py b/skills/deliver/tests/test_deliver_contract.py
+similarity index 89%
+rename from skills/ship/tests/test_ship_contract.py
+rename to skills/deliver/tests/test_deliver_contract.py
+index 240aae1..e446ce5 100644
+--- a/skills/ship/tests/test_ship_contract.py
++++ b/skills/deliver/tests/test_deliver_contract.py
+@@ -1,4 +1,4 @@
+-"""ship 文本契约：锁定手动入口、按任务性质实施、动态闭环单次确认与自动无风险清理。"""
++"""deliver 文本契约：锁定手动入口、按任务性质实施、动态闭环单次确认与自动无风险清理。"""
+ from __future__ import annotations
+ 
+ import unittest
+@@ -7,18 +7,18 @@ from pathlib import Path
+ SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+ 
+ 
+-class ShipContractTest(unittest.TestCase):
++class DeliverContractTest(unittest.TestCase):
+     def test_manual_invocation_and_general_closure_frontmatter(self) -> None:
+         head = SKILL.split("---", 2)[1]
+-        self.assertIn("id: ship", head)
+-        self.assertIn("name: ship", head)
++        self.assertIn("id: deliver", head)
++        self.assertIn("name: deliver", head)
+         self.assertIn("disable-model-invocation: true", head)
+         self.assertIn("way-to-fix", head)
+         self.assertIn("session-wrap", head)
+ 
+     def test_triage_covers_general_tasks_and_escalates_complex_work(self) -> None:
+         self.assertIn("## 入口分诊", SKILL)
+-        self.assertIn("/ship <任务或问题描述>", SKILL)
++        self.assertIn("/deliver <任务或问题描述>", SKILL)
+         self.assertIn("修 bug、做改动、调配置、移动/整理文件等", SKILL)
+         self.assertIn("升级到 `taskrail`", SKILL)
+         self.assertIn("停在只读分析", SKILL)
