@@ -20,6 +20,7 @@ sunzhenkai 的第一方 Agent Skills 集合：任务流编排、交付闭环、�
 | --- | --- |
 | `anti-lazy` | 意图对齐与反偷懒闸门：按起手/纠偏/交付三入口核对目标、现场证据与阻塞缺口，拦截漏项与假验证 |
 | `way-to-fix` | 问题修复闭环：以复现和因果证据确认根因，给出或实施最小修复，验证原始场景并检查同类风险 |
+| `way2better` | 复利改进引擎：基于一手证据做四维摩擦根因诊断，按 L1–L6 杠杆阶梯输出 ROI 方案并路由落地，定义下次验效标准 |
 | `trouble-grill` | 问题排查拷问：以可证伪锚点、假设分级与四道门防失焦，适用多轮或易发散的根因排查 |
 | `way-to-cr` | 多引擎代码审查（内置 / Claude Code / Codex / OCR），支持未提交改动、commit 与 MR / PR |
 | `role-review` | 可组合的角色化只读评审（engineer/algo/data/sre/ops/biz/product/design/qa/skill） |
