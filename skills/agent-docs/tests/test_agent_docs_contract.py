@@ -161,6 +161,31 @@ class ReviewContract(unittest.TestCase):
         ):
             self.assertIn(needle, REVIEW)
 
+    def test_degrees_of_freedom_failure_mode_validator_and_antipatterns_guarded(self) -> None:
+        for needle in (
+            "自由度匹配",
+            "失败模式",
+            "产出 → 校验 → 报错自修 → 复验",
+            "术语统一",
+            "唯一默认项",
+        ):
+            self.assertIn(needle, SKILL)
+        for needle in (
+            "高/中/低自由度",
+            "不把单次案例步骤写死成固定流水线",
+            "失败模式",
+            "产出 → 校验 → 报错自修 → 复验",
+        ):
+            self.assertIn(needle, SKILL_AUTHORING)
+        for needle in (
+            "自由度匹配与防单案例过拟合",
+            "校验自修闭环与脚本边界",
+            "隐蔽反模式",
+            "术语漂移",
+            "选项过载",
+        ):
+            self.assertIn(needle, REVIEW)
+
 
 if __name__ == "__main__":
     unittest.main()
