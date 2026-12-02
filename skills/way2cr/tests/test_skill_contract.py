@@ -71,12 +71,28 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
     def test_builtin_covers_guidelines_and_checklist(self) -> None:
         self.assertIn("AGENTS.md", BUILTIN)
         self.assertIn("干净会话", BUILTIN)
+        self.assertIn("默认隔离视角与证伪立场", BUILTIN)
+        self.assertIn("跨文件核验与论据证伪", BUILTIN)
+        self.assertIn("运行期", BUILTIN)
+        self.assertIn("不可逆状态变更", BUILTIN)
+        self.assertIn("前置守卫", BUILTIN)
+        self.assertIn("信号丢失", BUILTIN)
+        self.assertIn("归因", BUILTIN)
+        self.assertIn("[verified]", BUILTIN)
+        self.assertIn("No findings.", BUILTIN)
         self.assertIn("七维审查清单", BUILTIN)
         self.assertIn("依赖发布卫生", BUILTIN)
         self.assertIn("pre-release", BUILTIN)
         self.assertIn("save=no", BUILTIN)
         self.assertIn("--format full", BUILTIN)
+        self.assertIn("--output /tmp/way2cr-comment.md", BUILTIN)
+        self.assertIn("--raw-markdown", BUILTIN)
         self.assertIn('"engine": "builtin"', BUILTIN)
+
+    def test_skill_links_isolated_subagent_and_falsification_gate(self) -> None:
+        self.assertIn("默认派只读 subagent", SKILL)
+        self.assertIn("证伪视角", SKILL)
+        self.assertIn("跨文件与论据核验门禁", SKILL)
 
     def test_external_agents_claude_and_codex(self) -> None:
         self.assertIn("claude --model <model> -p", EXTERNAL)
@@ -112,7 +128,11 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
         self.assertIn("glab mr view <iid> --repo", MR)
         self.assertIn(" -c", MR)
         self.assertIn("gh pr view", MR)
+        self.assertIn("title,body", MR)
         self.assertIn("--comments", MR)
+        self.assertIn("兜底声明与前提假设", MR)
+        self.assertIn("逐条证伪", MR)
+        self.assertIn("只读 subagent", MR)
         self.assertIn("不执行 `checkout` / `stash` / `reset`", SKILL)
 
     def test_optional_artifacts_and_summary_only(self) -> None:
@@ -133,6 +153,11 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
         self.assertNotIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', MR)
         self.assertIn("glab mr note create", MR)
         self.assertIn("--resolvable=false", MR)
+        self.assertIn("--output /tmp/way2cr-comment.md", MR)
+        self.assertIn("reviewctl.py", MR)
+        self.assertIn("test-mr", MR)
+        self.assertIn("--mr-url", MR)
+        self.assertIn("origin", MR)
 
 
 class BoundaryAndEvolutionTest(unittest.TestCase):

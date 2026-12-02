@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
@@ -620,7 +623,150 @@ def find_git_root(path: Path) -> Path | None:
     return None
 
 
-def resolve_repo(work_root: Path, raw: str) -> dict[str, Any]:
+def _parse_git_remote_url(url: str) -> tuple[str, str]:
+    raw = url.strip()
+    if not raw:
+        return "", ""
+    # git@host:group/repo.git
+    scp_match = re.match(r"^(?:[^@/\s]+@)?(?P<host>[^:/\s]+):(?P<path>[^/].*)$", raw)
+    if scp_match and "://" not in raw:
+        host = scp_match.group("host").split(":", 1)[0].strip().lower()
+        path = scp_match.group("path").strip().strip("/")
+    else:
+        url_match = re.match(r"^(?:https?|ssh)://(?:[^@/\s]+@)?(?P<host>[^/\s]+)/(?P<path>.+)$", raw, re.I)
+        if not url_match:
+            return "", ""
+        host = url_match.group("host").split(":", 1)[0].strip().lower()
+        path = url_match.group("path").strip().strip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    return host, path.strip("/").lower()
+
+
+def _origin_url(git_root: Path) -> str:
+    return git(["remote", "get-url", "origin"], git_root, check=False)
+
+
+def _origin_matches(git_root: Path, expected_project: str, expected_host: str = "") -> bool:
+    exp_proj = expected_project.strip().strip("/")
+    if exp_proj.endswith(".git"):
+        exp_proj = exp_proj[:-4]
+    exp_proj = exp_proj.lower()
+    if not exp_proj:
+        return True
+    url = _origin_url(git_root)
+    host, proj = _parse_git_remote_url(url)
+    if not proj or proj != exp_proj:
+        return False
+    exp_host = expected_host.strip().split(":", 1)[0].lower()
+    if exp_host and host != exp_host:
+        return False
+    return True
+
+
+def _is_main_repo(git_root: Path) -> bool:
+    return (git_root / ".git").is_dir()
+
+
+def _is_under_dir(work_root: Path, git_root: Path, dirname: str) -> bool:
+    for base in (work_root, work_root.resolve()):
+        try:
+            rel = git_root.relative_to(base)
+            if rel.parts and rel.parts[0] == dirname:
+                return True
+        except ValueError:
+            pass
+        try:
+            rel = git_root.resolve().relative_to(base.resolve())
+            if rel.parts and rel.parts[0] == dirname:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def _dedupe_paths(paths: list[Path]) -> list[Path]:
+    seen: set[Path] = set()
+    out: list[Path] = []
+    for p in paths:
+        rp = p.resolve()
+        if rp not in seen:
+            seen.add(rp)
+            out.append(p)
+    return out
+
+
+def _resolve_expected_origin(
+    mr_url: str = "",
+    expected_project: str = "",
+    expected_host: str = "",
+) -> tuple[str, str]:
+    proj = expected_project.strip()
+    host = expected_host.strip()
+    if mr_url.strip():
+        parsed = parse_mr_url(mr_url)
+        proj = proj or str(parsed.get("project") or "")
+        host = host or str(parsed.get("host") or "")
+    return proj, host
+
+
+def _repo_payload(work_root: Path, raw: str, git_root: Path) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "input": raw,
+        "git_root": _rel_display(work_root, git_root),
+        "git_root_abs": str(git_root),
+        "basename": git_root.name,
+    }
+    origin = _origin_url(git_root)
+    if origin:
+        payload["origin_url"] = origin
+    return payload
+
+
+def _select_candidate(
+    work_root: Path,
+    raw: str,
+    matches: list[Path],
+    *,
+    expected_project: str = "",
+    expected_host: str = "",
+) -> dict[str, Any]:
+    pool = _dedupe_paths(matches)
+    if expected_project:
+        matched = [p for p in pool if _origin_matches(p, expected_project, expected_host)]
+        if not matched:
+            cands = ", ".join(_rel_display(work_root, p) for p in pool)
+            target = f"{expected_host}/{expected_project}" if expected_host else expected_project
+            raise ReviewError(f"origin mismatch for {raw}: expected {target}, found candidates: [{cands}]")
+        pool = matched
+
+    if len(pool) == 1:
+        return _repo_payload(work_root, raw, pool[0])
+
+    codes_main = [p for p in pool if _is_under_dir(work_root, p, "codes") and _is_main_repo(p)]
+    if len(codes_main) == 1:
+        return _repo_payload(work_root, raw, codes_main[0])
+
+    main_only = [p for p in pool if _is_main_repo(p)]
+    if len(main_only) == 1:
+        return _repo_payload(work_root, raw, main_only[0])
+
+    return {
+        "input": raw,
+        "ambiguous": True,
+        "candidates": [_rel_display(work_root, p) for p in pool],
+    }
+
+
+def resolve_repo(
+    work_root: Path,
+    raw: str,
+    *,
+    expected_project: str = "",
+    expected_host: str = "",
+    mr_url: str = "",
+) -> dict[str, Any]:
+    exp_proj, exp_host = _resolve_expected_origin(mr_url, expected_project, expected_host)
     name = raw.strip().rstrip("/")
     if not name:
         raise ReviewError("repo name is empty")
@@ -628,12 +774,19 @@ def resolve_repo(work_root: Path, raw: str) -> dict[str, Any]:
     workspace = work_root.resolve()
     if name in {"workspace", ".", str(workspace)}:
         if (workspace / ".git").exists():
-            return {
+            if exp_proj and not _origin_matches(workspace, exp_proj, exp_host):
+                target = f"{exp_host}/{exp_proj}" if exp_host else exp_proj
+                raise ReviewError(f"origin mismatch for {name}: expected {target}, got {_origin_url(workspace) or '<none>'}")
+            payload = {
                 "input": name,
                 "git_root": ".",
                 "git_root_abs": str(workspace),
                 "basename": workspace.name,
             }
+            origin = _origin_url(workspace)
+            if origin:
+                payload["origin_url"] = origin
+            return payload
         raise ReviewError("workspace root is not a Git repository; specify a repository path")
 
     path = Path(name).expanduser()
@@ -649,46 +802,31 @@ def resolve_repo(work_root: Path, raw: str) -> dict[str, Any]:
         git_root = find_git_root(target.resolve())
         if git_root is None:
             raise ReviewError(f"no git root for: {name}")
-        rel = _rel_display(work_root, git_root)
-        return {
-            "input": name,
-            "git_root": rel,
-            "git_root_abs": str(git_root),
-            "basename": git_root.name,
-        }
+        if exp_proj and not _origin_matches(git_root, exp_proj, exp_host):
+            exp_target = f"{exp_host}/{exp_proj}" if exp_host else exp_proj
+            raise ReviewError(f"origin mismatch for {name}: expected {exp_target}, got {_origin_url(git_root) or '<none>'}")
+        return _repo_payload(work_root, name, git_root)
 
-    roots = ([workspace] if (workspace / ".git").exists() else []) + iter_git_roots(workspace)
+    roots = _dedupe_paths(([workspace] if (workspace / ".git").exists() else []) + iter_git_roots(workspace))
     exact = [p for p in roots if p.name == name]
-    if len(exact) == 1:
-        git_root = exact[0]
-        return {
-            "input": name,
-            "git_root": _rel_display(work_root, git_root),
-            "git_root_abs": str(git_root),
-            "basename": git_root.name,
-        }
-    if len(exact) > 1:
-        return {
-            "input": name,
-            "ambiguous": True,
-            "candidates": [_rel_display(work_root, p) for p in exact],
-        }
+    if exact:
+        return _select_candidate(
+            work_root,
+            name,
+            exact,
+            expected_project=exp_proj,
+            expected_host=exp_host,
+        )
 
     suffix = [p for p in roots if p.as_posix().endswith("/" + name)]
-    if len(suffix) == 1:
-        git_root = suffix[0]
-        return {
-            "input": name,
-            "git_root": _rel_display(work_root, git_root),
-            "git_root_abs": str(git_root),
-            "basename": git_root.name,
-        }
     if suffix:
-        return {
-            "input": name,
-            "ambiguous": True,
-            "candidates": [_rel_display(work_root, p) for p in suffix],
-        }
+        return _select_candidate(
+            work_root,
+            name,
+            suffix,
+            expected_project=exp_proj,
+            expected_host=exp_host,
+        )
     raise ReviewError(f"repo not found under workspace root: {name}")
 
 
@@ -724,8 +862,21 @@ def detect_guidelines(git_root: Path) -> list[str]:
     return [rel for rel in GUIDELINE_CANDIDATES if (git_root / rel).is_file()]
 
 
-def inspect_repo(work_root: Path, raw: str) -> dict[str, Any]:
-    resolved = resolve_repo(work_root, raw)
+def inspect_repo(
+    work_root: Path,
+    raw: str,
+    *,
+    expected_project: str = "",
+    expected_host: str = "",
+    mr_url: str = "",
+) -> dict[str, Any]:
+    resolved = resolve_repo(
+        work_root,
+        raw,
+        expected_project=expected_project,
+        expected_host=expected_host,
+        mr_url=mr_url,
+    )
     if resolved.get("ambiguous"):
         return resolved
     git_root = Path(resolved["git_root_abs"])
@@ -835,8 +986,17 @@ def preview_changes(
     from_ref: str = "",
     to_ref: str = "",
     exclude: str = "",
+    expected_project: str = "",
+    expected_host: str = "",
+    mr_url: str = "",
 ) -> dict[str, Any]:
-    resolved = resolve_repo(work_root, raw_repo)
+    resolved = resolve_repo(
+        work_root,
+        raw_repo,
+        expected_project=expected_project,
+        expected_host=expected_host,
+        mr_url=mr_url,
+    )
     if resolved.get("ambiguous"):
         return resolved
     git_root = Path(resolved["git_root_abs"])
@@ -1268,6 +1428,347 @@ def write_review(
     return payload
 
 
+def _export_ref_to_dir(git_root: Path, ref: str, dest_dir: Path) -> str:
+    target_ref = ref.strip()
+    if not target_ref:
+        raise ReviewError("ref is empty")
+    commit_sha = git(["rev-parse", "--verify", "--quiet", f"{target_ref}^{{commit}}"], git_root, check=False)
+    if not commit_sha:
+        raise ReviewError(f"ref not found in {git_root}: {target_ref}")
+    proc = subprocess.run(
+        ["git", "-C", str(git_root), "archive", "--format=tar", commit_sha],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ReviewError(f"git archive {target_ref} failed: {err}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_resolved = dest_dir.resolve()
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tf:
+        for member in tf.getmembers():
+            member_path = (dest_resolved / member.name).resolve()
+            if not (member_path == dest_resolved or dest_resolved in member_path.parents):
+                raise ReviewError(f"unsafe archive member path: {member.name}")
+        if sys.version_info >= (3, 12):
+            tf.extractall(dest_resolved, filter="data")
+        else:
+            tf.extractall(dest_resolved)
+    return commit_sha
+
+
+def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
+    reused: list[str] = []
+    for root, dirs, files in os.walk(export_dir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if "go.mod" not in files:
+            continue
+        rel_dir = Path(root).relative_to(export_dir)
+        exported_sum = Path(root) / "go.sum"
+        if exported_sum.exists():
+            continue
+        local_sum = git_root / rel_dir / "go.sum"
+        if local_sum.is_file():
+            shutil.copy2(local_sum, exported_sum)
+            rel_sum = (rel_dir / "go.sum").as_posix() if rel_dir != Path(".") else "go.sum"
+            reused.append(rel_sum)
+    return sorted(reused)
+
+
+def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+    packages: list[dict[str, str]] = []
+    failed_tests: list[dict[str, Any]] = []
+    compile_errors: list[dict[str, Any]] = []
+
+    lines = output.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        m_ok = re.match(r"^ok\s+(\S+)\s*(.*)$", line)
+        if m_ok:
+            packages.append({"package": m_ok.group(1), "status": "ok", "detail": m_ok.group(2).strip()})
+            idx += 1
+            continue
+        m_skip = re.match(r"^\?\s+(\S+)\s*(.*)$", line)
+        if m_skip:
+            packages.append({"package": m_skip.group(1), "status": "no_tests", "detail": m_skip.group(2).strip()})
+            idx += 1
+            continue
+        m_fail = re.match(r"^FAIL\s+(\S+)\s*(.*)$", line)
+        if m_fail:
+            packages.append({"package": m_fail.group(1), "status": "fail", "detail": m_fail.group(2).strip()})
+            idx += 1
+            continue
+        m_test = re.match(r"^---\s+FAIL:\s+(\S+)\s*(.*)$", line)
+        if m_test:
+            snippet: list[str] = []
+            j = idx + 1
+            while j < len(lines) and len(snippet) < 6:
+                nxt = lines[j]
+                if re.match(r"^(===|---|FAIL\s+|ok\s+|\?\s+|#\s+)", nxt):
+                    break
+                if nxt.strip():
+                    snippet.append(nxt.strip())
+                j += 1
+            if len(failed_tests) < 30:
+                failed_tests.append(
+                    {
+                        "name": m_test.group(1),
+                        "detail": m_test.group(2).strip(),
+                        "snippet": snippet,
+                    }
+                )
+            idx += 1
+            continue
+        m_pkg_err = re.match(r"^#\s+(\S+)\s*$", line)
+        if m_pkg_err:
+            err_lines: list[str] = []
+            j = idx + 1
+            while j < len(lines) and len(err_lines) < 10:
+                nxt = lines[j]
+                if re.match(r"^(FAIL\s+|ok\s+|\?\s+|#\s+|---\s+)", nxt):
+                    break
+                if nxt.strip():
+                    err_lines.append(nxt.rstrip())
+                j += 1
+            if err_lines and len(compile_errors) < 20:
+                compile_errors.append({"package": m_pkg_err.group(1), "lines": err_lines})
+            idx = j
+            continue
+        idx += 1
+
+    failed_packages = [p["package"] for p in packages if p["status"] == "fail"]
+    passed_packages = [p["package"] for p in packages if p["status"] == "ok"]
+    no_test_packages = [p["package"] for p in packages if p["status"] == "no_tests"]
+
+    failure_summary: list[str] = []
+    for err in compile_errors:
+        failure_summary.append(f"[build] {err['package']}: {' | '.join(err['lines'][:3])}")
+    for ft in failed_tests:
+        tail = f" ({'; '.join(ft['snippet'][:2])})" if ft["snippet"] else ""
+        failure_summary.append(f"[test] {ft['name']} {ft['detail']}{tail}".strip())
+    if not failure_summary and exit_code != 0:
+        non_empty = [ln.strip() for ln in lines if ln.strip()]
+        failure_summary = non_empty[-20:]
+
+    return {
+        "packages": packages,
+        "failed_packages": failed_packages,
+        "passed_packages": passed_packages,
+        "no_test_packages": no_test_packages,
+        "failed_tests": failed_tests,
+        "compile_errors": compile_errors,
+        "failure_summary": failure_summary[:30],
+    }
+
+
+def _run_single_ref_test(
+    git_root: Path,
+    ref: str,
+    *,
+    label: str,
+    cmd_str: str = "",
+    timeout: int = 300,
+    log_dir: Path | None = None,
+    keep_dir: bool = False,
+) -> dict[str, Any]:
+    tmp_root = Path(tempfile.gettempdir())
+    export_dir = Path(tempfile.mkdtemp(prefix=f"way2cr-test-{slugify(label, 16)}-", dir=str(tmp_root)))
+    log_root = (log_dir or tmp_root).resolve()
+    log_root.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_path = log_root / f"way2cr-test-{slugify(label, 16)}-{stamp}-{os.getpid()}.log"
+
+    try:
+        commit_sha = _export_ref_to_dir(git_root, ref, export_dir)
+        reused_files = _reuse_local_go_sums(git_root, export_dir)
+        if cmd_str.strip():
+            cmd = shlex.split(cmd_str.strip())
+        elif (export_dir / "go.mod").is_file():
+            cmd = ["go", "test", "./..."]
+        else:
+            raise ReviewError(f"cannot infer test command in {export_dir}; specify --cmd")
+
+        timed_out = False
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=export_dir,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            exit_code = proc.returncode
+            raw_out = (proc.stdout or "") + (proc.stderr or "")
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            exit_code = 124
+            out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+            raw_out = out_s + err_s + f"\n[way2cr] command timed out after {timeout}s\n"
+        except OSError as exc:
+            raise ReviewError(f"failed to execute test command {' '.join(cmd)}: {exc}") from exc
+
+        log_path.write_text(raw_out, encoding="utf-8")
+        parsed = _parse_test_output(raw_out, exit_code)
+        result: dict[str, Any] = {
+            "ref": ref,
+            "commit": commit_sha,
+            "command": " ".join(cmd),
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "passed": exit_code == 0 and not timed_out,
+            "log_file": str(log_path),
+            "reused_files": reused_files,
+            **parsed,
+        }
+        if keep_dir:
+            result["export_dir"] = str(export_dir)
+        return result
+    finally:
+        if not keep_dir and export_dir.exists():
+            shutil.rmtree(export_dir, ignore_errors=True)
+
+
+def test_mr(
+    work_root: Path,
+    raw_repo: str,
+    *,
+    ref: str,
+    base_ref: str = "",
+    cmd: str = "",
+    timeout: int = 300,
+    log_dir: str = "",
+    keep_dir: bool = False,
+    always_run_base: bool = False,
+    expected_project: str = "",
+    expected_host: str = "",
+    mr_url: str = "",
+) -> dict[str, Any]:
+    resolved = resolve_repo(
+        work_root,
+        raw_repo,
+        expected_project=expected_project,
+        expected_host=expected_host,
+        mr_url=mr_url,
+    )
+    if resolved.get("ambiguous"):
+        return resolved
+    git_root = Path(resolved["git_root_abs"])
+    log_root = Path(log_dir).expanduser() if log_dir.strip() else None
+
+    target_res = _run_single_ref_test(
+        git_root,
+        ref,
+        label="mr",
+        cmd_str=cmd,
+        timeout=timeout,
+        log_dir=log_root,
+        keep_dir=keep_dir,
+    )
+
+    payload: dict[str, Any] = {
+        **resolved,
+        "target": target_res,
+    }
+
+    b_ref = base_ref.strip()
+    if not b_ref:
+        payload["status"] = "pass" if target_res["passed"] else "fail"
+        return payload
+
+    if target_res["passed"] and not always_run_base:
+        payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref passed"}
+        payload["comparison"] = {
+            "new_failures": [],
+            "preexisting_failures": [],
+            "fixed_in_mr": [],
+            "new_failed_tests": [],
+            "preexisting_failed_tests": [],
+        }
+        payload["status"] = "pass"
+        return payload
+
+    base_res = _run_single_ref_test(
+        git_root,
+        b_ref,
+        label="base",
+        cmd_str=cmd,
+        timeout=timeout,
+        log_dir=log_root,
+        keep_dir=keep_dir,
+    )
+    target_fail_pkgs = set(target_res["failed_packages"])
+    base_fail_pkgs = set(base_res["failed_packages"])
+    target_fail_tests = {t["name"] for t in target_res["failed_tests"]}
+    base_fail_tests = {t["name"] for t in base_res["failed_tests"]}
+
+    new_failures = sorted(target_fail_pkgs - base_fail_pkgs)
+    preexisting_failures = sorted(target_fail_pkgs & base_fail_pkgs)
+    fixed_in_mr = sorted(base_fail_pkgs - target_fail_pkgs)
+    new_failed_tests = sorted(target_fail_tests - base_fail_tests)
+    preexisting_failed_tests = sorted(target_fail_tests & base_fail_tests)
+
+    if target_res["passed"]:
+        status = "pass"
+    elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
+        status = "new_failures"
+    else:
+        status = "preexisting_only"
+
+    payload["base"] = base_res
+    payload["comparison"] = {
+        "new_failures": new_failures,
+        "preexisting_failures": preexisting_failures,
+        "fixed_in_mr": fixed_in_mr,
+        "new_failed_tests": new_failed_tests,
+        "preexisting_failed_tests": preexisting_failed_tests,
+    }
+    payload["status"] = status
+    return payload
+
+
+def render_test_mr_text(payload: dict[str, Any]) -> str:
+    target = payload.get("target") or {}
+    lines = [
+        f"## MR 测试摘要 · {payload.get('basename', '')}",
+        "",
+        f"- 仓库：`{payload.get('git_root', '')}`",
+        f"- 目标 ref：`{target.get('ref', '')}` (`{target.get('commit', '')[:8]}`)",
+        f"- 命令：`{target.get('command', '')}`",
+        f"- 状态：{payload.get('status', '')} (exit={target.get('exit_code', '')})",
+        f"- 完整日志：`{target.get('log_file', '')}`",
+    ]
+    reused = target.get("reused_files") or []
+    if reused:
+        lines.append(f"- 复用本地文件：{', '.join(f'`{r}`' for r in reused)}")
+    pkgs = target.get("packages") or []
+    if pkgs:
+        lines += ["", "### 包级结果", ""]
+        for pkg in pkgs:
+            detail = f" ({pkg['detail']})" if pkg.get("detail") else ""
+            lines.append(f"- [{pkg['status']}] `{pkg['package']}`{detail}")
+    comp = payload.get("comparison")
+    if comp:
+        lines += ["", "### 基线对照", ""]
+        lines.append(f"- 新增失败包：{', '.join(comp.get('new_failures') or []) or '无'}")
+        lines.append(f"- 预存失败包：{', '.join(comp.get('preexisting_failures') or []) or '无'}")
+        if comp.get("new_failed_tests"):
+            lines.append(f"- 新增失败用例：{', '.join(comp['new_failed_tests'])}")
+        if comp.get("preexisting_failed_tests"):
+            lines.append(f"- 预存失败用例：{', '.join(comp['preexisting_failed_tests'])}")
+        base = payload.get("base") or {}
+        if base.get("log_file"):
+            lines.append(f"- 基线日志：`{base['log_file']}`")
+    summary = target.get("failure_summary") or []
+    if summary:
+        lines += ["", "### 失败摘要", ""]
+        for item in summary:
+            lines.append(f"- {item}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _load_json(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -1284,9 +1785,15 @@ def main(argv: list[str] | None = None) -> int:
 
     p_resolve = sub.add_parser("resolve-repo")
     p_resolve.add_argument("repo")
+    p_resolve.add_argument("--project", default="")
+    p_resolve.add_argument("--host", default="")
+    p_resolve.add_argument("--mr-url", default="")
 
     p_inspect = sub.add_parser("inspect")
     p_inspect.add_argument("--repo", required=True)
+    p_inspect.add_argument("--project", default="")
+    p_inspect.add_argument("--host", default="")
+    p_inspect.add_argument("--mr-url", default="")
 
     p_preview = sub.add_parser("preview")
     p_preview.add_argument("--repo", required=True)
@@ -1295,6 +1802,9 @@ def main(argv: list[str] | None = None) -> int:
     p_preview.add_argument("--from", dest="from_ref", default="")
     p_preview.add_argument("--to", dest="to_ref", default="")
     p_preview.add_argument("--exclude", default="")
+    p_preview.add_argument("--project", default="")
+    p_preview.add_argument("--host", default="")
+    p_preview.add_argument("--mr-url", default="")
 
     p_probe = sub.add_parser("probe")
     p_probe.add_argument("--engine", default="")
@@ -1333,22 +1843,50 @@ def main(argv: list[str] | None = None) -> int:
     p_render.add_argument("--result-json", "--ocr-json", dest="result_json", required=True)
     p_render.add_argument("--meta-json", required=True)
     p_render.add_argument("--format", default="summary", choices=["summary", "full"])
+    p_render.add_argument("--output", default="")
+    p_render.add_argument("--raw-markdown", action="store_true")
 
     p_write = sub.add_parser("write")
     p_write.add_argument("--result-json", "--ocr-json", dest="result_json", required=True)
     p_write.add_argument("--meta-json", required=True)
     p_write.add_argument("--plan-md", default="")
 
+    p_test_mr = sub.add_parser("test-mr")
+    p_test_mr.add_argument("--repo", required=True)
+    p_test_mr.add_argument("--ref", required=True)
+    p_test_mr.add_argument("--base-ref", default="")
+    p_test_mr.add_argument("--cmd", dest="test_cmd", default="")
+    p_test_mr.add_argument("--timeout", type=int, default=300)
+    p_test_mr.add_argument("--log-dir", default="")
+    p_test_mr.add_argument("--keep-dir", action="store_true")
+    p_test_mr.add_argument("--always-run-base", action="store_true")
+    p_test_mr.add_argument("--format", default="json", choices=["json", "text"])
+    p_test_mr.add_argument("--project", default="")
+    p_test_mr.add_argument("--host", default="")
+    p_test_mr.add_argument("--mr-url", default="")
+
     args = parser.parse_args(argv)
     root = Path(args.root).resolve() if args.root else repo_root_from_script()
     try:
         if args.cmd == "resolve-repo":
-            payload = resolve_repo(root, args.repo)
+            payload = resolve_repo(
+                root,
+                args.repo,
+                expected_project=args.project,
+                expected_host=args.host,
+                mr_url=args.mr_url,
+            )
             if payload.get("ambiguous"):
                 return emit({"ok": False, **payload}, 1)
             return emit({"ok": True, **payload})
         if args.cmd == "inspect":
-            payload = inspect_repo(root, args.repo)
+            payload = inspect_repo(
+                root,
+                args.repo,
+                expected_project=args.project,
+                expected_host=args.host,
+                mr_url=args.mr_url,
+            )
             if payload.get("ambiguous"):
                 return emit({"ok": False, **payload}, 1)
             return emit({"ok": True, **payload})
@@ -1361,6 +1899,9 @@ def main(argv: list[str] | None = None) -> int:
                 from_ref=args.from_ref,
                 to_ref=args.to_ref,
                 exclude=args.exclude,
+                expected_project=args.project,
+                expected_host=args.host,
+                mr_url=args.mr_url,
             )
             if payload.get("ambiguous"):
                 return emit({"ok": False, **payload}, 1)
@@ -1405,11 +1946,42 @@ def main(argv: list[str] | None = None) -> int:
             return emit({"ok": True, "change_name": name})
         if args.cmd == "render":
             res = render_result(_load_json(args.result_json), _load_json(args.meta_json), fmt=args.format)
-            return emit({"ok": True, **res})
+            out_path: Path | None = None
+            if args.output:
+                out_path = Path(args.output).expanduser()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(res["output"], encoding="utf-8")
+            if args.raw_markdown:
+                sys.stdout.write(res["output"])
+                return 0
+            extra = {"output_file": str(out_path)} if out_path is not None else {}
+            return emit({"ok": True, **res, **extra})
         if args.cmd == "write":
             plan_text = Path(args.plan_md).read_text(encoding="utf-8") if args.plan_md else ""
             result = write_review(root, _load_json(args.result_json), _load_json(args.meta_json), plan_text=plan_text)
             return emit({"ok": True, **result})
+        if args.cmd == "test-mr":
+            payload = test_mr(
+                root,
+                args.repo,
+                ref=args.ref,
+                base_ref=args.base_ref,
+                cmd=args.test_cmd,
+                timeout=args.timeout,
+                log_dir=args.log_dir,
+                keep_dir=args.keep_dir,
+                always_run_base=args.always_run_base,
+                expected_project=args.project,
+                expected_host=args.host,
+                mr_url=args.mr_url,
+            )
+            if payload.get("ambiguous"):
+                return emit({"ok": False, **payload}, 1)
+            exit_code = 0 if payload.get("status") == "pass" else 1
+            if args.format == "text":
+                sys.stdout.write(render_test_mr_text(payload))
+                return exit_code
+            return emit({"ok": exit_code == 0, **payload}, exit_code)
         raise ReviewError(f"unknown command: {args.cmd}")
     except ReviewError as exc:
         return emit({"ok": False, "error": str(exc)}, 1)

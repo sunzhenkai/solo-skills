@@ -369,6 +369,255 @@ Use `ocr llm test --provider <name>` to verify credentials.
         printed = rc.render_summary(meta, [], result["review"])
         self.assertIn("No findings.", printed)
 
+    def test_render_pure_markdown_output_and_raw_flag(self) -> None:
+        meta_path = self.tmp / "meta.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "repo": "group/service",
+                    "mode": "mr",
+                    "date": "2026-12-02",
+                    "branch": "feat",
+                    "from": "origin/main",
+                    "to": "refs/code-review/mr-10",
+                    "mr_url": "https://gitlab.example.invalid/group/service/-/merge_requests/10",
+                }
+            ),
+            encoding="utf-8",
+        )
+        res_with_findings = {
+            "engine": "builtin",
+            "status": "complete",
+            "session_id": "builtin-1",
+            "llm": {"provider": "session", "model": "current-session"},
+            "comments": [
+                {"path": "pkg/a.go", "start_line": 10, "end_line": 12, "priority": "P1", "content": "nil check missing"}
+            ],
+        }
+        res_no_findings = {
+            "engine": "builtin",
+            "status": "complete",
+            "session_id": "builtin-2",
+            "llm": {"provider": "session", "model": "current-session"},
+            "comments": [],
+        }
+
+        for idx, (res_data, expected_marker) in enumerate(
+            ((res_with_findings, "Findings"), (res_no_findings, "No findings.")), 1
+        ):
+            res_path = self.tmp / f"res-{idx}.json"
+            comment_path = self.tmp / f"comment-{idx}.md"
+            res_path.write_text(json.dumps(res_data), encoding="utf-8")
+
+            proc_out = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "render",
+                    "--result-json",
+                    str(res_path),
+                    "--meta-json",
+                    str(meta_path),
+                    "--format",
+                    "full",
+                    "--output",
+                    str(comment_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            payload = json.loads(proc_out.stdout)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["output_file"], str(comment_path))
+            comment_text = comment_path.read_text(encoding="utf-8")
+            self.assertFalse(comment_text.lstrip().startswith("{"))
+            self.assertIn(expected_marker, comment_text)
+
+            proc_raw = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "render",
+                    "--result-json",
+                    str(res_path),
+                    "--meta-json",
+                    str(meta_path),
+                    "--format",
+                    "full",
+                    "--raw-markdown",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertFalse(proc_raw.stdout.lstrip().startswith("{"))
+            self.assertIn(expected_marker, proc_raw.stdout)
+
+        # default render remains JSON
+        proc_default = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "render",
+                "--result-json",
+                str(self.tmp / "res-1.json"),
+                "--meta-json",
+                str(meta_path),
+                "--format",
+                "summary",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        default_payload = json.loads(proc_default.stdout)
+        self.assertTrue(default_payload["ok"])
+        self.assertIn("output", default_payload)
+
+    def test_resolve_repo_prefers_codes_main_and_checks_origin(self) -> None:
+        ws = self.tmp / "ws"
+        main_repo = ws / "codes" / "service"
+        main_repo.mkdir(parents=True)
+        self._git(main_repo, "init")
+        self._git(main_repo, "config", "user.email", "test@example.invalid")
+        self._git(main_repo, "config", "user.name", "tester")
+        (main_repo / "README").write_text("init\n", encoding="utf-8")
+        self._git(main_repo, "add", ".")
+        self._git(main_repo, "commit", "-m", "init")
+        self._git(main_repo, "branch", "-M", "main")
+        self._git(main_repo, "remote", "add", "origin", "git@gitlab.example.invalid:group/service.git")
+
+        wt1 = ws / "worktrees" / "t1" / "service"
+        wt2 = ws / "worktrees" / "t2" / "service"
+        wt1.parent.mkdir(parents=True)
+        wt2.parent.mkdir(parents=True)
+        self._git(main_repo, "worktree", "add", "-b", "wt-1", str(wt1))
+        self._git(main_repo, "worktree", "add", "-b", "wt-2", str(wt2))
+
+        resolved = rc.resolve_repo(
+            ws,
+            "service",
+            mr_url="https://gitlab.example.invalid/group/service/-/merge_requests/12",
+        )
+        self.assertEqual(resolved["git_root"], "codes/service")
+        self.assertEqual(resolved["git_root_abs"], str(main_repo.resolve()))
+
+        with self.assertRaises(rc.ReviewError):
+            rc.resolve_repo(
+                ws,
+                "service",
+                mr_url="https://gitlab.example.invalid/other-group/service/-/merge_requests/12",
+            )
+
+        # Two main repos outside codes/ remain ambiguous
+        other_main = ws / "sandbox" / "other-service"
+        other_main.mkdir(parents=True)
+        self._git(other_main, "init")
+        self._git(other_main, "config", "user.email", "test@example.invalid")
+        self._git(other_main, "config", "user.name", "tester")
+        (other_main / "README").write_text("x\n", encoding="utf-8")
+        self._git(other_main, "add", ".")
+        self._git(other_main, "commit", "-m", "init")
+        other_wt = ws / "alt" / "other-service"
+        other_wt.parent.mkdir(parents=True)
+        self._git(other_main, "init")
+        other_main2 = ws / "mirror" / "other-service"
+        other_main2.mkdir(parents=True)
+        self._git(other_main2, "init")
+        amb = rc.resolve_repo(ws, "other-service")
+        self.assertTrue(amb.get("ambiguous"))
+        self.assertEqual(len(amb["candidates"]), 2)
+
+    def test_test_mr_exports_reuses_gosum_and_compares_baseline(self) -> None:
+        ws = self.tmp / "gows"
+        repo = ws / "codes" / "gosvc"
+        repo.mkdir(parents=True)
+        self._git(repo, "init")
+        self._git(repo, "config", "user.email", "test@example.invalid")
+        self._git(repo, "config", "user.name", "tester")
+        self._git(repo, "remote", "add", "origin", "https://gitlab.example.invalid/group/gosvc.git")
+
+        (repo / ".gitignore").write_text("go.sum\n", encoding="utf-8")
+        (repo / "go.mod").write_text("module example.invalid/gosvc\n\ngo 1.21\n", encoding="utf-8")
+        (repo / "okpkg").mkdir()
+        (repo / "okpkg" / "ok_test.go").write_text(
+            'package okpkg\nimport "testing"\nfunc TestOK(t *testing.T) {}\n',
+            encoding="utf-8",
+        )
+        (repo / "prebad").mkdir()
+        (repo / "prebad" / "bad_test.go").write_text(
+            'package prebad\nimport "testing"\nfunc TestPreBad(t *testing.T) { t.Fatal("preexisting") }\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", ".")
+        self._git(repo, "commit", "-m", "base")
+        self._git(repo, "branch", "-M", "main")
+        base_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # Local untracked go.sum (gitignored)
+        (repo / "go.sum").write_text("// local go.sum\n", encoding="utf-8")
+
+        # MR ref 1: preexisting failure + new failure
+        self._git(repo, "checkout", "-b", "mr-new-fail")
+        (repo / "newbad").mkdir()
+        (repo / "newbad" / "new_test.go").write_text(
+            'package newbad\nimport "testing"\nfunc TestNewBad(t *testing.T) { t.Fatal("new failure") }\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", "newbad")
+        self._git(repo, "commit", "-m", "add newbad")
+        mr_new_fail_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # MR ref 2: only preexisting failure
+        self._git(repo, "checkout", "main")
+        self._git(repo, "checkout", "-b", "mr-pre-only")
+        (repo / "okpkg" / "extra_test.go").write_text(
+            'package okpkg\nimport "testing"\nfunc TestExtraOK(t *testing.T) {}\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", "okpkg")
+        self._git(repo, "commit", "-m", "add extra ok")
+        mr_pre_only_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # Switch back to main and verify test_mr never mutates repo HEAD/status
+        self._git(repo, "checkout", "main")
+        log_dir = self.tmp / "test-logs"
+
+        res1 = rc.test_mr(
+            ws,
+            "gosvc",
+            ref=mr_new_fail_sha,
+            base_ref=base_sha,
+            log_dir=str(log_dir),
+            mr_url="https://gitlab.example.invalid/group/gosvc/-/merge_requests/99",
+        )
+        self.assertEqual(res1["status"], "new_failures")
+        self.assertEqual(res1["target"]["reused_files"], ["go.sum"])
+        self.assertTrue(Path(res1["target"]["log_file"]).is_file())
+        self.assertEqual(res1["comparison"]["new_failures"], ["example.invalid/gosvc/newbad"])
+        self.assertEqual(res1["comparison"]["preexisting_failures"], ["example.invalid/gosvc/prebad"])
+        self.assertEqual(res1["comparison"]["new_failed_tests"], ["TestNewBad"])
+        self.assertEqual(res1["comparison"]["preexisting_failed_tests"], ["TestPreBad"])
+        self.assertEqual(self._git(repo, "rev-parse", "HEAD"), base_sha)
+        self.assertEqual(self._git(repo, "status", "--porcelain"), "")
+
+        res2 = rc.test_mr(
+            ws,
+            "gosvc",
+            ref=mr_pre_only_sha,
+            base_ref=base_sha,
+            log_dir=str(log_dir),
+        )
+        self.assertEqual(res2["status"], "preexisting_only")
+        self.assertEqual(res2["comparison"]["new_failures"], [])
+        self.assertEqual(res2["comparison"]["preexisting_failures"], ["example.invalid/gosvc/prebad"])
+
+        text_out = rc.render_test_mr_text(res1)
+        self.assertIn("新增失败包：example.invalid/gosvc/newbad", text_out)
+        self.assertIn("预存失败包：example.invalid/gosvc/prebad", text_out)
+        self.assertIn(res1["target"]["log_file"], text_out)
+
 
 if __name__ == "__main__":
     unittest.main()

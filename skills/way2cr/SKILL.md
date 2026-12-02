@@ -7,7 +7,7 @@ license: MIT
 
 # way2cr
 
-面向个人与小团队的多引擎 **Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
+**Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
 
 架构评审、岗位视角评审、需求/规格符合性评审交给 `role-review`。默认只审查、不改代码；用户明确要求「顺手修」时再改代码。无 diff 的全仓静态扫描直接用 `ocr scan`。
 
@@ -18,7 +18,7 @@ license: MIT
 /way2cr <GitLab/GitHub MR 或 PR URL> [engine=...] [model=...]
 ```
 
-可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住的模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 指向工作区根目录）。
+可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 为工作区根）。
 
 ## 四步流程
 
@@ -46,12 +46,12 @@ license: MIT
 
 | engine | 方案 | 特点与适用场景 |
 |---|---|---|
-| `builtin` | 内置审查（推荐日常首选） | 零依赖、快；对齐 `AGENTS.md` 与 diff，推荐干净会话或只读 subagent 避开盲区 |
+| `builtin` | 内置审查（推荐日常首选） | 零依赖、快；对齐 `AGENTS.md` 与 diff，默认派只读 subagent / 干净上下文以证伪视角审查 |
 | `claude` | Claude Code `/code-review` | 复用 Claude Code 订阅与插件/无头命令，适合复杂变更 |
 | `codex` | Codex `/review` | 复用 Codex CLI 原生审查或只读 `codex exec` |
 | `ocr` | Open Code Review (`ocr`) | 支持 `ocr review` 与 `ocr delegate`（复用当前订阅额度） |
 
-若用户已传入 `engine=`，或已记住默认引擎（`default_engine`）且用户未要求更换时可一步确认或直接沿用。
+已传 `engine=` 或已有 `default_engine` 且未要求更换时，可一步确认或直接沿用。
 
 ### 3. 模型选择与记忆复用 + 执行审查
 
@@ -65,14 +65,14 @@ license: MIT
 
 **按引擎执行**：
 
-- `builtin` → 按 [references/builtin-review.md](references/builtin-review.md) 执行。
+- `builtin` → 按 [references/builtin-review.md](references/builtin-review.md) 执行（同会话刚改完代码或 MR 模式默认派只读 subagent 隔离视角）。
 - `claude` / `codex` → 按 [references/external-agents.md](references/external-agents.md) 执行。
 - `ocr` → 按 [references/ocr-mode.md](references/ocr-mode.md) 执行；若 `ocr llm test` 失败或用户想复用当前订阅额度，改走 [references/delegate-mode.md](references/delegate-mode.md)。
 
 ### 4. 分级出报告、可选落盘与可选发布 MR/PR
 
 1. **统一分级**：将引擎产出整理为统一 JSON（含 `engine`、`llm.{provider,model}`、`summary`、`comments[]`），按 `P0`（阻断/安全/数据损坏）· `P1`（严重缺陷）· `P2`（普通缺陷）· `P3`（低影响仍值得修）分级。`reviewctl` 优先级为：显式 `priority` > `severity` 映射 > 内容启发式；有把握时校准。
-2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary`（按 `P0→P3` 排序，含引擎与模型）及文档路径（若落盘）；无发现时打印 `No findings.`。原始 JSON 与长推理留在产物中，不刷屏对话。
+2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary`（按 `P0→P3` 排序，含引擎与模型）及文档路径（若落盘）；无发现时须先过跨文件与论据核验门禁，再打印 `No findings.` 及核验摘要。原始 JSON 与长推理留产物，不刷屏对话。
 3. **可选落盘**：
    - 用户传 `save=yes` / `save=plan`、上游 flow 要求落盘、或对话确认落盘时：生成 `change-name`（`reviewctl change-name`，`commit` 模式带 `--commit <hash>`），调用：
      ```bash
@@ -82,7 +82,7 @@ license: MIT
      落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
    - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
 4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问是否将完整报告发布为 `<MR/PR URL>` 评论并说明远程写操作；确认并核对 URL/IID 后用 `glab mr note create <iid> --repo <url> --resolvable=false < /tmp/way2cr-comment.md`（需阻断合并再切 `--resolvable=true`）或 `gh pr comment` 发布，仓库模式不发。环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据单独处理，严禁将 token 写入参数、日志或产物，严禁编造凭据。
-5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），在输出总结后提示用户可选进入修复（指定条目、仅修 `P0/P1` 或保持只读结束）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷做最小修复并验证，复杂根因排查可衔接 `way2fix`。
+5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），输出总结后提示可选修复（指定条目、仅修 `P0/P1` 或保持只读）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷最小修复并验证，复杂根因可衔接 `way2fix`。
 
 ## 边界与自进化
 

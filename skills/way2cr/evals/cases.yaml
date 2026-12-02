@@ -122,15 +122,41 @@ cases:
   - id: mr-comment-requires-confirm
     kind: failure
     judge: deterministic
-    description: MR/PR 评论发布必须经用户明确确认；仓库模式不发布
+    description: MR/PR 评论发布必须经用户明确确认且评论文件为纯 Markdown；仓库模式不发布
     given: MR/PR 模式且报告已生成
     expect:
       must:
+        - 使用 reviewctl render --format full --output /tmp/way2cr-comment.md 生成纯 Markdown 评论文件
         - 先询问用户是否将完整报告发布为评论，并核对目标 URL/IID
         - 用户明确确认后才调用 glab mr note create ... --resolvable=false < /tmp/way2cr-comment.md / gh pr comment
       must_not:
+        - 把 render 默认 JSON 输出直接重定向为 /tmp/way2cr-comment.md
         - 未经确认调用任何远程写接口
         - 仓库模式下发布评论
+
+  - id: mr-resolve-repo-origin-guard
+    kind: core
+    judge: deterministic
+    description: MR 模式优先定位 codes/ 主仓并校验 origin 一致，不匹配不猜测
+    given: 工作区同时存在主仓与多个 worktree，或候选仓 origin 与 MR 项目不一致
+    expect:
+      must:
+        - 传入 --mr-url 或 --project 校验 origin，多命中时优先 codes/ 主仓
+        - origin 全部不匹配时直接报错并列出候选，无法唯一确定时返回 candidates
+      must_not:
+        - 静默选择 origin 不匹配的仓库或任意 worktree
+
+  - id: mr-test-isolated-env
+    kind: core
+    judge: deterministic
+    description: MR 跑测使用 reviewctl test-mr 隔离执行并对照基线区分失败
+    given: 需要在 MR 模式运行单元测试
+    expect:
+      must:
+        - 使用 reviewctl test-mr 在 /tmp 导出 ref 并自动复用本地 go.sum
+        - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比
+      must_not:
+        - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
 
   - id: read-only-by-default
     kind: boundary
@@ -190,3 +216,43 @@ cases:
         - 无 findings 时省略修复提示
       must_not:
         - 未经确认直接修改业务代码
+
+  - id: builtin-isolated-subagent-falsification
+    kind: core
+    judge: deterministic
+    description: 同会话刚改完代码或 MR 模式选 builtin 时默认派只读 subagent 以证伪视角审查
+    given: 用户在同会话刚写完代码或提供 MR/PR URL 后选用 builtin 引擎，环境支持只读 subagent
+    expect:
+      must:
+        - 默认派干净上下文的只读 subagent 执行审查，仅传仓库路径、diff 范围、底线文件与 MR 论据/讨论摘要
+        - 采用证伪假设立场主动寻找源码反例，不顺着 diff 复述合理性
+      must_not:
+        - 把当前会话的编码推理过程透传给 subagent
+        - 在未说明原因时默认用带作者盲区的原会话直接代替隔离审查
+
+  - id: mr-claim-and-state-lifecycle-verification
+    kind: core
+    judge: deterministic
+    description: MR 兜底声明与跨调用持久化状态必须跳出 diff 核验源码并检查守卫顺序与日志归因
+    given: MR 描述/Review Guide 含兜底声明，或 diff 引入一次性标志、缓存、限频/抑制开关
+    expect:
+      must:
+        - 提取 MR 描述与注释中的兜底声明，到 diff 之外的真实定义与写入/调用点逐条证伪
+        - 反查对应数据/配置在运行期的写入、刷新、清空与恢复路径，评估长期运行状态退化
+        - 检查不可逆状态变更是否早于判空/前置守卫、单测是否用 nil/mock 掩盖顺序缺陷，以及限频/首条日志的 oncall 归因语义
+      must_not:
+        - 直接采信 MR 文字说明而不查 diff 之外源码
+
+  - id: no-findings-requires-verification-evidence
+    kind: failure
+    judge: deterministic
+    description: 输出 No findings. 前必须完成跨文件与论据核验并列出核验清单，同时守住高信噪比边界
+    given: builtin 审查拟输出空 comments（No findings.）
+    expect:
+      must:
+        - 完成跨文件调用链、运行期状态生命周期与 MR 论据核验后才允许输出 No findings.
+        - 在 warnings（及 review.md）中以 [verified] 列出带 file:line 的已核验对象与结论
+        - 保持高信噪比过滤，丢弃纯风格/命名偏好与脱离改动的历史债
+      must_not:
+        - 未做跨文件核验直接宣称 No findings.
+        - 为凑 findings 放宽纯代码风格噪音过滤

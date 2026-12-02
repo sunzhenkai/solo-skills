@@ -1,0 +1,14 @@
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index 5b287c5..a92acf7 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -136,7 +136,8 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+         self.assertIn("glab mr note create", MR)
+         self.assertIn("--resolvable=false", MR)
+         self.assertIn("--output /tmp/way2cr-comment.md", MR)
+-        self.assertIn("reviewctl test-mr", MR)
++        self.assertIn("reviewctl.py", MR)
++        self.assertIn("test-mr", MR)
+         self.assertIn("--mr-url", MR)
+         self.assertIn("origin", MR)
+ 

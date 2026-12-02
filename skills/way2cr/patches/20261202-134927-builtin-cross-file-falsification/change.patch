@@ -1,0 +1,248 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index d1b54fd..f4d345d 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -7,7 +7,7 @@ license: MIT
+ 
+ # way2cr
+ 
+-面向个人与小团队的多引擎 **Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
++**Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
+ 
+ 架构评审、岗位视角评审、需求/规格符合性评审交给 `role-review`。默认只审查、不改代码；用户明确要求「顺手修」时再改代码。无 diff 的全仓静态扫描直接用 `ocr scan`。
+ 
+@@ -18,7 +18,7 @@ license: MIT
+ /way2cr <GitLab/GitHub MR 或 PR URL> [engine=...] [model=...]
+ ```
+ 
+-可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住的模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 指向工作区根目录）。
++可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 为工作区根）。
+ 
+ ## 四步流程
+ 
+@@ -46,12 +46,12 @@ license: MIT
+ 
+ | engine | 方案 | 特点与适用场景 |
+ |---|---|---|
+-| `builtin` | 内置审查（推荐日常首选） | 零依赖、快；对齐 `AGENTS.md` 与 diff，推荐干净会话或只读 subagent 避开盲区 |
++| `builtin` | 内置审查（推荐日常首选） | 零依赖、快；对齐 `AGENTS.md` 与 diff，默认派只读 subagent / 干净上下文以证伪视角审查 |
+ | `claude` | Claude Code `/code-review` | 复用 Claude Code 订阅与插件/无头命令，适合复杂变更 |
+ | `codex` | Codex `/review` | 复用 Codex CLI 原生审查或只读 `codex exec` |
+ | `ocr` | Open Code Review (`ocr`) | 支持 `ocr review` 与 `ocr delegate`（复用当前订阅额度） |
+ 
+-若用户已传入 `engine=`，或已记住默认引擎（`default_engine`）且用户未要求更换时可一步确认或直接沿用。
++已传 `engine=` 或已有 `default_engine` 且未要求更换时，可一步确认或直接沿用。
+ 
+ ### 3. 模型选择与记忆复用 + 执行审查
+ 
+@@ -65,14 +65,14 @@ license: MIT
+ 
+ **按引擎执行**：
+ 
+-- `builtin` → 按 [references/builtin-review.md](references/builtin-review.md) 执行。
++- `builtin` → 按 [references/builtin-review.md](references/builtin-review.md) 执行（同会话刚改完代码或 MR 模式默认派只读 subagent 隔离视角）。
+ - `claude` / `codex` → 按 [references/external-agents.md](references/external-agents.md) 执行。
+ - `ocr` → 按 [references/ocr-mode.md](references/ocr-mode.md) 执行；若 `ocr llm test` 失败或用户想复用当前订阅额度，改走 [references/delegate-mode.md](references/delegate-mode.md)。
+ 
+ ### 4. 分级出报告、可选落盘与可选发布 MR/PR
+ 
+ 1. **统一分级**：将引擎产出整理为统一 JSON（含 `engine`、`llm.{provider,model}`、`summary`、`comments[]`），按 `P0`（阻断/安全/数据损坏）· `P1`（严重缺陷）· `P2`（普通缺陷）· `P3`（低影响仍值得修）分级。`reviewctl` 优先级为：显式 `priority` > `severity` 映射 > 内容启发式；有把握时校准。
+-2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary`（按 `P0→P3` 排序，含引擎与模型）及文档路径（若落盘）；无发现时打印 `No findings.`。原始 JSON 与长推理留在产物中，不刷屏对话。
++2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary`（按 `P0→P3` 排序，含引擎与模型）及文档路径（若落盘）；无发现时须先过跨文件与论据核验门禁，再打印 `No findings.` 及核验摘要。原始 JSON 与长推理留产物，不刷屏对话。
+ 3. **可选落盘**：
+    - 用户传 `save=yes` / `save=plan`、上游 flow 要求落盘、或对话确认落盘时：生成 `change-name`（`reviewctl change-name`，`commit` 模式带 `--commit <hash>`），调用：
+      ```bash
+@@ -82,7 +82,7 @@ license: MIT
+      落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+    - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
+ 4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问是否将完整报告发布为 `<MR/PR URL>` 评论并说明远程写操作；确认并核对 URL/IID 后用 `glab mr note create <iid> --repo <url> --resolvable=false < /tmp/way2cr-comment.md`（需阻断合并再切 `--resolvable=true`）或 `gh pr comment` 发布，仓库模式不发。环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据单独处理，严禁将 token 写入参数、日志或产物，严禁编造凭据。
+-5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），在输出总结后提示用户可选进入修复（指定条目、仅修 `P0/P1` 或保持只读结束）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷做最小修复并验证，复杂根因排查可衔接 `way2fix`。
++5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），输出总结后提示可选修复（指定条目、仅修 `P0/P1` 或保持只读）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷最小修复并验证，复杂根因可衔接 `way2fix`。
+ 
+ ## 边界与自进化
+ 
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index 0732794..4142a0a 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -216,3 +216,43 @@ cases:
+         - 无 findings 时省略修复提示
+       must_not:
+         - 未经确认直接修改业务代码
++
++  - id: builtin-isolated-subagent-falsification
++    kind: core
++    judge: deterministic
++    description: 同会话刚改完代码或 MR 模式选 builtin 时默认派只读 subagent 以证伪视角审查
++    given: 用户在同会话刚写完代码或提供 MR/PR URL 后选用 builtin 引擎，环境支持只读 subagent
++    expect:
++      must:
++        - 默认派干净上下文的只读 subagent 执行审查，仅传仓库路径、diff 范围、底线文件与 MR 论据/讨论摘要
++        - 采用证伪假设立场主动寻找源码反例，不顺着 diff 复述合理性
++      must_not:
++        - 把当前会话的编码推理过程透传给 subagent
++        - 在未说明原因时默认用带作者盲区的原会话直接代替隔离审查
++
++  - id: mr-claim-and-state-lifecycle-verification
++    kind: core
++    judge: deterministic
++    description: MR 兜底声明与跨调用持久化状态必须跳出 diff 核验源码并检查守卫顺序与日志归因
++    given: MR 描述/Review Guide 含兜底声明，或 diff 引入一次性标志、缓存、限频/抑制开关
++    expect:
++      must:
++        - 提取 MR 描述与注释中的兜底声明，到 diff 之外的真实定义与写入/调用点逐条证伪
++        - 反查对应数据/配置在运行期的写入、刷新、清空与恢复路径，评估长期运行状态退化
++        - 检查不可逆状态变更是否早于判空/前置守卫、单测是否用 nil/mock 掩盖顺序缺陷，以及限频/首条日志的 oncall 归因语义
++      must_not:
++        - 直接采信 MR 文字说明而不查 diff 之外源码
++
++  - id: no-findings-requires-verification-evidence
++    kind: failure
++    judge: deterministic
++    description: 输出 No findings. 前必须完成跨文件与论据核验并列出核验清单，同时守住高信噪比边界
++    given: builtin 审查拟输出空 comments（No findings.）
++    expect:
++      must:
++        - 完成跨文件调用链、运行期状态生命周期与 MR 论据核验后才允许输出 No findings.
++        - 在 warnings（及 review.md）中以 [verified] 列出带 file:line 的已核验对象与结论
++        - 保持高信噪比过滤，丢弃纯风格/命名偏好与脱离改动的历史债
++      must_not:
++        - 未做跨文件核验直接宣称 No findings.
++        - 为凑 findings 放宽纯代码风格噪音过滤
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index b9ef24a..cea2680 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -1,10 +1,12 @@
+ # 内置代码审查（builtin 模式）
+ 
+-零额外依赖的日常首选方案：由当前 agent 直接基于 Git diff 与项目底线文件执行高信噪比代码审查，并在结束后回到主流程第 4 步统一分级与输出。
++零额外依赖的日常首选方案：默认由独立只读上下文基于 Git diff、跨文件源码与项目底线文件执行高信噪比代码审查，并在结束后回到主流程第 4 步统一分级与输出。
+ 
+-## 1. 独立视角建议
++## 1. 默认隔离视角与证伪立场
+ 
+-如果当前会话刚刚写完这批代码，优先建议**新开一个干净会话**或派一个**只读 subagent** 执行本清单，以避开作者盲区；若用户要求就地直接审，则严格以 diff 和源码证据为准，不依赖记忆中的“本来想怎么写”。
++- **默认隔离策略**：环境支持只读 subagent 时，默认派干净上下文的只读 subagent 执行本清单——尤其是当前会话刚刚写完这批代码、或处于 MR/PR 模式时；不支持 subagent 时建议新开一个干净会话。仅在用户明确要求就地直审时才在当前上下文执行，且严格以 diff 与源码证据为准，不沿用记忆中的实现意图。
++- **证伪立场**：默认将变更视为待证伪方案，主动寻找与 MR 说明、代码注释、兜底声明相矛盾的源码反例，而非顺着 diff 复述其合理性。
++- **隔离最小输入**：只向 subagent 传递仓库路径、diff 范围、`reviewable_files`、底线文件及 MR 描述/论据清单与既有讨论摘要，不透传本会话的编码推理过程。
+ 
+ ## 2. 读取项目底线与上下文
+ 
+@@ -31,22 +33,30 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 
+ 大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
+ 
+-## 4. 七维审查清单
++## 4. 跨文件核验与论据证伪（强制步骤）
++
++审查不止步于 diff 表面，必须跳出 diff 读取相关源码完成以下两项核验（每项记录真实 `file:line`）：
++
++1. **MR 描述 / Review Guide / 关键注释论据证伪**：提取 MR 描述、Review Guide、commit message 与 diff 关键注释中的兜底声明与前提假设（如「已有某监控指标/告警持续覆盖」「仅启动期发生」「上游已校验或保证非空」「仅冷路径调用」「不会并发访问」），用只读方式定位到 **diff 之外** 的真实定义、写入点、调用方或配置加载处逐条核验。源码行为与声明不符或缺乏运行期保障时，直接记录为有效 finding，不采信文字描述。
++2. **跨文件状态生命周期与运行期退化核验**：凡 diff 引入进程级一次性标志（如 `Once`、原子布尔、全局标记）、本地缓存、限频/采样/抑制开关、状态机等跨调用持久化状态，必须反查对应数据、配置或依赖在**运行期**的全部写入、刷新、清空、重载与恢复路径，评估长期运行下的状态退化风险（如配置动态刷新或清空后一次性抑制永久静默、错误态无法自愈）。
++
++## 5. 七维审查清单
+ 
+ 逐个审阅 `reviewable_files`（发现一个问题后继续审完所有文件，不提前停止）：
+ 
+-1. **正确性与边界条件**：空值/零值/越界、状态机漏分支、时区与精度、编码/字符集、幂等性。
++1. **正确性与边界条件**：空值/零值/越界、状态机漏分支、时区与精度、编码/字符集、幂等性；重点检查**不可逆状态变更与前置守卫顺序**（如 CAS、一次性置位、配额扣减、消息/令牌消费是否早于判空、前置校验或早退分支，防止依赖未就绪时烧掉状态），以及持久化状态在运行期刷新/清空/恢复后的状态机退化。
+ 2. **并发与资源释放**：锁粒度与死锁、竞态条件、goroutine/线程/连接/文件句柄/定时器泄漏、取消与超时传播。
+ 3. **安全与认证/密钥**：注入（SQL/命令/路径穿越/XSS）、越权与鉴权缺失、硬编码密钥或敏感信息进日志。
+ 4. **数据一致性与接口兼容**：事务边界、部分失败回滚、Schema/API 破坏性变更、向后兼容。
+-5. **错误处理与失败路径**：吞错、错误类型/错误码丢失、重试风暴、降级策略缺失。
+-6. **测试覆盖**：核心分支与回归场景是否有对应测试，断言是否真实有效（非空壳测试）。
++5. **错误处理与可观测性**：吞错、错误类型/错误码丢失、重试风暴、降级策略缺失；检查**告警/日志降频、采样与抑制的信号丢失风险**（区分永久一次性抑制与时间窗口/键维度限频，评估运行期异常永久静默），以及**聚合/首条触发日志的 oncall 归因语义**（附带的模块、键、调用方等上下文字段是否把“首个触发方”伪装为全局唯一来源，或出现空字段/失真标识误导排查）。
++6. **测试覆盖**：核心分支与回归场景是否有对应测试，断言是否真实有效（非空壳测试）；警惕单测使用 `nil` 或简化 mock 依赖绕过真实初始化或前置守卫顺序，将退化路径测成“通过”而掩盖生产缺陷。
+ 7. **项目底线与依赖发布卫生**：是否违反 `AGENTS.md` / `CLAUDE.md` 中声明的团队/个人底线；检查 `go.mod` / `package.json` 等依赖清单是否误 pin 未合入的 pre-release / 测试 tag（如 `v0.0.0-...`、`-rc`、`-alpha`、临时分支 tag 或本地 `replace`）。
+ 
+-## 5. 高信噪比过滤与输出组装
++## 6. 高信噪比过滤、`No findings.` 门禁与输出组装
+ 
+-- **每条 finding 必须满足**：真实存在于本次改动范围内、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
+-- **直接丢弃**：纯个人偏好/排版吹毛求疵、未改动到的历史代码问题、没有代码证据支撑的猜测。
++- **每条 finding 必须满足**：真实存在于本次改动范围内（或由本次改动触发的跨文件交互缺陷）、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
++- **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。
++- **`No findings.` 防浅扫门禁**：完成第 4 节跨文件调用链、运行期状态生命周期与 MR 论据核验后，才允许输出空 `comments`（`No findings.`）；未核验时不得宣称 `No findings.`。确认无 findings 时，必须在 `result.json` 的 `warnings` 数组中以 `[verified] <核验对象> (<file:line>)：<结论>` 列出本轮已核验的关键跨文件调用链与 MR 论据清单（自动渲染到 `review.md` / `render --format full` 的 `## Warnings`）；`save=no` 仅对话输出时，在 `summary` 之后附同一份简短核验清单。
+ - 组装为统一 result JSON 写入 `/tmp/way2cr-result.json`：
+ 
+ ```json
+@@ -73,7 +83,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ }
+ ```
+ 
+-## 6. 回到主流程
++## 7. 回到主流程
+ 
+ 返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
+ 
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index b5a99c8..45bff44 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -7,9 +7,10 @@
+ 3. 取源/目标分支与既有讨论（环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据时另行处理，严禁将 token 写入参数、日志或产物）：
+    - GitLab 元信息：`glab mr view <iid> --repo https://<host>/<project> -F json`
+    - GitLab 既有讨论：`glab mr view <iid> --repo https://<host>/<project> -c`
+-   - GitHub 元信息：`gh pr view <iid> --repo <project> --json baseRefName,headRefName,title`
++   - GitHub 元信息：`gh pr view <iid> --repo <project> --json baseRefName,headRefName,title,body`
+    - GitHub 既有讨论：`gh pr view <iid> --repo <project> --comments`
+    - 审查时对照既有讨论，避免重复报告已回复或已关闭的问题；若在最新 commit 仍未修复，则引用原讨论说明。
++   - 同时从 MR/PR 描述、Review Guide 与关键注释中提取**兜底声明与前提假设**清单，交由审查引擎在源码中逐条证伪，不直接采信文字描述。
+ 4. **只 fetch，不 checkout、不 stash**（单次强制 refspec 避免 force-push/rebase 后复审报错并减少一次网络往返）：
+ 
+ ```bash
+@@ -28,7 +29,8 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+ ```
+ 
+ 7. 交由用户选定的引擎执行：
+-   - `builtin` / `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
++   - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；
++   - `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
+    - `codex`：因不得 checkout，走只读 `codex exec --sandbox read-only` 审查上述范围（详见 `references/external-agents.md`）。
+ 8. **可选：MR 临时环境跑测**（替代手工 `git archive` 与全量刷屏跑测）：
+    ```bash
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index a92acf7..bd42119 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -71,6 +71,15 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+     def test_builtin_covers_guidelines_and_checklist(self) -> None:
+         self.assertIn("AGENTS.md", BUILTIN)
+         self.assertIn("干净会话", BUILTIN)
++        self.assertIn("默认隔离视角与证伪立场", BUILTIN)
++        self.assertIn("跨文件核验与论据证伪", BUILTIN)
++        self.assertIn("运行期", BUILTIN)
++        self.assertIn("不可逆状态变更", BUILTIN)
++        self.assertIn("前置守卫", BUILTIN)
++        self.assertIn("信号丢失", BUILTIN)
++        self.assertIn("归因", BUILTIN)
++        self.assertIn("[verified]", BUILTIN)
++        self.assertIn("No findings.", BUILTIN)
+         self.assertIn("七维审查清单", BUILTIN)
+         self.assertIn("依赖发布卫生", BUILTIN)
+         self.assertIn("pre-release", BUILTIN)
+@@ -80,6 +89,11 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("--raw-markdown", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
++    def test_skill_links_isolated_subagent_and_falsification_gate(self) -> None:
++        self.assertIn("默认派只读 subagent", SKILL)
++        self.assertIn("证伪视角", SKILL)
++        self.assertIn("跨文件与论据核验门禁", SKILL)
++
+     def test_external_agents_claude_and_codex(self) -> None:
+         self.assertIn("claude --model <model> -p", EXTERNAL)
+         self.assertIn("/code-review", EXTERNAL)
+@@ -114,7 +128,11 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+         self.assertIn("glab mr view <iid> --repo", MR)
+         self.assertIn(" -c", MR)
+         self.assertIn("gh pr view", MR)
++        self.assertIn("title,body", MR)
+         self.assertIn("--comments", MR)
++        self.assertIn("兜底声明与前提假设", MR)
++        self.assertIn("逐条证伪", MR)
++        self.assertIn("只读 subagent", MR)
+         self.assertIn("不执行 `checkout` / `stash` / `reset`", SKILL)
+ 
+     def test_optional_artifacts_and_summary_only(self) -> None:
