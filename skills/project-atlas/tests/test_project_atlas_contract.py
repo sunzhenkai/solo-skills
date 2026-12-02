@@ -90,11 +90,13 @@ class ProjectAtlasContractTest(unittest.TestCase):
     def test_wiki_data_boundary_and_handoff(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         maintenance = (ROOT / "references" / "maintenance.md").read_text(encoding="utf-8")
-        for marker in ("wiki-data", "当前系统事实", "不自动写 wiki", "不复制其正文"):
+        for marker in ("既有知识库", "当前系统事实", "不自动写 wiki", "不复制其正文"):
             self.assertIn(marker, skill)
         self.assertIn("不依赖 wiki 外链", skill)
         self.assertIn("代码变化只更新 Atlas 当前事实", maintenance)
-        self.assertIn("需 `wiki-data` 复核的主题", maintenance)
+        self.assertIn("需既有知识库复核的主题", maintenance)
+        self.assertNotIn("wiki-data", skill)
+        self.assertNotIn("wiki-data", maintenance)
 
     def test_project_explore_handoff_keeps_atlas_verification(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")

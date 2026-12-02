@@ -10,7 +10,7 @@ description: 在本地 Markdown 工作区维护可累积、带置信度与时效
 
 把本地文档**编译**成可累积的 Markdown wiki：摄入时交叉引用、标出矛盾、写入持久页面。下次提问读 wiki，而不是重新从源材料拼答案。
 
-本 skill 只操作本地文件。不启动 llmwiki 应用，不调用 MCP。不依赖 llmwiki 服务、MCP 或 SQLite。
+本 skill 只操作本地文件（仅适用于本地 Markdown wiki 工作区）。不启动 llmwiki 应用，不调用 MCP。不依赖 llmwiki 服务、MCP 或 SQLite。
 
 ## 非目标
 

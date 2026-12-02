@@ -1,0 +1,25 @@
+diff --git a/skills/wiki-data/SKILL.md b/skills/wiki-data/SKILL.md
+index 66b46f3..c985715 100644
+--- a/skills/wiki-data/SKILL.md
++++ b/skills/wiki-data/SKILL.md
+@@ -10,7 +10,7 @@ description: 在本地 Markdown 工作区维护可累积、带置信度与时效
+ 
+ 把本地文档**编译**成可累积的 Markdown wiki：摄入时交叉引用、标出矛盾、写入持久页面。下次提问读 wiki，而不是重新从源材料拼答案。
+ 
+-本 skill 只操作本地文件。不启动 llmwiki 应用，不调用 MCP。不依赖 llmwiki 服务、MCP 或 SQLite。
++本 skill 只操作本地文件（仅适用于本地 Markdown wiki 工作区）。不启动 llmwiki 应用，不调用 MCP。不依赖 llmwiki 服务、MCP 或 SQLite。
+ 
+ ## 非目标
+ 
+diff --git a/skills/wiki-data/tests/test_wiki_data_contract.py b/skills/wiki-data/tests/test_wiki_data_contract.py
+index 907468e..b1689e2 100644
+--- a/skills/wiki-data/tests/test_wiki_data_contract.py
++++ b/skills/wiki-data/tests/test_wiki_data_contract.py
+@@ -50,6 +50,7 @@ class ContractTest(unittest.TestCase):
+ 
+     def test_no_runtime_service_dependency(self) -> None:
+         self.assertIn("不依赖 llmwiki 服务、MCP 或 SQLite", self.skill)
++        self.assertIn("仅适用于本地 Markdown wiki 工作区", self.skill)
+         self.assertIn("不启动 llmwiki 应用", self.skill)
+         self.assertNotIn("Call the MCP", self.skill)
+         self.assertNotIn(".llmwiki/index.db", self.skill)

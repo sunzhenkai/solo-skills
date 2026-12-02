@@ -28,7 +28,6 @@ class Way2BetterContractTest(unittest.TestCase):
             "trouble-grill",
             "agent-docs",
             "skill-upgrader",
-            "wiki-data",
             "project-patterns",
             "project-atlas",
             "way2ship",
@@ -36,6 +35,10 @@ class Way2BetterContractTest(unittest.TestCase):
             "anti-lazy",
         ):
             self.assertIn(partner, SKILL)
+        self.assertIn("既有知识库", SKILL)
+        self.assertIn("既有知识库", ROUTE)
+        for doc in (SKILL, DIAG, ROUTE):
+            self.assertNotIn("wiki-data", doc)
         self.assertIn("默认只读起手，止步于方案与拍板", SKILL)
         self.assertIn("仅用户显式点名 `/way2ship` 时才走其自动闭环", SKILL)
         self.assertIn("仅用户显式点名时走 `/way2ship`", SKILL)

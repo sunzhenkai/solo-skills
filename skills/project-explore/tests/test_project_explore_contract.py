@@ -56,10 +56,10 @@ class PersistenceRoutingContract(unittest.TestCase):
 
     def test_single_writer_and_mixed_order(self) -> None:
         self.assertIn("当前系统说明交给 `project-atlas`", SKILL)
-        self.assertIn("决策背景、经验、台账和跨项目知识交给 `wiki-data`", SKILL)
-        self.assertIn("混合内容先完成 Atlas，再由 `wiki-data`", SKILL)
+        self.assertIn("决策背景、经验、台账和跨项目知识交给既有知识库", SKILL)
+        self.assertIn("混合内容先完成 Atlas，再交既有知识库", SKILL)
         self.assertIn("两个工作区分别遵守各自的写盘确认", SKILL)
-        self.assertIn("不在下游 skill 缺失时自行落盘", SKILL)
+        self.assertIn("不在下游能力缺失时自行落盘", SKILL)
 
     def test_no_competing_storage_or_profile_schema(self) -> None:
         self.assertNotIn("KNOWLEDGE_ROOT", SKILL)
@@ -110,9 +110,11 @@ class RuntimeReadonlyCompliance(unittest.TestCase):
 class KnowledgeBoundary(unittest.TestCase):
     def test_atlas_and_wiki_are_execution_owners(self) -> None:
         self.assertIn("`project-atlas`", SKILL)
-        self.assertIn("`wiki-data`", SKILL)
+        self.assertIn("既有知识库", SKILL)
         self.assertIn("query 本身不自动更新 Atlas 或 wiki", SKILL)
-        self.assertIn("由 project-atlas、wiki-data 或任务台账按职责保存", SKILL)
+        self.assertIn("由 project-atlas、既有知识库或任务台账按职责保存", SKILL)
+        self.assertNotIn("wiki-data", SKILL)
+        self.assertNotIn("wiki-data", PHASES)
 
 
 if __name__ == "__main__":

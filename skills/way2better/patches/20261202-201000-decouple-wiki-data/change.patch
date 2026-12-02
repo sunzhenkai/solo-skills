@@ -1,0 +1,98 @@
+diff --git a/skills/way2better/SKILL.md b/skills/way2better/SKILL.md
+index a5041cf..90da5aa 100644
+--- a/skills/way2better/SKILL.md
++++ b/skills/way2better/SKILL.md
+@@ -19,7 +19,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频
+ | `session-wrap` | 负责会话放手收尾，附带轻量过程回顾；`way2better` 负责深度摩擦诊断、跨次/仓库体检与杠杆路由落地 |
+ | `way2fix` / `trouble-grill` | 解决「当前问题修好、同仓代码同类缺陷与排查不失焦」；`way2better` 解决「以后如何更快发现、定位或从机制上防再犯」 |
+ | `agent-docs` / `skill-upgrader` | 先由 `way2better` 裁决是否值得改文档或 Skill；确认落点后，新建文档/Skill 交 `agent-docs`，改已有 Skill 交 `skill-upgrader` |
+-| `wiki-data` / `project-patterns` / `project-atlas` | 分别负责按需坑库、模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
++| `project-patterns` / `project-atlas` | 分别负责模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
+ | `way2ship` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做（仅用户显式点名 `/way2ship` 时才走其自动闭环），多阶段或跨仓改造升 `taskrail` |
+ | `anti-lazy` | 负责当前任务的交付对齐与反偷懒硬闸；`way2better` 负责面向未来任务的复利改进 |
+ 
+@@ -66,7 +66,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频
+ | **L2 机械防呆与自动化** | 回归/契约测试、lint/CI 门禁、一键脚本、精准报错与观测 | 高频重复手工操作、高代价易复发缺陷、慢反馈环 |
+ | **L3 流程与能力固化** | 新建/演进 Skill、`project-patterns` 模式卡、`project-atlas` 地图 | 跨任务反复出现（≥2 次证据，或高价值明确复用意图） |
+ | **L4 仓库常驻指令** | 写入 `AGENTS.md` / `CLAUDE.md` | 仅限本仓多数任务会撞到的核心入口或约束，且难以低成本 L2 固化 |
+-| **L5 按需知识与坑库** | `wiki-data` 坑页/决策页 | 中低频高代价坑、环境或三方怪癖、决策背景 |
++| **L5 按需知识与坑库** | 既有知识库坑页/决策页、仓库 `docs/` 专题 | 中低频高代价坑、环境或三方怪癖、决策背景 |
+ | **L6 克制门（暂不固化）** | 只在当前回复说明，不改仓库与文档 | 一次性偶发特例、外部临时故障、ROI 为负 |
+ 
+ 优先选择 L1/L2 机械防呆，严控 `AGENTS.md` 常驻预算；单次偶然摩擦走 L6 并写明再升级阈值，修改或演进已有 Skill 必须有明确要求或多次证据。选型详表、ROI 剪枝与降级路由见 [references/leverage-and-routing.md](references/leverage-and-routing.md)。
+@@ -89,7 +89,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频
+ - **代码/脚本/测试/CI**：单会话小改直做（仅用户显式点名时走 `/way2ship`），多步跨仓改造升 `taskrail`。
+ - **新建 Skill 或更新 `AGENTS.md`**：交 `agent-docs`。
+ - **修改或演进已有 Skill**：交 `skill-upgrader`（走 `patches/` 或 `evolutions/` 审计流）。
+-- **坑页 / 模式卡 / 架构地图**：分别交 `wiki-data` / `project-patterns` / `project-atlas`。
++- **坑页 / 模式卡 / 架构地图**：坑页写入既有知识库；模式卡 / 架构地图分别交 `project-patterns` / `project-atlas`。
+ 
+ 落地后运行对应检查，并为每项改动留下一句**下次可观察的验效标准**（改前基线 → 改后机制 → 下次验证信号）。
+ 
+diff --git a/skills/way2better/references/friction-diagnosis.md b/skills/way2better/references/friction-diagnosis.md
+index 12a514b..be21123 100644
+--- a/skills/way2better/references/friction-diagnosis.md
++++ b/skills/way2better/references/friction-diagnosis.md
+@@ -23,7 +23,7 @@
+ | 跨端/上下游字段改漏，线上或集成才炸 | 「提醒大家同步改」 | 缺少共享 schema 校验、契约测试或 CI 门禁 | L2（契约测试/lint） |
+ | 每次都因为起手需求理解偏差而大面积返工 | 「沟通再仔细点」 | 验收边界、只读/写权限或默认假设未在起手对齐 | L1（对齐步骤）/ L3 |
+ | Agent 连续多次在同一条 Skill 规则上漏做或绕弯 | 「把警告加粗写三遍」 | 规则埋在长文里被稀释、指针措辞弱或步骤自身冗余 | L1（删冗）/ L3（`skill-upgrader`） |
+-| 三方库/特定环境冷门怪癖导致踩坑半天 | 「写进 `AGENTS.md`」 | 低频环境怪癖，写入常驻上下文性价比极低 | L5（`wiki-data` 坑页） |
++| 三方库/特定环境冷门怪癖导致踩坑半天 | 「写进 `AGENTS.md`」 | 低频环境怪癖，写入常驻上下文性价比极低 | L5（按需坑库） |
+ 
+ ## 3. 空泛建议转换对照
+ 
+@@ -32,7 +32,7 @@
+ - **空泛**：「下次修改前更仔细检查边界」
+   → **具体**：「在 `tests/test_contract.py` 新增空输入与越界断言，并并入 `make test`」
+ - **空泛**：「把这次踩坑写进文档提醒大家」
+-  → **具体**：「把报错原文与最短判别命令以 `kind: pitfall` 写入 `wiki-data`；若同一诱因属接口契约问题，优先在校验层补断言」
++  → **具体**：「把报错原文与最短判别命令写入既有知识库；若同一诱因属接口契约问题，优先在校验层补断言」
+ - **空泛**：「优化一下探索流程，减少工具调用」
+   → **具体**：「在 Skill 首步把 4 次独立探测合并为 1 条只读信息采集命令（或复用 `scripts/inspect.py`），减少来回轮次」
+ - **空泛**：「下次遇到问题早点跑测试」
+diff --git a/skills/way2better/references/leverage-and-routing.md b/skills/way2better/references/leverage-and-routing.md
+index 36132cd..d3a3c06 100644
+--- a/skills/way2better/references/leverage-and-routing.md
++++ b/skills/way2better/references/leverage-and-routing.md
+@@ -12,7 +12,7 @@
+ | **L2 机械防呆与自动化** | 让机器自动报错、拦截或一键完成 | 单测/回归测试、契约测试、lint/CI 门禁、`Makefile`/脚本、精准报错信息 | 一次性开发成本，运行期零记忆负担 | 高频手工步骤、高代价易复发缺陷、长反馈环、模糊报错 | 明明能写 10 行校验/脚本，却写 20 行文字要求「自觉遵守」 |
+ | **L3 流程与能力固化** | 把跨任务可复用方法沉淀为能力件 | 新 Skill、已有 Skill 演进、`project-patterns` 模式卡、`project-atlas` 地图 | 中等维护成本，Skill `description` 占常驻预算 | **≥2 次独立证据**，或有明确跨任务/跨项目复用意图 | 单次任务特例就新建 Skill，或直接手改已有 Skill 绕过审计 |
+ | **L4 仓库常驻指令** | 每次会话自动加载的仓库底线 | `AGENTS.md` / `CLAUDE.md` | **高**（每轮消耗 token 与注意力） | 本仓多数任务都会用到的核心命令、目录约定或难以 L2 固化的隐式约束 | 把偶发排障记录、三方库怪癖或长篇示例全塞进 `AGENTS.md` |
+-| **L5 按需知识与坑库** | 按现象或主题检索的持久经验 | `wiki-data` 坑页/决策页、仓库 `docs/` 专题 | 零常驻负担 | 中低频但定位代价高的坑、环境怪癖、技术选型背景 | 只有结论没有「现象词 + 最短判别动作」，下次依然搜不到 |
++| **L5 按需知识与坑库** | 按现象或主题检索的持久经验 | 既有知识库坑页/决策页、仓库 `docs/` 专题 | 零常驻负担 | 中低频但定位代价高的坑、环境怪癖、技术选型背景 | 只有结论没有「现象词 + 最短判别动作」，下次依然搜不到 |
+ | **L6 克制门（暂不固化）** | 只在当前回复说明，不改仓不建页 | 对话说明 + 明确再升级阈值 | 零污染 | 一次性偶发失误、外部临时故障、收益小于维护成本 | 为了显得「复盘完整」硬凑一堆低价值文档任务 |
+ 
+ ## 2. ROI 剪枝与常驻预算护栏
+@@ -34,7 +34,7 @@
+ | 多阶段、多文件、跨仓系统性改造 | `taskrail` | 拆出明确步骤清单与验收点，分步确认后实施 |
+ | 新建 Skill 或更新 `AGENTS.md` / `CLAUDE.md` | `agent-docs` | 按目标仓库文档格式最小编辑，保留无关内容并跑仓库检查 |
+ | 修改、精简或基于多次经验演进已有 Skill | `skill-upgrader` | 若无 `skill-upgrader`，先输出最小 diff 提案与风险说明，待用户确认后修改并跑测试 |
+-| 沉淀按现象词可检索的坑页或决策经验 | `wiki-data` | 写入项目既有 `docs/` 对应文档，或作为结构化条目留在当前交付说明 |
++| 沉淀按现象词可检索的坑页或决策经验 | 既有知识库 | 写入项目既有 `docs/` 对应文档，或作为结构化条目留在当前交付说明 |
+ | 提炼跨项目可复用架构/接口模式卡 | `project-patterns` | 在交付说明中给出模式摘要与适用边界，不硬建空模板 |
+ | 补全或复核项目架构与业务代码地图 | `project-atlas` | 在 `docs/` 补充精简模块入口说明，或仅在 `AGENTS.md` 加关键路径指针 |
+ 
+diff --git a/skills/way2better/tests/test_way2better_contract.py b/skills/way2better/tests/test_way2better_contract.py
+index cf26871..3f11089 100644
+--- a/skills/way2better/tests/test_way2better_contract.py
++++ b/skills/way2better/tests/test_way2better_contract.py
+@@ -28,7 +28,6 @@ class Way2BetterContractTest(unittest.TestCase):
+             "trouble-grill",
+             "agent-docs",
+             "skill-upgrader",
+-            "wiki-data",
+             "project-patterns",
+             "project-atlas",
+             "way2ship",
+@@ -36,6 +35,10 @@ class Way2BetterContractTest(unittest.TestCase):
+             "anti-lazy",
+         ):
+             self.assertIn(partner, SKILL)
++        self.assertIn("既有知识库", SKILL)
++        self.assertIn("既有知识库", ROUTE)
++        for doc in (SKILL, DIAG, ROUTE):
++            self.assertNotIn("wiki-data", doc)
+         self.assertIn("默认只读起手，止步于方案与拍板", SKILL)
+         self.assertIn("仅用户显式点名 `/way2ship` 时才走其自动闭环", SKILL)
+         self.assertIn("仅用户显式点名时走 `/way2ship`", SKILL)

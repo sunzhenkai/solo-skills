@@ -1,4 +1,4 @@
-"""trouble-grill：wiki-data 可选归档与独立落盘契约。"""
+"""trouble-grill：既有知识库可选归档与独立落盘契约。"""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="u
 
 class WikiDataHandoffContract(unittest.TestCase):
     def test_archive_is_explicit_and_preserves_evidence(self) -> None:
-        self.assertIn("用户明确要求把排查结果沉淀到知识 wiki 时", SKILL)
-        self.assertIn("`wiki-data` 的 `ingest`", SKILL)
+        self.assertIn("用户明确要求把排查结果沉淀到知识库时", SKILL)
+        self.assertIn("交既有知识库归档", SKILL)
         for field in ("锚点", "证据等级", "用户输入", "dead-end", "验证盲区", "回退条件"):
             self.assertIn(field, SKILL)
         self.assertIn("只有 `confirmed` 可作为根因归档", SKILL)
 
     def test_default_persistence_remains_independent(self) -> None:
-        self.assertIn("未提出归档或没有 `wiki-data` 时", SKILL)
+        self.assertIn("未提出归档或无既有知识库时", SKILL)
         self.assertIn("仍按上述位置落盘，排查流程不变", SKILL)
 
     def test_taskrail_persistence_follows_ledger_contract(self) -> None:
@@ -29,7 +29,8 @@ class WikiDataHandoffContract(unittest.TestCase):
 
     def test_anchor_triggers_symptom_lookup_of_known_pitfalls(self) -> None:
         self.assertIn("锚点立好后先查已有的坑：用现象词", SKILL)
-        self.assertIn("有 `wiki-data` 时走其 `query` 的执行前预检", SKILL)
+        self.assertIn("检索既有知识库或经验库", SKILL)
+        self.assertNotIn("wiki-data", SKILL)
         self.assertIn("把它的「最短判别」作为第一个验证动作", SKILL)
         self.assertIn("旧根因在本次验证前按 `guess` 上板", SKILL)
         self.assertIn("未命中就说明已查过", SKILL)

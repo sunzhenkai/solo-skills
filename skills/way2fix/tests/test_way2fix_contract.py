@@ -27,7 +27,7 @@ class Way2FixContractTest(unittest.TestCase):
 
     def test_analysis_builds_symptom_signal_from_evidence(self) -> None:
         self.assertIn("期望行为、实际症状、发生条件与影响范围", SKILL)
-        self.assertIn("`wiki-data` 时按现象词走其 `query` 预检", SKILL)
+        self.assertIn("既有知识库/经验库（按现象词预检）", SKILL)
         self.assertIn("区分事实、推测和未知", SKILL)
         self.assertIn("环境错配、过期构建或瞬时工具与网络故障，将其与代码缺陷分开处理", SKILL)
         self.assertIn("捕捉用户的原始症状", SKILL)
@@ -60,7 +60,8 @@ class Way2FixContractTest(unittest.TestCase):
         self.assertIn("搜索命中只作为待核实线索", SKILL)
         self.assertIn("扩大修改范围前取得用户确认", SKILL)
         self.assertIn("已证实缺陷、待核实线索和已排除项", SKILL)
-        self.assertIn("`wiki-data` 时交给其 `ingest`", SKILL)
+        self.assertIn("写入既有知识库（无则留在交付说明）", SKILL)
+        self.assertNotIn("wiki-data", SKILL)
 
     def test_delivery_uses_plain_language_and_omits_empty_sections(self) -> None:
         self.assertIn("用白话短句结论先行", SKILL)

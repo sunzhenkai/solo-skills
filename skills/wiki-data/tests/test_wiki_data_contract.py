@@ -50,6 +50,7 @@ class ContractTest(unittest.TestCase):
 
     def test_no_runtime_service_dependency(self) -> None:
         self.assertIn("不依赖 llmwiki 服务、MCP 或 SQLite", self.skill)
+        self.assertIn("仅适用于本地 Markdown wiki 工作区", self.skill)
         self.assertIn("不启动 llmwiki 应用", self.skill)
         self.assertNotIn("Call the MCP", self.skill)
         self.assertNotIn(".llmwiki/index.db", self.skill)

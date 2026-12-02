@@ -19,7 +19,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频�
 | `session-wrap` | 负责会话放手收尾，附带轻量过程回顾；`way2better` 负责深度摩擦诊断、跨次/仓库体检与杠杆路由落地 |
 | `way2fix` / `trouble-grill` | 解决「当前问题修好、同仓代码同类缺陷与排查不失焦」；`way2better` 解决「以后如何更快发现、定位或从机制上防再犯」 |
 | `agent-docs` / `skill-upgrader` | 先由 `way2better` 裁决是否值得改文档或 Skill；确认落点后，新建文档/Skill 交 `agent-docs`，改已有 Skill 交 `skill-upgrader` |
-| `wiki-data` / `project-patterns` / `project-atlas` | 分别负责按需坑库、模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
+| `project-patterns` / `project-atlas` | 分别负责模式卡与架构地图维护；`way2better` 负责按杠杆阶梯选层分流，避免全部堆进 `AGENTS.md` |
 | `way2ship` / `taskrail` | 改进方案确认为代码或工具改造时，单会话小改直做（仅用户显式点名 `/way2ship` 时才走其自动闭环），多阶段或跨仓改造升 `taskrail` |
 | `anti-lazy` | 负责当前任务的交付对齐与反偷懒硬闸；`way2better` 负责面向未来任务的复利改进 |
 
@@ -66,7 +66,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频�
 | **L2 机械防呆与自动化** | 回归/契约测试、lint/CI 门禁、一键脚本、精准报错与观测 | 高频重复手工操作、高代价易复发缺陷、慢反馈环 |
 | **L3 流程与能力固化** | 新建/演进 Skill、`project-patterns` 模式卡、`project-atlas` 地图 | 跨任务反复出现（≥2 次证据，或高价值明确复用意图） |
 | **L4 仓库常驻指令** | 写入 `AGENTS.md` / `CLAUDE.md` | 仅限本仓多数任务会撞到的核心入口或约束，且难以低成本 L2 固化 |
-| **L5 按需知识与坑库** | `wiki-data` 坑页/决策页 | 中低频高代价坑、环境或三方怪癖、决策背景 |
+| **L5 按需知识与坑库** | 既有知识库坑页/决策页、仓库 `docs/` 专题 | 中低频高代价坑、环境或三方怪癖、决策背景 |
 | **L6 克制门（暂不固化）** | 只在当前回复说明，不改仓库与文档 | 一次性偶发特例、外部临时故障、ROI 为负 |
 
 优先选择 L1/L2 机械防呆，严控 `AGENTS.md` 常驻预算；单次偶然摩擦走 L6 并写明再升级阈值，修改或演进已有 Skill 必须有明确要求或多次证据。选型详表、ROI 剪枝与降级路由见 [references/leverage-and-routing.md](references/leverage-and-routing.md)。
@@ -89,7 +89,7 @@ description: 复利改进引擎：针对慢、绕弯、踩坑、返工或高频�
 - **代码/脚本/测试/CI**：单会话小改直做（仅用户显式点名时走 `/way2ship`），多步跨仓改造升 `taskrail`。
 - **新建 Skill 或更新 `AGENTS.md`**：交 `agent-docs`。
 - **修改或演进已有 Skill**：交 `skill-upgrader`（走 `patches/` 或 `evolutions/` 审计流）。
-- **坑页 / 模式卡 / 架构地图**：分别交 `wiki-data` / `project-patterns` / `project-atlas`。
+- **坑页 / 模式卡 / 架构地图**：坑页写入既有知识库；模式卡 / 架构地图分别交 `project-patterns` / `project-atlas`。
 
 落地后运行对应检查，并为每项改动留下一句**下次可观察的验效标准**（改前基线 → 改后机制 → 下次验证信号）。
 

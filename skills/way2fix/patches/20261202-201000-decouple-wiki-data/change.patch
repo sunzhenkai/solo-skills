@@ -1,0 +1,45 @@
+diff --git a/skills/way2fix/SKILL.md b/skills/way2fix/SKILL.md
+index 9fa78e3..646d3db 100644
+--- a/skills/way2fix/SKILL.md
++++ b/skills/way2fix/SKILL.md
+@@ -17,7 +17,7 @@ description: 问题修复闭环（原 way-to-fix）：用于 bug、报错、异
+ ## 1. 分析问题：让症状可观察
+ 
+ - 用用户原话和现场证据写清期望行为、实际症状、发生条件与影响范围；版本和环境在影响判断时记录。
+-- 先检查已有测试、日志、监控、相关代码、近期变更与工作区既有经验库（有 `wiki-data` 时按现象词走其 `query` 预检），优先复用现有入口建立最小复现。性能退化记录基线、样本和指标。
++- 先检查已有测试、日志、监控、相关代码、近期变更与既有知识库/经验库（按现象词预检），优先复用现有入口建立最小复现。性能退化记录基线、样本和指标。
+ - 区分事实、推测和未知；同时排查环境错配、过期构建或瞬时工具与网络故障，将其与代码缺陷分开处理。检查要捕捉用户的原始症状，而非仅验证程序能够运行。
+ 
+ **完成门**：得到能捕捉原始症状的复现或观测信号，并记录实际运行的命令或检查及关键结果。无法复现时，写清已试范围、现有证据和下一项最有信息量的动作，后续结论保持相应置信度。
+@@ -45,7 +45,7 @@ description: 问题修复闭环（原 way-to-fix）：用于 bug、报错、异
+ - 以失败机制而非相似文本界定同类风险，检查受影响组件、兄弟实现和直接调用点；搜索命中只作为待核实线索。
+ - 优先让最小复现覆盖同类输入或边界，沿用现有测试结构，使一个回归检查覆盖整类已确认问题。
+ - 列出其他已核实问题的证据、影响与建议范围，扩大修改范围前取得用户确认。
+-- 可复用结论写成「发生条件 + 失效机制 + 识别方法」。用户要求沉淀或项目已有明确约定时，再写入对应知识库（有 `wiki-data` 时交给其 `ingest`）。
++- 可复用结论写成「发生条件 + 失效机制 + 识别方法」。用户要求沉淀或项目已有明确约定时，再写入既有知识库（无则留在交付说明）。
+ 
+ **完成门**：给出同类检查的范围与结果，区分已证实缺陷、待核实线索和已排除项，并说明回归检查覆盖的类别与剩余盲区。
+ 
+diff --git a/skills/way2fix/tests/test_way2fix_contract.py b/skills/way2fix/tests/test_way2fix_contract.py
+index f77e15f..ef9de41 100644
+--- a/skills/way2fix/tests/test_way2fix_contract.py
++++ b/skills/way2fix/tests/test_way2fix_contract.py
+@@ -27,7 +27,7 @@ class Way2FixContractTest(unittest.TestCase):
+ 
+     def test_analysis_builds_symptom_signal_from_evidence(self) -> None:
+         self.assertIn("期望行为、实际症状、发生条件与影响范围", SKILL)
+-        self.assertIn("`wiki-data` 时按现象词走其 `query` 预检", SKILL)
++        self.assertIn("既有知识库/经验库（按现象词预检）", SKILL)
+         self.assertIn("区分事实、推测和未知", SKILL)
+         self.assertIn("环境错配、过期构建或瞬时工具与网络故障，将其与代码缺陷分开处理", SKILL)
+         self.assertIn("捕捉用户的原始症状", SKILL)
+@@ -60,7 +60,8 @@ class Way2FixContractTest(unittest.TestCase):
+         self.assertIn("搜索命中只作为待核实线索", SKILL)
+         self.assertIn("扩大修改范围前取得用户确认", SKILL)
+         self.assertIn("已证实缺陷、待核实线索和已排除项", SKILL)
+-        self.assertIn("`wiki-data` 时交给其 `ingest`", SKILL)
++        self.assertIn("写入既有知识库（无则留在交付说明）", SKILL)
++        self.assertNotIn("wiki-data", SKILL)
+ 
+     def test_delivery_uses_plain_language_and_omits_empty_sections(self) -> None:
+         self.assertIn("用白话短句结论先行", SKILL)

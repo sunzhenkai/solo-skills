@@ -134,10 +134,12 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("不默认静默留在聊天里", PLAN)
         self.assertIn("明确确认不跟踪、直接放弃", PLAN)
         self.assertIn("缺口记账不新建任务或子任务", PLAN)
-        for route in ("project-atlas", "wiki-data", "skill-upgrader", "当前任务 SUMMARY"):
+        for route in ("project-atlas", "既有知识库", "skill-upgrader", "当前任务 SUMMARY"):
             self.assertIn(route, PLAN)
         self.assertIn("单次失败先留作经验", PLAN)
         self.assertIn("操作台账只记录有追溯价值的动作、环境、结果、影响和回滚方式", PLAN)
+        for doc in (SKILL, DETOUR, PLAN, INCOMPLETE):
+            self.assertNotIn("wiki-data", doc)
 
     def test_costly_troubleshooting_becomes_pitfall_candidates(self) -> None:
         self.assertIn("references/detour-review.md", SKILL)
@@ -147,7 +149,7 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("都不命中则跳过", DETOUR)
         for question in ("**现象**", "**误判**", "**决定性证据**", "**最短路径**", "**可迁移规律**"):
             self.assertIn(question, DETOUR)
-        self.assertIn("`kind: pitfall`", DETOUR)
+        self.assertIn("坑候选，写入既有知识库", DETOUR)
         self.assertIn("准备帮你做", DETOUR)
         self.assertIn("用户确认后再执行", DETOUR)
 

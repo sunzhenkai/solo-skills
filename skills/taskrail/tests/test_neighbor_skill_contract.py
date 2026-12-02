@@ -21,13 +21,15 @@ class NeighborSkillContract(unittest.TestCase):
 
     def test_explore_reads_existing_knowledge_first(self) -> None:
         explore = read("explore.md")
-        self.assertIn("项目有 Atlas（默认 `docs/atlas/`）或知识 wiki（默认 `docs/wiki/`）时先读入口与相关页", explore)
+        self.assertIn("项目有 Atlas（默认 `docs/atlas/`）或既有知识库/wiki 时先读入口与相关页", explore)
         self.assertIn("过期或冲突以当前源码为准", explore)
+        self.assertNotIn("wiki-data", explore)
 
     def test_close_routes_knowledge_to_owning_skills(self) -> None:
         close = read("close.md")
         self.assertIn("`stale_pages` 非空就把复核交给 `project-atlas`", close)
-        self.assertIn("踩坑和操作台账交给 `wiki-data`", close)
+        self.assertIn("踩坑和操作台账写入既有知识库", close)
+        self.assertNotIn("wiki-data", close)
         self.assertIn("跨任务的 skill 改进交给 `skill-upgrader`", close)
 
     def test_anti_lazy_and_optional_grilling_wired_at_key_gates(self) -> None:
