@@ -68,7 +68,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级为自�
 
 ## Patch 目录协议
 
-每轮在目标 Skill 目录下新建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md / change.patch / result.md）；目录规则、仓库根与生产稿定位、字段模板：**写 patch 前先读** [references/patch-protocol.md](references/patch-protocol.md)。
+定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含 `.senv-owned` 等受管快照标记走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
 
 ## 工作流（两模式共用）
 

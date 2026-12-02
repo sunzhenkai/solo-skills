@@ -21,6 +21,8 @@ Progress:
 
 锁定模式与 `<skill-dir>`。目标不存在或名称不唯一时先询问。
 
+先用 `git -C "<skill-dir>" rev-parse --show-toplevel` 与 `.senv-owned` 判托管类型：无 Git 根但命中受管快照标记时，直接切入 [vault-protocol.md](vault-protocol.md)，不再读完 Git patch 文档后撞停。
+
 ### 2. 提案
 
 先完成前置判断，再写本轮 `proposal.md`。一次 patch 只解决一个内聚问题；`self-upgrade` 可将「补齐三目录 + 注入」视为同一内聚问题，但不要夹带无关正文重写。

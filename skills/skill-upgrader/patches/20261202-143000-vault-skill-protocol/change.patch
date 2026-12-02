@@ -1,0 +1,78 @@
+diff --git a/skills/skill-upgrader/SKILL.md b/skills/skill-upgrader/SKILL.md
+index 7240e0f..44997c2 100644
+--- a/skills/skill-upgrader/SKILL.md
++++ b/skills/skill-upgrader/SKILL.md
+@@ -68,7 +68,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级为自
+ 
+ ## Patch 目录协议
+ 
+-每轮在目标 Skill 目录下新建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md / change.patch / result.md）；目录规则、仓库根与生产稿定位、字段模板：**写 patch 前先读** [references/patch-protocol.md](references/patch-protocol.md)。
++定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含 `.senv-owned` 等受管快照标记走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
+ 
+ ## 工作流（两模式共用）
+ 
+diff --git a/b/skills/skill-upgrader/references/vault-protocol.md b/skills/skill-upgrader/references/vault-protocol.md
+new file mode 100644
+index 0000000..56a9d95
+--- /dev/null
++++ b/skills/skill-upgrader/references/vault-protocol.md
+@@ -0,0 +1,24 @@
++# Vault Audited 协议（受管快照型 Skill）
++
++适用于无 `.git` 根、但由外部版本化 vault 托管的 Skill（安装目录含 `.senv-owned` 等受管快照标记）。
++
++## Step 0：前置判型（1 条命令）
++
++在读取完整 Git patch 文档前，先执行一次托管类型判定：
++
++```bash
++git -C "<skill-dir>" rev-parse --show-toplevel 2>/dev/null || test -f "<skill-dir>/.senv-owned"
++```
++
++- 命中 Git 根 → 走 [patch-protocol.md](patch-protocol.md)。
++- 无 Git 根但命中 `.senv-owned`（或同类受管快照标记）→ 走本协议（Vault Audited）。
++- 二者皆无 → 停止并报告无法安全应用。
++
++## Vault Audited 六步流程
++
++1. **同步与基线**：先执行 vault 同步（如 `senv sync`），读取 `<skill-dir>/.senv-owned` 记录基线 `version` 与 `sha256`。
++2. **基线备份**：把整棵 `<skill-dir>` 备份到临时目录（如 `<tmp>/before/`），作为本地兜底与 diff 对照基线。
++3. **生成审计 Diff（不囤积进包）**：在 `<tmp>/after/` 形成拟改动副本，执行 `git diff --no-index <tmp>/before <tmp>/after` 生成可读 diff 与本轮 proposal；**不要把 `patches/` 历史长期囤积进受管包内**，避免触及包体积上限（如 1 MiB 压缩限制）。
++4. **风险门禁**：按 [workflow.md](workflow.md) 第 3 步判定 `low` / `medium` / `high`，`medium` / `high` 展示摘要与 diff 等用户明确确认。
++5. **应用与快照入库**：确认后写入 `<skill-dir>`，推送新版本快照并附变更备注（如 `senv skill add <id> --source <skill-dir> --force --note "<摘要>"`），再执行 `senv sync && senv skill apply <id> --yes` 验证展开一致。
++6. **回滚点与验证**：在汇报中附基线版本回滚命令（如 `senv skill version use <id>@<base_version> && senv skill apply <id> --yes`），并跑目标 Skill 自带检查（若无则核对 frontmatter 与引用路径）及清理 `<tmp>` 副本。
+diff --git a/skills/skill-upgrader/references/workflow.md b/skills/skill-upgrader/references/workflow.md
+index 9fb9b54..67095b9 100644
+--- a/skills/skill-upgrader/references/workflow.md
++++ b/skills/skill-upgrader/references/workflow.md
+@@ -21,6 +21,8 @@ Progress:
+ 
+ 锁定模式与 `<skill-dir>`。目标不存在或名称不唯一时先询问。
+ 
++先用 `git -C "<skill-dir>" rev-parse --show-toplevel` 与 `.senv-owned` 判托管类型：无 Git 根但命中受管快照标记时，直接切入 [vault-protocol.md](vault-protocol.md)，不再读完 Git patch 文档后撞停。
++
+ ### 2. 提案
+ 
+ 先完成前置判断，再写本轮 `proposal.md`。一次 patch 只解决一个内聚问题；`self-upgrade` 可将「补齐三目录 + 注入」视为同一内聚问题，但不要夹带无关正文重写。
+diff --git a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+index e56ce8c..a3ce204 100644
+--- a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
++++ b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+@@ -63,5 +63,17 @@ class UpdateContract(unittest.TestCase):
+         self.assertIn("mkdir -p", CORPUS)
+ 
+ 
++class VaultProtocolContract(unittest.TestCase):
++    def test_vault_protocol_exists_and_referenced(self) -> None:
++        vp = ROOT / "references" / "vault-protocol.md"
++        self.assertTrue(vp.is_file())
++        self.assertIn("references/vault-protocol.md", SKILL)
++        text = vp.read_text(encoding="utf-8")
++        self.assertIn(".senv-owned", text)
++        self.assertIn("git diff --no-index", text)
++        self.assertIn("patches/", text)
++        self.assertIn("version", text)
++
++
+ if __name__ == "__main__":
+     unittest.main()

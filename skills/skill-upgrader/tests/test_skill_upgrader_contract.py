@@ -63,5 +63,17 @@ class UpdateContract(unittest.TestCase):
         self.assertIn("mkdir -p", CORPUS)
 
 
+class VaultProtocolContract(unittest.TestCase):
+    def test_vault_protocol_exists_and_referenced(self) -> None:
+        vp = ROOT / "references" / "vault-protocol.md"
+        self.assertTrue(vp.is_file())
+        self.assertIn("references/vault-protocol.md", SKILL)
+        text = vp.read_text(encoding="utf-8")
+        self.assertIn(".senv-owned", text)
+        self.assertIn("git diff --no-index", text)
+        self.assertIn("patches/", text)
+        self.assertIn("version", text)
+
+
 if __name__ == "__main__":
     unittest.main()
