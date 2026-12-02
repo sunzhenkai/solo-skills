@@ -73,10 +73,13 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("第一轮尽量控制在半屏以内", SKILL)
         self.assertIn("双通道拍板", SKILL)
         self.assertIn("必须调用工具", SKILL)
+        self.assertIn("同轮发出", SKILL)
+        self.assertIn("不以空引语结束本轮", SKILL)
         self.assertIn("不重复展开选项", SKILL)
         self.assertIn("无异常检查项与已入账遗留直接省略", SKILL)
         self.assertNotIn("两边不重复列选项", SKILL)
         self.assertIn("必须同步调用该工具", PLAN)
+        self.assertIn("同轮发出", PLAN)
         self.assertIn("第一轮不下结束结论", SKILL)
         self.assertIn("用一句大白话交代现状并点明四种终态之一", SKILL)
         for verdict in ("**彻底收工**", "**本地收尾、剩外部等待**", "**已暂停挂起**", "**已确认中止**"):

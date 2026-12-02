@@ -59,6 +59,18 @@ class Way2ShipContractTest(unittest.TestCase):
         for state in ("彻底收工", "剩外部 MR 等待", "代码已闭环，待确认发布", "停在某一步"):
             self.assertIn(state, SKILL)
 
+    def test_anti_stall_guards_and_edge_case_triage(self) -> None:
+        for expected in (
+            "超出用户明确目标范围",
+            "验证未全绿前不提前加载收尾/提交 skill",
+            "目标默认分支合入前已领先远端含非本轮既有提交",
+            "本轮命令生成的临时副产物",
+            "硬闸提问防空壳",
+            "同轮发出",
+            "相对仓库根的短路径",
+        ):
+            self.assertIn(expected, SKILL)
+
 
 if __name__ == "__main__":
     unittest.main()
