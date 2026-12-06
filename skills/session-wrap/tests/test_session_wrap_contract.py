@@ -265,6 +265,11 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("进入收尾时仍须按当前完成态重新纳入拍板", MERGE)
         self.assertIn("当成本轮收尾授权", PLAN)
 
+    def test_worktree_cleanup_prevents_empty_shell_leftovers(self) -> None:
+        self.assertIn("cleanup_worktree.py", MERGE)
+        self.assertIn("git worktree prune", MERGE)
+        self.assertIn("空壳目录", MERGE)
+
 
 if __name__ == "__main__":
     unittest.main()

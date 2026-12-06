@@ -52,6 +52,8 @@ class Way2ShipContractTest(unittest.TestCase):
         self.assertIn("已由本次 `/way2ship` 明确点名目标", SKILL)
         self.assertIn("直接安全删除已合入的干净临时分支/worktree", SKILL)
         self.assertIn("存在脏改动或未知文件时原样保留", SKILL)
+        self.assertIn("cleanup_worktree.py", SKILL)
+        self.assertIn("git worktree prune", SKILL)
         self.assertIn("任一步骤失败、被门禁拦截或遇到冲突时立即停下", SKILL)
 
     def test_delivery_report_states_terminal_state_concisely(self) -> None:

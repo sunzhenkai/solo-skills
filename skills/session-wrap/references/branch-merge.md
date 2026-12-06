@@ -55,4 +55,4 @@
 
 1. **合入默认分支**：按确认的历史方式（如 `--no-ff` merge commit、fast-forward 或 squash）合入目标默认分支，确认无冲突且工作区干净；若主工作区原存在脏改动，按确认的 `stash → merge → pop` 或临时集成 worktree 推远端方式执行，保护主工作区原有改动不丢失。
 2. **推送默认分支（仅在同时获确认时）**：先遵守 `commit-push` 的安全默认与密钥扫描门禁再执行推送（有 `grepom` 时经 `grepom push` 扫密钥）。
-3. **清理已合入临时分支（获确认后）**：核对无未提交改动与独有未合入提交后，使用安全删除（如 `git branch -d <branch>`）删除已合入的临时分支与关联临时 worktree，避免合完残留孤立分支。
+3. **清理已合入临时分支（获确认后）**：核对无未提交改动与独有未合入提交后，使用安全删除（如 `git branch -d <branch>`）删除已合入的临时分支与关联临时 worktree，避免合完残留孤立分支。清理 `worktrees/<task-id>/<repo-id>` 优先调用 `taskflow` 的 `cleanup_worktree.py`（手工建出的 worktree 在 `git worktree remove` 后同步清理空父目录与源仓 `git worktree prune`），避免残留 `registry.json` 与空壳目录。

@@ -38,6 +38,16 @@ python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <
 - resume 重跑脚本；若脚本在 worktree 新建后、注册前中断，路径 + source + branch 可安全证明身份时恢复注册，否则停。
 - 非 git 目录或用户明确要求就地修改才可例外，写 decisions 和证据；不能据此把例外扩散到其他修改仓。
 
+## 清理入口
+
+```bash
+python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]
+```
+
+- 仅在分支已合入或获用户明确撤场确认后调用；严禁对脏 worktree 强删（有未提交改动返回非 0 并保留现场）。
+- 自动按序执行：`git worktree remove` → 源仓 `git worktree prune` → 可选 `--delete-branch`（仅用 `git branch -d` 安全删已合入分支）→ 更新或删除 `registry.json` → 父目录 `worktrees/<task-id>/` 为空时 `rmdir`（含未知文件时保留父目录并汇报）。
+- 避免裸跑 `git worktree remove` 遗留 `registry.json` 与空壳 `<task-id>/` 目录，也兼容清理手工 `git worktree add` 建出的无 `registry.json` 目录或目录已被误删后的源仓注册残留。
+
 ## 依赖串联、父级集成与环境引导
 
 - **依赖子任务基线**：同仓子任务依赖前序未合入子任务代码时，显式传 `--base task/<parent>--<dep-child>` 创建工作树。

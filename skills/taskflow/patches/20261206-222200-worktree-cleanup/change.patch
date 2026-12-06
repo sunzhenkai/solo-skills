@@ -1,0 +1,445 @@
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -20,7 +20,7 @@
+ python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> --json
+ ```
+ 
+-exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定，不自动 fetch、stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base 写进 TASK 涉及仓库表。
++exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定，不自动 fetch、stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base 写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
+ 
+ ## direct
+ 
+diff --git a/skills/taskflow/references/worktree.md b/skills/taskflow/references/worktree.md
+--- a/skills/taskflow/references/worktree.md
++++ b/skills/taskflow/references/worktree.md
+@@ -38,6 +38,16 @@
+ - resume 重跑脚本；若脚本在 worktree 新建后、注册前中断，路径 + source + branch 可安全证明身份时恢复注册，否则停。
+ - 非 git 目录或用户明确要求就地修改才可例外，写 decisions 和证据；不能据此把例外扩散到其他修改仓。
+ 
++## 清理入口
++
++```bash
++python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]
++```
++
++- 仅在分支已合入或获用户明确撤场确认后调用；严禁对脏 worktree 强删（有未提交改动返回非 0 并保留现场）。
++- 自动按序执行：`git worktree remove` → 源仓 `git worktree prune` → 可选 `--delete-branch`（仅用 `git branch -d` 安全删已合入分支）→ 更新或删除 `registry.json` → 父目录 `worktrees/<task-id>/` 为空时 `rmdir`（含未知文件时保留父目录并汇报）。
++- 避免裸跑 `git worktree remove` 遗留 `registry.json` 与空壳 `<task-id>/` 目录，也兼容清理手工 `git worktree add` 建出的无 `registry.json` 目录或目录已被误删后的源仓注册残留。
++
+ ## 依赖串联、父级集成与环境引导
+ 
+ - **依赖子任务基线**：同仓子任务依赖前序未合入子任务代码时，显式传 `--base task/<parent>--<dep-child>` 创建工作树。
+diff --git a/skills/taskflow/scripts/cleanup_worktree.py b/skills/taskflow/scripts/cleanup_worktree.py
+new file mode 100644
+--- /dev/null
++++ b/skills/taskflow/scripts/cleanup_worktree.py
+@@ -0,0 +1,218 @@
++#!/usr/bin/env python3
++"""Safely remove task worktree(s), prune source repo registrations, and clean empty shells.
++
++Usage: cleanup_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> [repo-id] [--delete-branch] [--json]
++Only Python's standard library and the git CLI are required.
++"""
++from __future__ import annotations
++
++import argparse
++from datetime import datetime, timezone
++import json
++import os
++from pathlib import Path
++import sys
++
++SCRIPT_DIR = Path(__file__).resolve().parent
++if str(SCRIPT_DIR) not in sys.path:
++    sys.path.insert(0, str(SCRIPT_DIR))
++
++from prepare_worktree import (
++    SAFE_ID,
++    WorktreeError,
++    atomic_json,
++    canonical,
++    git_out,
++    load_registry,
++    parse_task_ref,
++    registry_path,
++    run_git,
++    validate_id,
++    workspace_lock,
++)
++
++
++def resolve_source_repo(entry: dict | None, target: Path) -> Path | None:
++    if entry and entry.get("source_repo"):
++        candidate = Path(entry["source_repo"])
++        if candidate.is_dir():
++            return canonical(candidate)
++    if target.is_dir():
++        proc = run_git(target, "rev-parse", "--git-common-dir", check=False)
++        if proc.returncode == 0 and proc.stdout.strip():
++            raw = proc.stdout.strip()
++            common = canonical((target / raw) if not os.path.isabs(raw) else Path(raw))
++            return common.parent if common.name == ".git" else common
++    return None
++
++
++def is_git_worktree_root(path: Path) -> bool:
++    if not path.is_dir():
++        return False
++    proc = run_git(path, "rev-parse", "--show-toplevel", check=False)
++    if proc.returncode != 0 or not proc.stdout.strip():
++        return False
++    return canonical(Path(proc.stdout.strip())) == canonical(path)
++
++
++def cleanup(
++    workspace: Path,
++    task_id: str,
++    repo_id: str | None = None,
++    delete_branch: bool = False,
++) -> dict:
++    worktree_key, task_path = parse_task_ref(task_id)
++    if repo_id is not None:
++        validate_id(repo_id, "repo-id")
++    workspace = canonical(workspace)
++    task_dir = workspace / "worktrees" / worktree_key
++    reg_path = registry_path(workspace, worktree_key)
++
++    with workspace_lock(workspace):
++        if not task_dir.exists():
++            return {
++                "ok": True,
++                "action": "already-clean",
++                "task_id": worktree_key,
++                "cleaned": [],
++                "parent_removed": False,
++                "remaining": [],
++            }
++        if not task_dir.is_dir():
++            raise WorktreeError(f"worktree task path is not a directory: {task_dir}", 4)
++
++        has_registry = reg_path.is_file()
++        registry = load_registry(reg_path, worktree_key) if has_registry else {"version": 1, "task_id": worktree_key, "repos": {}}
++        repos_map: dict[str, dict] = registry.setdefault("repos", {})
++
++        if repo_id is not None:
++            targets = [repo_id]
++        else:
++            discovered = set(repos_map.keys())
++            for child in sorted(task_dir.iterdir()):
++                if child.name == "registry.json":
++                    continue
++                if child.is_dir() and SAFE_ID.fullmatch(child.name) and is_git_worktree_root(child):
++                    discovered.add(child.name)
++            targets = sorted(discovered)
++
++        cleaned: list[dict] = []
++        branch_errors: list[dict] = []
++
++        for rid in targets:
++            target = task_dir / rid
++            entry = repos_map.get(rid)
++            source_repo = resolve_source_repo(entry, target)
++            branch = entry.get("branch") if entry else None
++
++            worktree_removed = False
++            if target.exists():
++                if not is_git_worktree_root(target):
++                    raise WorktreeError(f"target is not a git worktree root; preserved: {target}", 4)
++                if git_out(target, "status", "--porcelain"):
++                    raise WorktreeError(f"worktree has uncommitted changes; preserve and inspect it first: {target}", 3)
++                if not branch:
++                    branch = run_git(target, "branch", "--show-current", check=False).stdout.strip() or None
++                if source_repo is None:
++                    raise WorktreeError(f"cannot resolve source repository for worktree: {target}", 4)
++                run_git(source_repo, "worktree", "remove", str(target))
++                worktree_removed = True
++
++            pruned = False
++            if source_repo is not None and source_repo.is_dir():
++                pruned = run_git(source_repo, "worktree", "prune", check=False).returncode == 0
++
++            branch_deleted = False
++            if delete_branch and branch and source_repo is not None and source_repo.is_dir():
++                exists = run_git(source_repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode == 0
++                if exists:
++                    proc = run_git(source_repo, "branch", "-d", branch, check=False)
++                    if proc.returncode == 0:
++                        branch_deleted = True
++                    else:
++                        branch_errors.append({
++                            "repo_id": rid,
++                            "branch": branch,
++                            "error": proc.stderr.strip() or proc.stdout.strip() or f"branch {branch} is not fully merged",
++                        })
++
++            if rid in repos_map:
++                del repos_map[rid]
++
++            cleaned.append({
++                "repo_id": rid,
++                "source_repo": str(source_repo) if source_repo else None,
++                "worktree": str(target),
++                "worktree_removed": worktree_removed,
++                "pruned": pruned,
++                "branch": branch,
++                "branch_deleted": branch_deleted,
++            })
++
++        registry_removed = False
++        if has_registry:
++            if repos_map:
++                registry["updated"] = datetime.now(timezone.utc).isoformat()
++                atomic_json(reg_path, registry)
++            else:
++                reg_path.unlink(missing_ok=True)
++                registry_removed = True
++
++        remaining = sorted(child.name for child in task_dir.iterdir())
++        parent_removed = False
++        if not remaining:
++            task_dir.rmdir()
++            parent_removed = True
++
++        result: dict = {
++            "ok": not branch_errors,
++            "action": "cleaned" if (cleaned or registry_removed or parent_removed) else "noop",
++            "task_id": worktree_key,
++            "cleaned": cleaned,
++            "registry_removed": registry_removed,
++            "parent_removed": parent_removed,
++            "remaining": remaining,
++        }
++        if task_path != worktree_key:
++            result["task_path"] = task_path
++        if branch_errors:
++            result["error"] = "one or more branches could not be safely deleted with git branch -d"
++            result["branch_errors"] = branch_errors
++            raise WorktreeError(result["error"], 6, extra=result)
++        return result
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("workspace")
++    parser.add_argument("task_id")
++    parser.add_argument("repo_id", nargs="?")
++    parser.add_argument("--delete-branch", action="store_true")
++    parser.add_argument("--json", action="store_true")
++    args = parser.parse_args(argv)
++    try:
++        result = cleanup(
++            Path(args.workspace),
++            args.task_id,
++            args.repo_id,
++            delete_branch=args.delete_branch,
++        )
++    except (WorktreeError, json.JSONDecodeError, OSError) as exc:
++        if isinstance(exc, WorktreeError) and exc.extra and "ok" in exc.extra:
++            result = exc.extra
++        else:
++            result = {"ok": False, "error": str(exc)}
++            if isinstance(exc, WorktreeError) and exc.extra:
++                result.update(exc.extra)
++        code = exc.code if isinstance(exc, WorktreeError) else 1
++    else:
++        code = 0
++    if args.json or not result["ok"]:
++        print(json.dumps(result, ensure_ascii=False, indent=2))
++    else:
++        print(f"{result['action']}: {result['task_id']} (parent_removed={result['parent_removed']})")
++    return code
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/skills/taskflow/tests/test_cleanup_worktree.py b/skills/taskflow/tests/test_cleanup_worktree.py
+new file mode 100644
+--- /dev/null
++++ b/skills/taskflow/tests/test_cleanup_worktree.py
+@@ -0,0 +1,185 @@
++from __future__ import annotations
++
++import json
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++PREPARE = Path(__file__).resolve().parents[1] / "scripts" / "prepare_worktree.py"
++CLEANUP = Path(__file__).resolve().parents[1] / "scripts" / "cleanup_worktree.py"
++
++
++def git(repo: Path, *args: str) -> str:
++    proc = subprocess.run(["git", "-C", str(repo), *args], text=True, capture_output=True)
++    if proc.returncode:
++        raise AssertionError(proc.stderr)
++    return proc.stdout.strip()
++
++
++class CleanupWorktreeTest(unittest.TestCase):
++    def setUp(self) -> None:
++        self.tmp = tempfile.TemporaryDirectory()
++        self.root = Path(self.tmp.name)
++        self.workspace = self.root / "workspace"
++        self.source = self.root / "source"
++        self.source.mkdir()
++        git(self.source, "init", "-b", "main")
++        git(self.source, "config", "user.email", "tests@example.invalid")
++        git(self.source, "config", "user.name", "Tests")
++        (self.source / "README.md").write_text("base\n", encoding="utf-8")
++        git(self.source, "add", "README.md")
++        git(self.source, "commit", "-m", "base")
++        self.workspace.mkdir()
++
++    def tearDown(self) -> None:
++        self.tmp.cleanup()
++
++    def make_second_repo(self) -> Path:
++        second = self.root / "second"
++        second.mkdir()
++        git(second, "init", "-b", "main")
++        git(second, "config", "user.email", "tests@example.invalid")
++        git(second, "config", "user.name", "Tests")
++        (second / "app.txt").write_text("second base\n", encoding="utf-8")
++        git(second, "add", "app.txt")
++        git(second, "commit", "-m", "base")
++        return second
++
++    def run_prepare(self, task: str = "demo-task", repo: str = "app", source: Path | None = None) -> dict:
++        proc = subprocess.run(
++            [sys.executable, str(PREPARE), str(self.workspace), task, repo, str(source or self.source), "--json"],
++            text=True, capture_output=True,
++        )
++        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++        return json.loads(proc.stdout)
++
++    def run_cleanup(self, task: str = "demo-task", repo: str | None = None, delete_branch: bool = False) -> subprocess.CompletedProcess:
++        cmd = [sys.executable, str(CLEANUP), str(self.workspace), task]
++        if repo is not None:
++            cmd.append(repo)
++        if delete_branch:
++            cmd.append("--delete-branch")
++        cmd.append("--json")
++        return subprocess.run(cmd, text=True, capture_output=True)
++
++    def test_cleanup_removes_worktree_registry_and_parent_dir(self) -> None:
++        self.run_prepare()
++        res = self.run_cleanup()
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++        payload = json.loads(res.stdout)
++        self.assertTrue(payload["ok"])
++        self.assertTrue(payload["registry_removed"])
++        self.assertTrue(payload["parent_removed"])
++        self.assertFalse((self.workspace / "worktrees" / "demo-task").exists())
++        self.assertEqual(len(git(self.source, "worktree", "list", "--porcelain").splitlines()), 3)
++
++        again = self.run_cleanup()
++        self.assertEqual(again.returncode, 0, again.stdout)
++        self.assertEqual(json.loads(again.stdout)["action"], "already-clean")
++
++    def test_multi_repo_cleanup_keeps_parent_until_last_repo_removed(self) -> None:
++        second = self.make_second_repo()
++        self.run_prepare(repo="backend", source=self.source)
++        self.run_prepare(repo="frontend", source=second)
++
++        first = self.run_cleanup(repo="backend")
++        self.assertEqual(first.returncode, 0, first.stdout)
++        p1 = json.loads(first.stdout)
++        self.assertFalse(p1["registry_removed"])
++        self.assertFalse(p1["parent_removed"])
++        self.assertTrue((self.workspace / "worktrees" / "demo-task" / "frontend").is_dir())
++        reg = json.loads((self.workspace / "worktrees" / "demo-task" / "registry.json").read_text(encoding="utf-8"))
++        self.assertEqual(list(reg["repos"].keys()), ["frontend"])
++
++        last = self.run_cleanup(repo="frontend")
++        self.assertEqual(last.returncode, 0, last.stdout)
++        p2 = json.loads(last.stdout)
++        self.assertTrue(p2["registry_removed"])
++        self.assertTrue(p2["parent_removed"])
++        self.assertFalse((self.workspace / "worktrees" / "demo-task").exists())
++
++    def test_dirty_worktree_is_preserved_and_rejected(self) -> None:
++        created = self.run_prepare()
++        wt = Path(created["worktree"])
++        (wt / "README.md").write_text("dirty\n", encoding="utf-8")
++
++        res = self.run_cleanup()
++        self.assertEqual(res.returncode, 3, res.stdout)
++        self.assertTrue(wt.is_dir())
++        self.assertEqual((wt / "README.md").read_text(encoding="utf-8"), "dirty\n")
++        self.assertTrue((self.workspace / "worktrees" / "demo-task" / "registry.json").is_file())
++
++    def test_delete_branch_safely_deletes_merged_and_preserves_unmerged(self) -> None:
++        created = self.run_prepare(task="merged-task")
++        wt = Path(created["worktree"])
++        (wt / "feature.txt").write_text("ok\n", encoding="utf-8")
++        git(wt, "add", "feature.txt")
++        git(wt, "commit", "-m", "feat")
++        git(self.source, "merge", "--no-ff", "task/merged-task")
++
++        res = self.run_cleanup(task="merged-task", delete_branch=True)
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++        payload = json.loads(res.stdout)
++        self.assertTrue(payload["cleaned"][0]["branch_deleted"])
++        self.assertFalse((self.workspace / "worktrees" / "merged-task").exists())
++        branches = git(self.source, "branch", "--list", "task/merged-task")
++        self.assertEqual(branches, "")
++
++        unmerged = self.run_prepare(task="unmerged-task")
++        wt2 = Path(unmerged["worktree"])
++        (wt2 / "wip.txt").write_text("wip\n", encoding="utf-8")
++        git(wt2, "add", "wip.txt")
++        git(wt2, "commit", "-m", "wip")
++
++        res2 = self.run_cleanup(task="unmerged-task", delete_branch=True)
++        self.assertEqual(res2.returncode, 6, res2.stdout + res2.stderr)
++        payload2 = json.loads(res2.stdout)
++        self.assertFalse(payload2["ok"])
++        self.assertTrue(payload2["parent_removed"])
++        self.assertIn("task/unmerged-task", git(self.source, "branch", "--list", "task/unmerged-task"))
++
++    def test_manual_worktree_without_registry_is_cleaned_completely(self) -> None:
++        task_dir = self.workspace / "worktrees" / "manual-task"
++        wt = task_dir / "app"
++        task_dir.mkdir(parents=True)
++        git(self.source, "worktree", "add", str(wt), "-b", "task/manual-task", "HEAD")
++
++        res = self.run_cleanup(task="manual-task", delete_branch=True)
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++        payload = json.loads(res.stdout)
++        self.assertTrue(payload["parent_removed"])
++        self.assertFalse(task_dir.exists())
++
++    def test_prunes_stale_registration_and_cleans_orphan_registry_after_rm(self) -> None:
++        created = self.run_prepare(task="orphan-task")
++        shutil.rmtree(created["worktree"])
++        self.assertIn("prunable", git(self.source, "worktree", "list", "--porcelain"))
++
++        res = self.run_cleanup(task="orphan-task")
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++        payload = json.loads(res.stdout)
++        self.assertTrue(payload["cleaned"][0]["pruned"])
++        self.assertTrue(payload["registry_removed"])
++        self.assertTrue(payload["parent_removed"])
++        self.assertNotIn("prunable", git(self.source, "worktree", "list", "--porcelain"))
++        self.assertFalse((self.workspace / "worktrees" / "orphan-task").exists())
++
++    def test_unknown_file_in_task_dir_preserves_parent_dir(self) -> None:
++        self.run_prepare(task="extra-file-task")
++        note = self.workspace / "worktrees" / "extra-file-task" / "KEEP.txt"
++        note.write_text("keep\n", encoding="utf-8")
++
++        res = self.run_cleanup(task="extra-file-task")
++        self.assertEqual(res.returncode, 0, res.stdout)
++        payload = json.loads(res.stdout)
++        self.assertTrue(payload["registry_removed"])
++        self.assertFalse(payload["parent_removed"])
++        self.assertEqual(payload["remaining"], ["KEEP.txt"])
++        self.assertTrue(note.is_file())
++
++
++if __name__ == "__main__":
++    unittest.main()
