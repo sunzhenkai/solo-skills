@@ -66,6 +66,10 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("glab mr create", MERGE)
         self.assertIn("合并授权不自动包含 push", MERGE)
         self.assertIn("归为外部等待项", MERGE)
+        self.assertIn("密钥扫描预检", MERGE)
+        self.assertIn("前置只读预检", MERGE)
+        self.assertIn("同口径的只读 `grepom scan`", MERGE)
+        self.assertIn("直接并入第一轮推送拍板", MERGE)
 
     def test_plain_language_and_zero_tail_closure_verdicts(self) -> None:
         self.assertIn("说人话", SKILL)
