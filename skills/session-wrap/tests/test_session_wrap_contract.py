@@ -258,6 +258,13 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("默认保持 `active`", MERGE)
         self.assertIn("待 MR 合入后再清理", PLAN)
 
+    def test_dev_phase_constraints_do_not_bypass_wrap_confirmation(self) -> None:
+        self.assertIn("只作开发期边界", SKILL)
+        self.assertIn("进入收尾时仍须在第一轮重新亮出完整清单等用户拍板", SKILL)
+        self.assertIn("仅作开发期边界", MERGE)
+        self.assertIn("进入收尾时仍须按当前完成态重新纳入拍板", MERGE)
+        self.assertIn("当成本轮收尾授权", PLAN)
+
 
 if __name__ == "__main__":
     unittest.main()

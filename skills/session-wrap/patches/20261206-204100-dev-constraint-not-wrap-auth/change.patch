@@ -1,0 +1,53 @@
+diff --git a/skills/session-wrap/SKILL.md b/skills/session-wrap/SKILL.md
+index 95d93d3..a8a700c 100644
+--- a/skills/session-wrap/SKILL.md
++++ b/skills/session-wrap/SKILL.md
+@@ -42,7 +42,7 @@ description: 会话收尾：在准备结束会话或确认是否中止时，先
+ 
+ ## 3. 确认与执行
+ 
+-- **先确认后动手**：第一轮只做只读排查与列清单，确认后再执行。即使清单里只有「准备帮你做」而没有选择题，也先亮出来等用户点头；只有完全无事可做时才直接结束。
++- **先确认后动手**：第一轮只做只读排查与列清单，确认后再执行；开工方案、`PLAN.md` 或前序轮次里的阶段性约束（如「暂不 push / 不合入」）只作开发期边界，进入收尾时仍须在第一轮重新亮出完整清单等用户拍板，不据此视为已授权或静默省去推送/合入选项。即使清单里只有「准备帮你做」而没有选择题，也先亮出来等用户点头；只有完全无事可做时才直接结束。
+ - **授权隔离**：每项选择只授权该项（提交不等于授权 push，push 不等于授权合入主分支，合入不等于授权打 tag / 发版或部署，打 tag / 发版不等于授权部署，部署不等于授权线上数据变更；暂停挂起不授权合入或删分支/worktree，放弃撤场涉及的丢弃改动、关 MR/PR 或删分支须逐项确认）。执行中新发现加项或风险升级时，停下来再问一轮。
+ - **路由执行**：提交/推送**必须先读取并遵守 `commit-push`**（过前置检查与密钥扫描门禁）；MR/PR 或 tag 走 `repo-manager` / `gh` / `glab`；任务收口走 `taskrail` `close`；沉淀走既有知识库或 `skill-upgrader`。
+ 
+diff --git a/skills/session-wrap/references/branch-merge.md b/skills/session-wrap/references/branch-merge.md
+index dc060ea..a5da5cd 100644
+--- a/skills/session-wrap/references/branch-merge.md
++++ b/skills/session-wrap/references/branch-merge.md
+@@ -13,7 +13,7 @@
+ - 是否已有指向 target 的 MR / PR，以及它的 CI 与评审状态；
+ - 仓库治理与门禁：是否开启分支保护、强制评审/CI，以及项目是否属个人/内网/单维护者自维护、历史合入方式（squash / merge commit / rebase merge）；
+ - 密钥扫描预检（仅本轮拟推送且 `grepom` 可用时）：按 `commit-push` 的「前置只读预检」跑与 `grepom push` 同口径的只读 `grepom scan`；干净则省略，命中则在第一轮完成只读核验并将结论（真密钥阻断，或明确误报的「写入豁免并正常推送 / 仅本次 `-f` / 暂不推送」）直接并入第一轮推送拍板，避免确认后再拦截；
+-- 用户习惯：只采用本次明确选择或已确认的长期偏好，不从单次历史猜测。
++- 用户习惯：只采用本轮收尾的明确选择或已确认的长期偏好，不从单次历史猜测；开工方案或 `PLAN.md` 中的阶段性约束（如「只提交到任务分支，不 push、不合并」）仅作开发期边界，进入收尾时仍须按当前完成态重新纳入拍板，不据此静默跳过推送、合入或发版/重装选项。
+ 
+ 目标分支或强制规则不明时先查证。
+ 
+diff --git a/skills/session-wrap/references/plan-synthesis.md b/skills/session-wrap/references/plan-synthesis.md
+index f83acf8..5506971 100644
+--- a/skills/session-wrap/references/plan-synthesis.md
++++ b/skills/session-wrap/references/plan-synthesis.md
+@@ -148,3 +148,4 @@
+ - 项目命中发布/部署信号却漏查是否打 tag、发版或部署，或把发版与部署、不同目标环境、部署与线上数据清理/迁移硬捆成一题。
+ - 拍板题只给「本次暂不做」和「下次再做」两个保守变体、漏掉「本次执行」选项，逼用户在自定义输入里手写补充。
+ - 源仓默认分支工作区脏时，不核对重叠文件也不提供带保护的合入路径，直接只推荐暂不合入并提前把任务归档为 `done`。
++- 把开工方案或 `PLAN.md` 中的开发期约束（「只提交到任务分支，不 push、不合并」）当成本轮收尾授权，跳过第一轮亮清单拍板直接提交，并把推送、合入、重装与清理全部标为「按确认未做」。
+diff --git a/skills/session-wrap/tests/test_session_wrap_contract.py b/skills/session-wrap/tests/test_session_wrap_contract.py
+index 8f8b988..49592f0 100644
+--- a/skills/session-wrap/tests/test_session_wrap_contract.py
++++ b/skills/session-wrap/tests/test_session_wrap_contract.py
+@@ -258,6 +258,13 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("默认保持 `active`", MERGE)
+         self.assertIn("待 MR 合入后再清理", PLAN)
+ 
++    def test_dev_phase_constraints_do_not_bypass_wrap_confirmation(self) -> None:
++        self.assertIn("只作开发期边界", SKILL)
++        self.assertIn("进入收尾时仍须在第一轮重新亮出完整清单等用户拍板", SKILL)
++        self.assertIn("仅作开发期边界", MERGE)
++        self.assertIn("进入收尾时仍须按当前完成态重新纳入拍板", MERGE)
++        self.assertIn("当成本轮收尾授权", PLAN)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
