@@ -278,6 +278,21 @@ def validate(spec_path: Path):
             if bad in str(n.get("entity", "")) or bad in str(n.get("subtitle", "")):
                 errors.append(f"node {nid} contains forbidden canvas badge '{bad}' — move details into modal")
         n_refs = _check_cfg_refs(f"node {nid}", n)
+        if "quickConfigs" in n:
+            if not isinstance(n["quickConfigs"], list):
+                errors.append(f"node {nid} 'quickConfigs' must be a list")
+            else:
+                for qk in n["quickConfigs"]:
+                    if qk not in configs:
+                        errors.append(f"node {nid} quickConfigs references unknown config key '{qk}'")
+        if "quickEnums" in n:
+            if not isinstance(n["quickEnums"], list):
+                errors.append(f"node {nid} 'quickEnums' must be a list")
+            else:
+                enum_id_pool = {c.get("id") for c in concepts if c.get("cat") == "enum"}
+                for qe in n["quickEnums"]:
+                    if qe not in enum_id_pool:
+                        errors.append(f"node {nid} quickEnums references unknown enum concept '{qe}'")
         if n.get("kind") == "config":
             if not str(n.get("source", "")).strip() and not n_refs:
                 errors.append(f"config node {nid} missing 'source' (must specify concrete storage location)")

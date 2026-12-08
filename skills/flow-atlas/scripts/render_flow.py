@@ -3,8 +3,10 @@
 Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
 
 Usage:
-  python3 render_flow.py <spec.json> <output.html>
+  python3 render_flow.py <spec.json> <output.html> [--plain]
 """
+import base64
+import gzip
 import html
 import json
 import math
@@ -359,7 +361,7 @@ def compute_service_box(svc, nodes_by_id):
     return min_x, min_y, max_x - min_x, max_y - min_y
 
 
-def render(spec_path: Path, out_path: Path):
+def render(spec_path: Path, out_path: Path, plain: bool = False):
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     meta = spec["meta"]
     lanes = spec.get("lanes", [])
@@ -406,6 +408,11 @@ def render(spec_path: Path, out_path: Path):
         '    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/></marker>',
         '    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0891b2"/></marker>',
         '    <marker id="arr-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ea580c"/></marker>',
+        '    <g id="ico-nq" fill="none" stroke="#4338ca" stroke-width="1.55" stroke-linecap="round">'
+        '<line x1="-5" y1="-3.6" x2="5" y2="-3.6"/><circle cx="-1.5" cy="-3.6" r="1.5" fill="#eef2ff" stroke-width="1.35"/>'
+        '<line x1="-5" y1="0" x2="5" y2="0"/><circle cx="2" cy="0" r="1.5" fill="#eef2ff" stroke-width="1.35"/>'
+        '<circle cx="-4" cy="3.6" r="1.15" fill="#4338ca" stroke="none"/><line x1="-1.2" y1="3.6" x2="5" y2="3.6"/>'
+        '</g>',
         '  </defs>',
     ]
 
@@ -565,6 +572,41 @@ def render(spec_path: Path, out_path: Path):
             )
 
     svg_parts.extend(edge_labels_svg)
+
+    # 5. Optional Node Quick Config + Enum corner icons (default-hidden via CSS, toggled by top-bar button)
+    enum_ids_set = {c["id"] for c in concepts_list if c.get("cat") == "enum" and c.get("id")}
+    node_quick_map = {}
+    for n in nodes_list:
+        nid = n["id"]
+        # Configs: explicit quickConfigs[] first, else auto-derive from node configRef/configRefs + linked config concepts
+        if "quickConfigs" in n:
+            cfgs = [k for k in (n.get("quickConfigs") or []) if k in configs_map]
+        else:
+            cfgs = []
+            if n.get("configRef") and n["configRef"] in configs_map:
+                cfgs.append(n["configRef"])
+            for k in n.get("configRefs") or []:
+                if k in configs_map and k not in cfgs:
+                    cfgs.append(k)
+            for c in concepts_list:
+                if c.get("cat") == "config" and nid in (c.get("nodes") or []):
+                    for k in ([c["configRef"]] if c.get("configRef") else []) + list(c.get("configRefs") or []):
+                        if k in configs_map and k not in cfgs:
+                            cfgs.append(k)
+        # Enums: explicit quickEnums[] first, else auto-derive from linked enum concepts
+        if "quickEnums" in n:
+            enms = [e for e in (n.get("quickEnums") or []) if e in enum_ids_set]
+        else:
+            enms = [c["id"] for c in concepts_list if c.get("cat") == "enum" and nid in (c.get("nodes") or [])]
+        cfgs = list(dict.fromkeys(cfgs))
+        enms = list(dict.fromkeys(enms))
+        if cfgs or enms:
+            node_quick_map[nid] = {"configs": cfgs, "enums": enms}
+
+    if node_quick_map:
+        # Single unified quick icon per node is lazy-rendered on first toggle click via <use href="#ico-nq"/>
+        svg_parts.append('  <g id="node-quick-icons"></g>')
+
     svg_parts.append('</svg>')
 
     # Dynamic HUD fragments
@@ -587,24 +629,46 @@ def render(spec_path: Path, out_path: Path):
     tpl = tpl_path.read_text(encoding="utf-8")
 
     logic_btn_html, logic_modal_html = render_logic_explainers(logic_explainers, configs_map)
+    quick_toggle_btn = (
+        '<button class="btn" id="btn-toggle-quick-icons" '
+        'title="显隐节点右上角配置/枚举快捷图标（默认隐藏保持画布清爽）">快捷图标</button>'
+        if node_quick_map else ""
+    )
+
+    atlas_bundle = {
+        "LANES": lanes,
+        "NODES": nodes_by_id,
+        "CONCEPTS": concepts_list,
+        "EDGES": edges_map,
+        "SERVICES": services_map,
+        "CAT_CONFIG": cat_config,
+        "CONFIG_STORE": configs_map,
+        "NODE_QUICK_MAP": node_quick_map,
+        "LOGIC_HTML": logic_modal_html,
+    }
+    payload_json = json.dumps(atlas_bundle, ensure_ascii=False, separators=(",", ":"))
+    if plain:
+        payload_gz_b64 = ""
+        payload_plain_js = payload_json.replace("</", "<\\/")
+        compress_note = "plain"
+    else:
+        gz_bytes = gzip.compress(payload_json.encode("utf-8"), compresslevel=9, mtime=0)
+        payload_gz_b64 = base64.b64encode(gz_bytes).decode("ascii")
+        payload_plain_js = "null"
+        compress_note = f"gzip+b64 {len(payload_gz_b64)} B (from {len(payload_json.encode('utf-8'))} B)"
 
     replacements = {
         "__TITLE__": esc(meta.get("title", "Flow Atlas")),
         "__LOGIC_BTN__": logic_btn_html,
-        "__LOGIC_MODAL__": logic_modal_html,
+        "__QUICK_TOGGLE_BTN__": quick_toggle_btn,
         "__SUBTITLE__": esc(meta.get("subtitle", "实体 · 配置 · ID · 流程全景视图")),
         "__STAT_PILLS__": "\n    ".join(stat_pills_html),
         "__LANE_FOCUS_BTNS__": "\n  ".join(lane_btns_html),
         "__LEGEND_ITEMS__": "\n  ".join(legend_html),
         "__SVG_CONTENT__": "\n".join(svg_parts),
-        "__META_JSON__": json.dumps(meta, ensure_ascii=False),
-        "__LANES_JSON__": json.dumps(lanes, ensure_ascii=False),
-        "__NODES_JSON__": json.dumps(nodes_by_id, ensure_ascii=False),
-        "__CONCEPTS_JSON__": json.dumps(concepts_list, ensure_ascii=False),
-        "__EDGES_JSON__": json.dumps(edges_map, ensure_ascii=False),
-        "__SERVICES_JSON__": json.dumps(services_map, ensure_ascii=False),
-        "__CAT_CONFIG_JSON__": json.dumps(cat_config, ensure_ascii=False),
-        "__CONFIGS_JSON__": json.dumps(configs_map, ensure_ascii=False),
+        "__META_JSON__": json.dumps(meta, ensure_ascii=False, separators=(",", ":")),
+        "__ATLAS_PAYLOAD_GZ__": payload_gz_b64,
+        "__ATLAS_PAYLOAD_PLAIN__": payload_plain_js,
     }
     out_html = tpl
     for k, v in replacements.items():
@@ -612,8 +676,9 @@ def render(spec_path: Path, out_path: Path):
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(out_html, encoding="utf-8")
+    out_bytes = len(out_html.encode("utf-8"))
     print(
-        f"Rendered {out_path} ({len(out_html)} bytes): "
+        f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
         f"{len(lanes)} lanes, {len(services_list)} services, "
         f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
         f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
@@ -621,7 +686,9 @@ def render(spec_path: Path, out_path: Path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("Usage: python3 render_flow.py <spec.json> <output.html>", file=sys.stderr)
+    args = [a for a in sys.argv[1:] if a != "--plain"]
+    plain_mode = "--plain" in sys.argv[1:]
+    if len(args) != 2:
+        print("Usage: python3 render_flow.py <spec.json> <output.html> [--plain]", file=sys.stderr)
         sys.exit(2)
-    render(Path(sys.argv[1]), Path(sys.argv[2]))
+    render(Path(args[0]), Path(args[1]), plain=plain_mode)

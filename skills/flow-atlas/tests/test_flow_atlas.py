@@ -58,17 +58,29 @@ class FlowAtlasPipelineTest(unittest.TestCase):
 
     def test_example_spec_renders_standalone_html(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            out_html = Path(tmp) / "order-payment-flow.html"
-            res = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_html))
-            self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
-            self.assertTrue(out_html.is_file())
-            content = out_html.read_text(encoding="utf-8")
-            self.assertIn("订单与支付数据流全景", content)
-            self.assertIn("OrderDraft", content)
-            self.assertIn("PaymentIntent", content)
-            self.assertIn("核心逻辑解读", content)
-            for placeholder in ("__TITLE__", "__SVG_CONTENT__", "__NODES_JSON__", "__CONFIGS_JSON__", "__LOGIC_EXPLAINERS_JSON__"):
-                self.assertNotIn(placeholder, content, f"模板占位符未替换: {placeholder}")
+            out_gz = Path(tmp) / "order-payment-flow.html"
+            res_gz = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_gz))
+            self.assertEqual(res_gz.returncode, 0, f"stderr:\n{res_gz.stderr}\nstdout:\n{res_gz.stdout}")
+            self.assertTrue(out_gz.is_file())
+            content_gz = out_gz.read_text(encoding="utf-8")
+            self.assertIn("订单与支付数据流全景", content_gz)
+            self.assertIn("OrderDraft", content_gz)
+            self.assertIn("PaymentIntent", content_gz)
+            self.assertIn("btn-toggle-quick-icons", content_gz)
+            for placeholder in (
+                "__TITLE__",
+                "__SVG_CONTENT__",
+                "__QUICK_TOGGLE_BTN__",
+                "__ATLAS_PAYLOAD_GZ__",
+                "__ATLAS_PAYLOAD_PLAIN__",
+            ):
+                self.assertNotIn(placeholder, content_gz, f"模板占位符未替换: {placeholder}")
+
+            out_plain = Path(tmp) / "order-payment-flow-plain.html"
+            res_plain = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_plain), "--plain")
+            self.assertEqual(res_plain.returncode, 0, f"stderr:\n{res_plain.stderr}\nstdout:\n{res_plain.stdout}")
+            self.assertIn("核心逻辑解读", out_plain.read_text(encoding="utf-8"))
+            self.assertLess(out_gz.stat().st_size, out_plain.stat().st_size, "gzip 压缩模式输出体积应小于 --plain 明文模式")
 
     def test_example_spec_exports_markdown_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,10 +110,12 @@ class FlowAtlasPipelineTest(unittest.TestCase):
         bad_overlap["nodes"][1]["y"] = bad_overlap["nodes"][0]["y"]
         bad_overlap["nodes"][0]["subtitle"] = "[补]临时"
 
-        # 2. Symbol alias collision + dangling configRef
+        # 2. Symbol alias collision + dangling configRef + dangling quickConfigs/quickEnums
         bad_refs = copy.deepcopy(base)
         bad_refs["concepts"][1]["alias"] = bad_refs["concepts"][0]["alias"]
         bad_refs["nodes"][1]["configRef"] = "missing_config_key"
+        bad_refs["nodes"][2]["quickConfigs"] = ["missing_quick_cfg"]
+        bad_refs["nodes"][2]["quickEnums"] = ["missing_quick_enum"]
 
         # 3. Edge crossing a non-endpoint node
         bad_cross = copy.deepcopy(base)
@@ -118,7 +132,11 @@ class FlowAtlasPipelineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name, payload, expected_tokens in (
                 ("overlap.json", bad_overlap, ("nodes overlap", "forbidden canvas badge")),
-                ("refs.json", bad_refs, ("symbol alias collision", "unknown configRef")),
+                (
+                    "refs.json",
+                    bad_refs,
+                    ("symbol alias collision", "unknown configRef", "unknown config key", "unknown enum concept"),
+                ),
                 ("cross.json", bad_cross, ("crosses node 'order_draft'",)),
             ):
                 p = Path(tmp) / name

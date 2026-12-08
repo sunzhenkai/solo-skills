@@ -1,0 +1,784 @@
+diff --git a/skills/flow-atlas/README.md b/skills/flow-atlas/README.md
+index 6899b20..22e30f4 100644
+--- a/skills/flow-atlas/README.md
++++ b/skills/flow-atlas/README.md
+@@ -8,7 +8,7 @@
+ - **服务/模块虚线边界**：自动按成员节点计算包络并绘制可点击服务标签，工具栏支持一键显隐。
+ - **全连线可点击与圆角路由**：自动生成二次贝塞尔圆角折线与 16px 点击热区，点击连线查看输入/输出、嵌套转换步骤与标准中文伪代码。
+ - **渐进式阅读体验**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶大白话 `plain`），点击「展开详情 ⤢」放大为居中双栏弹窗，支持全文及代码块内符号自动互跳与返回栈。
+-- **去重全量折叠配置与核心逻辑解读**：顶层 `configs{}` 去重存放真实全量配置并渲染为带一键复制的可折叠卡片；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、白板推演与常见误区。
++- **去重全量折叠配置、节点快捷速查与核心逻辑解读**：顶层 `configs{}` 去重存放真实全量配置并渲染为带一键复制的可折叠卡片；节点支持统一快捷速查图标与「真实配置 / 关联枚举」双 Tab 弹窗（默认隐藏、首次点击顶栏「快捷图标」懒渲染）；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、白板推演与常见误区；数据载荷默认 `gzip -9` + Base64 内嵌并由浏览器原生 `DecompressionStream('gzip')` 还原（降体积 ~70%，加 `--plain` 可输出明文）。
+ - **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、标题压字、悬空引用与符号别名冲突；`export_md.py` 可从同一份 spec 一键导出 `INDEX.md`、原子实体页与主题综合页（支持标准 Markdown 相对链接或 `[[wikilink]]`）。
+ - **运行时与截图验收**：`verify_html.py` 自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏不重叠并输出截图；无可用浏览器时如实报「未验证」。
+ 
+@@ -52,7 +52,7 @@ skills/flow-atlas/
+ # 1. 校验示例 spec（预期退出码 0，0 ERROR / 0 WARN）
+ python3 scripts/validate_flow.py examples/order-payment-flow.spec.json
+ 
+-# 2. 编译为单文件交互 HTML（用任意浏览器打开即可浏览）
++# 2. 编译为单文件交互 HTML（默认 gzip-9 无损压缩内嵌，加 --plain 可输出明文版）
+ python3 scripts/render_flow.py examples/order-payment-flow.spec.json /tmp/order-payment-flow.html
+ 
+ # 3. 运行时与截图验收（退出码 0 通过 / 1 失败 / 2 未验证）
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index 0c2e98f..d5d0620 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -44,11 +44,11 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由
+ 
+ ```bash
+ python3 <skill-dir>/scripts/validate_flow.py .tmp/<slug>.spec.json
+-python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html
++python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html [--plain]
+ ```
+ 
+-- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
+-- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及顶栏「核心逻辑解读 ✦」弹窗。
++- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickConfigs`/`quickEnums`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
++- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、节点统一快捷速查图标与双 Tab 弹窗（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickConfigs[]`/`quickEnums[]`）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
+ 
+ ### 4. 交付、知识导出与验收
+ 
+diff --git a/skills/flow-atlas/assets/canvas_template.html b/skills/flow-atlas/assets/canvas_template.html
+index ed58e89..5cfb7ed 100644
+--- a/skills/flow-atlas/assets/canvas_template.html
++++ b/skills/flow-atlas/assets/canvas_template.html
+@@ -555,6 +555,67 @@ svg{display:block; user-select:none}
+   .modal-col-left{border-right:none; border-bottom:1px solid #e2e8f0}
+   .hud-index{display:none}
+ }
++
++/* Node quick Config + Enum corner icon (single unified badge, lazy-rendered & HIDDEN by default) */
++#node-quick-icons{opacity:0; pointer-events:none; transition:opacity .18s ease}
++#flow-svg.show-quick-icons #node-quick-icons{opacity:1; pointer-events:auto}
++.nq-btn{cursor:pointer; transition:filter .14s ease}
++.nq-btn:hover{filter:drop-shadow(0 2px 5px rgba(15,23,42,.24))}
++.nq-btn:hover .nq-bg{fill:#e0e7ff; stroke:#4338ca; stroke-width:1.5}
++.mini-quick-row{display:flex; gap:6px; flex-wrap:wrap; margin-top:2px}
++.mini-qbtn{
++  display:inline-flex; align-items:center; gap:4px; border-radius:7px; padding:3px 8px;
++  font-size:11px; font-weight:700; cursor:pointer; transition:all .14s; border:1px solid transparent;
++}
++.mini-qbtn.cfg{background:#fffbeb; border-color:#fcd34d; color:#b45309}
++.mini-qbtn.cfg:hover{background:#fef3c7; border-color:#d97706}
++.mini-qbtn.enm{background:#f0fdfa; border-color:#5eead4; color:#0f766e}
++.mini-qbtn.enm:hover{background:#ccfbf1; border-color:#0d9488}
++
++/* Quick Config & Enum Modal */
++.quick-backdrop{
++  position:fixed; inset:0; z-index:115;
++  background:rgba(15,23,42,0.44); backdrop-filter:blur(4px);
++  display:flex; align-items:center; justify-content:center;
++  opacity:0; pointer-events:none; transition:opacity .16s ease;
++}
++.quick-backdrop.open{opacity:1; pointer-events:auto}
++.quick-modal{
++  width:min(980px, 92vw); max-height:86vh;
++  background:#fff; border-radius:18px; border:1px solid #e2e8f0;
++  box-shadow:0 24px 64px rgba(15,23,42,0.24);
++  display:flex; flex-direction:column; overflow:hidden;
++  transform:translateY(10px) scale(.985); transition:transform .16s ease;
++}
++.quick-backdrop.open .quick-modal{transform:translateY(0) scale(1)}
++.quick-head{
++  padding:14px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
++  display:flex; align-items:center; justify-content:space-between; gap:12px;
++}
++.quick-title-wrap{min-width:0; display:flex; flex-direction:column; gap:3px}
++.quick-title{font-family:var(--mono); font-size:15.5px; font-weight:800; color:var(--ink)}
++.quick-sub{font-size:12px; color:var(--muted)}
++.quick-tabs{
++  display:flex; align-items:center; gap:8px; padding:10px 20px;
++  border-bottom:1px solid #e2e8f0; background:#fff; flex-wrap:wrap;
++}
++.qtab{
++  display:inline-flex; align-items:center; gap:6px;
++  border:1px solid #cbd5e1; background:#f8fafc; color:var(--ink2);
++  border-radius:10px; padding:6px 13px; font-size:12.5px; font-weight:700;
++  cursor:pointer; transition:all .14s;
++}
++.qtab:hover{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
++.qtab.active.cfg{background:#d97706; border-color:#d97706; color:#fff}
++.qtab.active.enm{background:#0f766e; border-color:#0f766e; color:#fff}
++.quick-body{flex:1; min-height:0; overflow-y:auto; padding:16px 20px; background:#fafcff}
++.q-enum-card{
++  background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:13px 15px;
++  margin-bottom:12px; box-shadow:0 2px 6px rgba(15,23,42,0.03);
++}
++.q-enum-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap}
++.q-enum-name{font-family:var(--mono); font-size:14px; font-weight:800; color:#0f766e}
++.q-enum-alias{font-family:var(--mono); font-size:11.5px; color:#64748b; margin-left:6px}
+ </style>
+ </head>
+ <body>
+@@ -580,6 +641,7 @@ svg{display:block; user-select:none}
+   <button class="btn" id="btn-zoom-in" title="放大">＋</button>
+   <button class="btn" id="btn-fit">全图</button>
+   __LOGIC_BTN__
++  __QUICK_TOGGLE_BTN__
+   <button class="btn toggle-active" id="btn-toggle-services" title="显示或隐藏服务/模块虚线边界">隐藏服务</button>
+ </div>
+ 
+@@ -620,6 +682,23 @@ svg{display:block; user-select:none}
+   <div class="mini-body" id="mini-body" title="点击放大为完整弹窗"></div>
+ </div>
+ 
++<div class="quick-backdrop" id="quick-backdrop" aria-hidden="true">
++  <div class="quick-modal" role="dialog" aria-modal="true">
++    <div class="quick-head">
++      <div class="quick-title-wrap">
++        <div class="quick-title" id="quick-title"></div>
++        <div class="quick-sub" id="quick-sub"></div>
++      </div>
++      <div class="modal-actions">
++        <button class="btn" id="quick-open-node">节点完整详情 ↗</button>
++        <button class="btn-close" id="quick-close" title="关闭 (Esc)">✕</button>
++      </div>
++    </div>
++    <div class="quick-tabs" id="quick-tabs"></div>
++    <div class="quick-body" id="quick-body"></div>
++  </div>
++</div>
++
+ <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
+   <div class="modal" role="dialog" aria-modal="true">
+     <div class="modal-header">
+@@ -643,16 +722,19 @@ svg{display:block; user-select:none}
+   </div>
+ </div>
+ 
+-__LOGIC_MODAL__
++<div id="logic-mount"></div>
+ <script>
+ const META = __META_JSON__;
+-const LANES = __LANES_JSON__;
+-const NODES = __NODES_JSON__;
+-const CONCEPTS = __CONCEPTS_JSON__;
+-const EDGES = __EDGES_JSON__;
+-const SERVICES = __SERVICES_JSON__;
+-const CAT_CONFIG = __CAT_CONFIG_JSON__;
+-const CONFIG_STORE = __CONFIGS_JSON__;
++const ATLAS_PAYLOAD_GZ = "__ATLAS_PAYLOAD_GZ__";
++const ATLAS_PAYLOAD_PLAIN = __ATLAS_PAYLOAD_PLAIN__;
++let LANES = [];
++let NODES = {};
++let CONCEPTS = [];
++let EDGES = {};
++let SERVICES = {};
++let CAT_CONFIG = {};
++let CONFIG_STORE = {};
++let NODE_QUICK_MAP = {};
+ 
+ const KIND_LABELS = {
+   entity: "核心实体", config: "配置 / 词表", process: "处理逻辑", hub: "共享枢纽",
+@@ -766,6 +848,8 @@ function escHtml(s){
+ 
+ const allSymbols = new Map();
+ const STOP_ALIAS = new Set(["id", "txt", "go", "php", "proto", "html", "conf", "yaml", "yml", "key", "value", "type", "status", "name", "url", "code", "json", "mysql", "mongo", "apollo", "config", "option", "final", "raw", "map"]);
++let symbolRegex = null;
++
+ function registerAliasTokens(aliasStr, target){
+   if(!aliasStr) return;
+   const tokens = aliasStr.match(/[A-Za-z][A-Za-z0-9_.-]{2,}/g) || [];
+@@ -779,24 +863,27 @@ function registerAliasTokens(aliasStr, target){
+     });
+   });
+ }
+-CONCEPTS.forEach(c => {
+-  const target = { type: "concept", id: c.id };
+-  if(c.name) allSymbols.set(c.name, target);
+-  if(c.name && c.name.includes("(")){
+-    const base = c.name.split("(")[0].trim();
+-    if(base.length >= 3 && !allSymbols.has(base)) allSymbols.set(base, target);
+-  }
+-  // transform 卡片的 alias 为描述性流程/对比摘要，不拆词抢注为全局符号
+-  if(c.cat !== "transform") registerAliasTokens(c.alias, target);
+-});
+-Object.entries(NODES).forEach(([nid, n]) => {
+-  if(n.entity && !allSymbols.has(n.entity)) allSymbols.set(n.entity, { type: "node", id: nid });
+-});
+ 
+-const symKeys = Array.from(allSymbols.keys()).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
+-const symbolRegex = symKeys.length
+-  ? new RegExp("(?<![A-Za-z0-9_])(" + symKeys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![A-Za-z0-9_])", "g")
+-  : null;
++function buildSymbolIndex(){
++  allSymbols.clear();
++  CONCEPTS.forEach(c => {
++    const target = { type: "concept", id: c.id };
++    if(c.name) allSymbols.set(c.name, target);
++    if(c.name && c.name.includes("(")){
++      const base = c.name.split("(")[0].trim();
++      if(base.length >= 3 && !allSymbols.has(base)) allSymbols.set(base, target);
++    }
++    // transform 卡片的 alias 为描述性流程/对比摘要，不拆词抢注为全局符号
++    if(c.cat !== "transform") registerAliasTokens(c.alias, target);
++  });
++  Object.entries(NODES).forEach(([nid, n]) => {
++    if(n.entity && !allSymbols.has(n.entity)) allSymbols.set(n.entity, { type: "node", id: nid });
++  });
++  const symKeys = Array.from(allSymbols.keys()).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
++  symbolRegex = symKeys.length
++    ? new RegExp("(?<![A-Za-z0-9_])(" + symKeys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![A-Za-z0-9_])", "g")
++    : null;
++}
+ 
+ function linkifyText(text){
+   const escaped = escHtml(text);
+@@ -1419,6 +1506,17 @@ function showOverviewCard(type, id){
+     const ioParts = [];
+     if(info.inputs) ioParts.push("入: " + info.inputs);
+     if(info.outputs) ioParts.push("出: " + info.outputs);
++    const qmOv = NODE_QUICK_MAP[id];
++    if(qmOv && ((qmOv.configs && qmOv.configs.length) || (qmOv.enums && qmOv.enums.length))){
++      let qBtns = "";
++      if(qmOv.configs && qmOv.configs.length){
++        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openQuickModal('${id}','config')">⚙ 真实配置 (${qmOv.configs.length})</button>`;
++      }
++      if(qmOv.enums && qmOv.enums.length){
++        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openQuickModal('${id}','enum')">☰ 关联枚举 (${qmOv.enums.length})</button>`;
++      }
++      bodyHtml += `<div class="mini-quick-row">${qBtns}</div>`;
++    }
+     footLeft = ioParts.join(" · ") || "节点概览";
+   } else if(type === "edge"){
+     const info = EDGES[id];
+@@ -1496,21 +1594,200 @@ if(toggleSvcBtn){
+   });
+ }
+ 
++let quickIconsBuilt = false;
++function ensureQuickIconsBuilt(){
++  if(quickIconsBuilt) return;
++  const host = document.getElementById("node-quick-icons");
++  if(!host) return;
++  const NS = "http://www.w3.org/2000/svg";
++  const frag = document.createDocumentFragment();
++  Object.entries(NODE_QUICK_MAP).forEach(([nid, qm]) => {
++    const n = NODES[nid];
++    if(!n) return;
++    const nCfg = (qm.configs || []).length;
++    const nEnm = (qm.enums || []).length;
++    if(!nCfg && !nEnm) return;
++    const compact = n.h <= 40;
++    const sz = compact ? 15 : 18;
++    const rx = compact ? 4 : 5;
++    const sc = compact ? 0.62 : 0.74;
++    const x0 = n.x + n.w - sz - 3;
++    const y0 = n.y - Math.floor(sz / 2);
++    const tipParts = [];
++    if(nCfg) tipParts.push(`配置 ${nCfg} 份`);
++    if(nEnm) tipParts.push(`枚举 ${nEnm} 个`);
++
++    const g = document.createElementNS(NS, "g");
++    g.setAttribute("class", "nq-btn");
++    g.dataset.nqNode = nid;
++
++    const title = document.createElementNS(NS, "title");
++    title.textContent = `快捷查看 ${tipParts.join(" · ")}`;
++    g.appendChild(title);
++
++    const rect = document.createElementNS(NS, "rect");
++    rect.setAttribute("class", "nq-bg");
++    rect.setAttribute("x", String(x0));
++    rect.setAttribute("y", String(y0));
++    rect.setAttribute("width", String(sz));
++    rect.setAttribute("height", String(sz));
++    rect.setAttribute("rx", String(rx));
++    rect.setAttribute("fill", "#eef2ff");
++    rect.setAttribute("stroke", "#4f46e5");
++    rect.setAttribute("stroke-width", "1.15");
++    g.appendChild(rect);
++
++    const use = document.createElementNS(NS, "use");
++    use.setAttribute("href", "#ico-nq");
++    use.setAttribute("transform", `translate(${(x0 + sz / 2).toFixed(1)},${(y0 + sz / 2).toFixed(1)}) scale(${sc})`);
++    g.appendChild(use);
++
++    g.addEventListener("click", e => {
++      if(moved) return;
++      e.stopPropagation();
++      openQuickModal(nid);
++    });
++    frag.appendChild(g);
++  });
++  host.appendChild(frag);
++  quickIconsBuilt = true;
++}
++
++const toggleQuickBtn = document.getElementById("btn-toggle-quick-icons");
++if(toggleQuickBtn){
++  toggleQuickBtn.addEventListener("click", () => {
++    ensureQuickIconsBuilt();
++    const shown = svgRoot.classList.toggle("show-quick-icons");
++    toggleQuickBtn.classList.toggle("toggle-active", shown);
++    toggleQuickBtn.textContent = shown ? "隐藏图标" : "快捷图标";
++  });
++}
++
++const quickBackdrop = document.getElementById("quick-backdrop");
++const quickTitleEl = document.getElementById("quick-title");
++const quickSubEl = document.getElementById("quick-sub");
++const quickTabsEl = document.getElementById("quick-tabs");
++const quickBodyEl = document.getElementById("quick-body");
++const quickOpenNodeBtn = document.getElementById("quick-open-node");
++const quickCloseBtn = document.getElementById("quick-close");
++let quickState = { nodeId: null, tab: "config" };
++
++function renderQuickTabBody(){
++  const nid = quickState.nodeId;
++  const info = NODES[nid];
++  const qm = NODE_QUICK_MAP[nid] || { configs: [], enums: [] };
++  if(!info) return;
++  let html = info.plain ? renderPlainBox(info.plain) : "";
++  if(quickState.tab === "config"){
++    const cfgs = (qm.configs || []).filter(k => CONFIG_STORE[k]);
++    if(!cfgs.length){
++      html += `<div class="sec-val" style="color:var(--muted)">该节点无独立配置表。</div>`;
++    } else {
++      cfgs.forEach(k => {
++        const entry = CONFIG_STORE[k];
++        const lines = String(entry.content || "").split("\n").length;
++        html += renderCfgFoldHtml(entry, { storeKey: k, open: cfgs.length === 1 && lines <= 45 });
++      });
++    }
++  } else {
++    const enums = (qm.enums || []).map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
++    if(!enums.length){
++      html += `<div class="sec-val" style="color:var(--muted)">该节点无关联枚举。</div>`;
++    } else {
++      enums.forEach(c => {
++        const rows = (c.values || []).map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${linkifyText(v[2] || "")}</td></tr>`).join("");
++        html += `<div class="q-enum-card">
++          <div class="q-enum-head">
++            <div><span class="q-enum-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-enum-alias">${escHtml(c.alias)}</span>` : ""}</div>
++            <button class="rel-hl-btn" onclick="closeQuickModal(); navigateTo('concept','${c.id}')">完整概念卡 ↗</button>
++          </div>
++          ${c.plain ? renderPlainBox(c.plain, true) : ""}
++          ${c.source ? `<div class="mini-src" style="margin-bottom:8px">${escHtml(c.source)}</div>` : ""}
++          <table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
++        </div>`;
++      });
++    }
++  }
++  quickBodyEl.innerHTML = html;
++  hydrateOpenFolds(quickBodyEl);
++}
++
++window.openQuickModal = function(nodeId, tab = "config"){
++  const info = NODES[nodeId];
++  if(!info) return;
++  closeOverviewCard();
++  closeModal();
++  closeLogicModal();
++  clearActiveVisuals();
++  const nEl = document.querySelector(`.node[data-id="${nodeId}"]`);
++  if(nEl) nEl.classList.add("active");
++  const qm = NODE_QUICK_MAP[nodeId] || { configs: [], enums: [] };
++  const nCfg = (qm.configs || []).filter(k => CONFIG_STORE[k]).length;
++  const nEnm = (qm.enums || []).length;
++  quickState = { nodeId, tab: (tab === "enum" && nEnm) || !nCfg ? "enum" : "config" };
++  quickTitleEl.textContent = `${info.entity} · 快捷配置与枚举`;
++  quickSubEl.textContent = `${info.name || ""}${info.source ? "  |  " + info.source : ""}`;
++  let tabsHtml = "";
++  if(nCfg) tabsHtml += `<button class="qtab cfg${quickState.tab === "config" ? " active" : ""}" data-qtab="config">⚙ 真实全量配置 (${nCfg})</button>`;
++  if(nEnm) tabsHtml += `<button class="qtab enm${quickState.tab === "enum" ? " active" : ""}" data-qtab="enum">☰ 关联枚举字典 (${nEnm})</button>`;
++  quickTabsEl.innerHTML = tabsHtml;
++  quickTabsEl.querySelectorAll(".qtab").forEach(btn => {
++    btn.addEventListener("click", () => {
++      quickState.tab = btn.dataset.qtab;
++      quickTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b === btn));
++      renderQuickTabBody();
++    });
++  });
++  renderQuickTabBody();
++  quickBackdrop.classList.add("open");
++  quickBackdrop.setAttribute("aria-hidden", "false");
++};
++
++window.closeQuickModal = function(){
++  if(!quickBackdrop) return;
++  quickBackdrop.classList.remove("open");
++  quickBackdrop.setAttribute("aria-hidden", "true");
++};
++
++if(quickCloseBtn) quickCloseBtn.addEventListener("click", closeQuickModal);
++if(quickBackdrop) quickBackdrop.addEventListener("click", e => { if(e.target === quickBackdrop) closeQuickModal(); });
++if(quickOpenNodeBtn) quickOpenNodeBtn.addEventListener("click", () => {
++  const nid = quickState.nodeId;
++  closeQuickModal();
++  if(nid) navigateTo("node", nid);
++});
++
+ backdrop.addEventListener("click", e => { if(e.target === backdrop) closeModal(); });
+ document.getElementById("btn-close-modal").addEventListener("click", closeModal);
+-window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); } });
++window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); closeQuickModal(); } });
+ 
+-// Core Logic Explainer modal logic
+-const logicBackdrop = document.getElementById("logic-backdrop");
++// Core Logic Explainer modal logic (mounted lazily after payload unpack)
++let logicBackdrop = null;
+ const btnOpenLogic = document.getElementById("btn-open-logic");
+-const btnCloseLogic = document.getElementById("btn-close-logic");
++
++function initLogicModal(logicHtml){
++  const mount = document.getElementById("logic-mount");
++  if(!mount || !logicHtml) return;
++  mount.innerHTML = logicHtml;
++  logicBackdrop = document.getElementById("logic-backdrop");
++  const btnCloseLogic = document.getElementById("btn-close-logic");
++  if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
++  if(logicBackdrop) logicBackdrop.addEventListener("click", e => { if(e.target === logicBackdrop) closeLogicModal(); });
++  mount.querySelectorAll(".ltab").forEach(btn => {
++    btn.addEventListener("click", () => {
++      const t = btn.dataset.ltab;
++      mount.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b === btn));
++      mount.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === t));
++    });
++  });
++}
+ 
+ window.openLogicModal = function(tabId){
+   closeOverviewCard();
+   closeModal();
+-  if(tabId){
+-    document.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b.dataset.ltab === tabId));
+-    document.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === tabId));
++  if(tabId && logicBackdrop){
++    logicBackdrop.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b.dataset.ltab === tabId));
++    logicBackdrop.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === tabId));
+   }
+   if(logicBackdrop){
+     logicBackdrop.classList.add("open");
+@@ -1525,15 +1802,6 @@ function closeLogicModal(){
+   }
+ }
+ if(btnOpenLogic) btnOpenLogic.addEventListener("click", () => openLogicModal());
+-if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
+-if(logicBackdrop) logicBackdrop.addEventListener("click", e => { if(e.target === logicBackdrop) closeLogicModal(); });
+-document.querySelectorAll(".ltab").forEach(btn => {
+-  btn.addEventListener("click", () => {
+-    const t = btn.dataset.ltab;
+-    document.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b === btn));
+-    document.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === t));
+-  });
+-});
+ window.jumpNodeFromLogic = function(nid){
+   closeLogicModal();
+   const n = NODES[nid];
+@@ -1548,8 +1816,43 @@ window.jumpConceptFromLogic = function(cid){
+ };
+ window.addEventListener("resize", fitToViewport);
+ 
+-updateCounts();
++async function unpackAtlasPayload(){
++  if(ATLAS_PAYLOAD_PLAIN) return ATLAS_PAYLOAD_PLAIN;
++  if(!ATLAS_PAYLOAD_GZ) return {};
++  if(typeof DecompressionStream === "undefined"){
++    throw new Error("当前浏览器不支持原生 DecompressionStream('gzip')，请升级浏览器或使用 render_flow.py --plain 生成明文版。");
++  }
++  const bin = atob(ATLAS_PAYLOAD_GZ);
++  const bytes = new Uint8Array(bin.length);
++  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
++  const ds = new DecompressionStream("gzip");
++  const readPromise = new Response(ds.readable).text();
++  const writer = ds.writable.getWriter();
++  writer.write(bytes);
++  writer.close();
++  return JSON.parse(await readPromise);
++}
++
+ fitToViewport();
++unpackAtlasPayload().then(data => {
++  LANES = data.LANES || [];
++  NODES = data.NODES || {};
++  CONCEPTS = data.CONCEPTS || [];
++  EDGES = data.EDGES || {};
++  SERVICES = data.SERVICES || {};
++  CAT_CONFIG = data.CAT_CONFIG || {};
++  CONFIG_STORE = data.CONFIG_STORE || {};
++  NODE_QUICK_MAP = data.NODE_QUICK_MAP || {};
++  buildSymbolIndex();
++  initLogicModal(data.LOGIC_HTML || "");
++  updateCounts();
++}).catch(err => {
++  console.error("[flow-atlas] payload unpack failed:", err);
++  const msg = document.createElement("div");
++  msg.style.cssText = "position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:200;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.12)";
++  msg.textContent = "数据解包失败：" + (err && err.message ? err.message : String(err));
++  document.body.appendChild(msg);
++});
+ </script>
+ </body>
+ </html>
+diff --git a/skills/flow-atlas/references/spec-schema.md b/skills/flow-atlas/references/spec-schema.md
+index 339f3ea..b1028c0 100644
+--- a/skills/flow-atlas/references/spec-schema.md
++++ b/skills/flow-atlas/references/spec-schema.md
+@@ -107,6 +107,8 @@
+ | `plain` | 推荐（实体/配置必填） | **大白话说明**（1~3 句人话讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
+ | `source`, `desc`, `inputs`, `outputs` | 否 | 事实源、技术职责说明、上下游文本（正文内符号自动转为可点击链接） |
+ | `configRef` / `configRefs[]` | 否（`config` 推荐） | 指向顶层 `configs{}` 的键名或键名列表，自动渲染为默认折叠、带元信息与一键复制的真实全量配置块 |
++| `quickConfigs[]` | 否 | 节点右上角统一快捷速查图标与概述卡快捷按钮绑定的 `configs{}` 键名列表；省略时 `render_flow.py` 自动从 `configRef(s)` 及关联 `config` 概念推导 |
++| `quickEnums[]` | 否 | 节点右上角统一快捷速查图标与概述卡快捷按钮绑定的 `enum` 概念 `id` 列表；省略时 `render_flow.py` 自动从关联 `enum` 概念推导。每节点仅 1 个统一角标且**默认隐藏 + 首次点击顶栏 `快捷图标` 时懒渲染**（零初始 SVG 体积与 DOM），点击打开「真实配置 / 关联枚举」双 Tab 速查弹窗 |
+ | `flow[]` | 否 | 处理步骤列表；向后兼容纯字符串，**存在循环/回调/分支嵌套时必须用结构化对象**（见下方「结构化 `flow[]` 与步骤数据样例」） |
+ | `pseudocode` | 否 | 与 `flow[]` 配套的**语言无关标准伪代码**；提供后在弹窗「处理步骤」标题右侧自动显示 **`[ 文本流程 \| 伪代码 ]`** 切换按钮 |
+ | `details[]`, `code` | 否 | 补充要点、真实 struct / 短代码或内联配置（超过 14 行或 700 字符亦自动折叠） |
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index bbfb71e..1cd05e7 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -3,8 +3,10 @@
+ Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
+ 
+ Usage:
+-  python3 render_flow.py <spec.json> <output.html>
++  python3 render_flow.py <spec.json> <output.html> [--plain]
+ """
++import base64
++import gzip
+ import html
+ import json
+ import math
+@@ -359,7 +361,7 @@ def compute_service_box(svc, nodes_by_id):
+     return min_x, min_y, max_x - min_x, max_y - min_y
+ 
+ 
+-def render(spec_path: Path, out_path: Path):
++def render(spec_path: Path, out_path: Path, plain: bool = False):
+     spec = json.loads(spec_path.read_text(encoding="utf-8"))
+     meta = spec["meta"]
+     lanes = spec.get("lanes", [])
+@@ -406,6 +408,11 @@ def render(spec_path: Path, out_path: Path):
+         '    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b"/></marker>',
+         '    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0891b2"/></marker>',
+         '    <marker id="arr-orange" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ea580c"/></marker>',
++        '    <g id="ico-nq" fill="none" stroke="#4338ca" stroke-width="1.55" stroke-linecap="round">'
++        '<line x1="-5" y1="-3.6" x2="5" y2="-3.6"/><circle cx="-1.5" cy="-3.6" r="1.5" fill="#eef2ff" stroke-width="1.35"/>'
++        '<line x1="-5" y1="0" x2="5" y2="0"/><circle cx="2" cy="0" r="1.5" fill="#eef2ff" stroke-width="1.35"/>'
++        '<circle cx="-4" cy="3.6" r="1.15" fill="#4338ca" stroke="none"/><line x1="-1.2" y1="3.6" x2="5" y2="3.6"/>'
++        '</g>',
+         '  </defs>',
+     ]
+ 
+@@ -565,6 +572,41 @@ def render(spec_path: Path, out_path: Path):
+             )
+ 
+     svg_parts.extend(edge_labels_svg)
++
++    # 5. Optional Node Quick Config + Enum corner icons (default-hidden via CSS, toggled by top-bar button)
++    enum_ids_set = {c["id"] for c in concepts_list if c.get("cat") == "enum" and c.get("id")}
++    node_quick_map = {}
++    for n in nodes_list:
++        nid = n["id"]
++        # Configs: explicit quickConfigs[] first, else auto-derive from node configRef/configRefs + linked config concepts
++        if "quickConfigs" in n:
++            cfgs = [k for k in (n.get("quickConfigs") or []) if k in configs_map]
++        else:
++            cfgs = []
++            if n.get("configRef") and n["configRef"] in configs_map:
++                cfgs.append(n["configRef"])
++            for k in n.get("configRefs") or []:
++                if k in configs_map and k not in cfgs:
++                    cfgs.append(k)
++            for c in concepts_list:
++                if c.get("cat") == "config" and nid in (c.get("nodes") or []):
++                    for k in ([c["configRef"]] if c.get("configRef") else []) + list(c.get("configRefs") or []):
++                        if k in configs_map and k not in cfgs:
++                            cfgs.append(k)
++        # Enums: explicit quickEnums[] first, else auto-derive from linked enum concepts
++        if "quickEnums" in n:
++            enms = [e for e in (n.get("quickEnums") or []) if e in enum_ids_set]
++        else:
++            enms = [c["id"] for c in concepts_list if c.get("cat") == "enum" and nid in (c.get("nodes") or [])]
++        cfgs = list(dict.fromkeys(cfgs))
++        enms = list(dict.fromkeys(enms))
++        if cfgs or enms:
++            node_quick_map[nid] = {"configs": cfgs, "enums": enms}
++
++    if node_quick_map:
++        # Single unified quick icon per node is lazy-rendered on first toggle click via <use href="#ico-nq"/>
++        svg_parts.append('  <g id="node-quick-icons"></g>')
++
+     svg_parts.append('</svg>')
+ 
+     # Dynamic HUD fragments
+@@ -587,24 +629,46 @@ def render(spec_path: Path, out_path: Path):
+     tpl = tpl_path.read_text(encoding="utf-8")
+ 
+     logic_btn_html, logic_modal_html = render_logic_explainers(logic_explainers, configs_map)
++    quick_toggle_btn = (
++        '<button class="btn" id="btn-toggle-quick-icons" '
++        'title="显隐节点右上角配置/枚举快捷图标（默认隐藏保持画布清爽）">快捷图标</button>'
++        if node_quick_map else ""
++    )
++
++    atlas_bundle = {
++        "LANES": lanes,
++        "NODES": nodes_by_id,
++        "CONCEPTS": concepts_list,
++        "EDGES": edges_map,
++        "SERVICES": services_map,
++        "CAT_CONFIG": cat_config,
++        "CONFIG_STORE": configs_map,
++        "NODE_QUICK_MAP": node_quick_map,
++        "LOGIC_HTML": logic_modal_html,
++    }
++    payload_json = json.dumps(atlas_bundle, ensure_ascii=False, separators=(",", ":"))
++    if plain:
++        payload_gz_b64 = ""
++        payload_plain_js = payload_json.replace("</", "<\\/")
++        compress_note = "plain"
++    else:
++        gz_bytes = gzip.compress(payload_json.encode("utf-8"), compresslevel=9, mtime=0)
++        payload_gz_b64 = base64.b64encode(gz_bytes).decode("ascii")
++        payload_plain_js = "null"
++        compress_note = f"gzip+b64 {len(payload_gz_b64)} B (from {len(payload_json.encode('utf-8'))} B)"
+ 
+     replacements = {
+         "__TITLE__": esc(meta.get("title", "Flow Atlas")),
+         "__LOGIC_BTN__": logic_btn_html,
+-        "__LOGIC_MODAL__": logic_modal_html,
++        "__QUICK_TOGGLE_BTN__": quick_toggle_btn,
+         "__SUBTITLE__": esc(meta.get("subtitle", "实体 · 配置 · ID · 流程全景视图")),
+         "__STAT_PILLS__": "\n    ".join(stat_pills_html),
+         "__LANE_FOCUS_BTNS__": "\n  ".join(lane_btns_html),
+         "__LEGEND_ITEMS__": "\n  ".join(legend_html),
+         "__SVG_CONTENT__": "\n".join(svg_parts),
+-        "__META_JSON__": json.dumps(meta, ensure_ascii=False),
+-        "__LANES_JSON__": json.dumps(lanes, ensure_ascii=False),
+-        "__NODES_JSON__": json.dumps(nodes_by_id, ensure_ascii=False),
+-        "__CONCEPTS_JSON__": json.dumps(concepts_list, ensure_ascii=False),
+-        "__EDGES_JSON__": json.dumps(edges_map, ensure_ascii=False),
+-        "__SERVICES_JSON__": json.dumps(services_map, ensure_ascii=False),
+-        "__CAT_CONFIG_JSON__": json.dumps(cat_config, ensure_ascii=False),
+-        "__CONFIGS_JSON__": json.dumps(configs_map, ensure_ascii=False),
++        "__META_JSON__": json.dumps(meta, ensure_ascii=False, separators=(",", ":")),
++        "__ATLAS_PAYLOAD_GZ__": payload_gz_b64,
++        "__ATLAS_PAYLOAD_PLAIN__": payload_plain_js,
+     }
+     out_html = tpl
+     for k, v in replacements.items():
+@@ -612,8 +676,9 @@ def render(spec_path: Path, out_path: Path):
+ 
+     out_path.parent.mkdir(parents=True, exist_ok=True)
+     out_path.write_text(out_html, encoding="utf-8")
++    out_bytes = len(out_html.encode("utf-8"))
+     print(
+-        f"Rendered {out_path} ({len(out_html)} bytes): "
++        f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
+         f"{len(lanes)} lanes, {len(services_list)} services, "
+         f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
+         f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
+@@ -621,7 +686,9 @@ def render(spec_path: Path, out_path: Path):
+ 
+ 
+ if __name__ == "__main__":
+-    if len(sys.argv) != 3:
+-        print("Usage: python3 render_flow.py <spec.json> <output.html>", file=sys.stderr)
++    args = [a for a in sys.argv[1:] if a != "--plain"]
++    plain_mode = "--plain" in sys.argv[1:]
++    if len(args) != 2:
++        print("Usage: python3 render_flow.py <spec.json> <output.html> [--plain]", file=sys.stderr)
+         sys.exit(2)
+-    render(Path(sys.argv[1]), Path(sys.argv[2]))
++    render(Path(args[0]), Path(args[1]), plain=plain_mode)
+diff --git a/skills/flow-atlas/scripts/validate_flow.py b/skills/flow-atlas/scripts/validate_flow.py
+index 1f95bb5..a5a0a7e 100644
+--- a/skills/flow-atlas/scripts/validate_flow.py
++++ b/skills/flow-atlas/scripts/validate_flow.py
+@@ -278,6 +278,21 @@ def validate(spec_path: Path):
+             if bad in str(n.get("entity", "")) or bad in str(n.get("subtitle", "")):
+                 errors.append(f"node {nid} contains forbidden canvas badge '{bad}' — move details into modal")
+         n_refs = _check_cfg_refs(f"node {nid}", n)
++        if "quickConfigs" in n:
++            if not isinstance(n["quickConfigs"], list):
++                errors.append(f"node {nid} 'quickConfigs' must be a list")
++            else:
++                for qk in n["quickConfigs"]:
++                    if qk not in configs:
++                        errors.append(f"node {nid} quickConfigs references unknown config key '{qk}'")
++        if "quickEnums" in n:
++            if not isinstance(n["quickEnums"], list):
++                errors.append(f"node {nid} 'quickEnums' must be a list")
++            else:
++                enum_id_pool = {c.get("id") for c in concepts if c.get("cat") == "enum"}
++                for qe in n["quickEnums"]:
++                    if qe not in enum_id_pool:
++                        errors.append(f"node {nid} quickEnums references unknown enum concept '{qe}'")
+         if n.get("kind") == "config":
+             if not str(n.get("source", "")).strip() and not n_refs:
+                 errors.append(f"config node {nid} missing 'source' (must specify concrete storage location)")
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index 7258a64..1b8d4a8 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -58,17 +58,29 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+ 
+     def test_example_spec_renders_standalone_html(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+-            out_html = Path(tmp) / "order-payment-flow.html"
+-            res = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_html))
+-            self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
+-            self.assertTrue(out_html.is_file())
+-            content = out_html.read_text(encoding="utf-8")
+-            self.assertIn("订单与支付数据流全景", content)
+-            self.assertIn("OrderDraft", content)
+-            self.assertIn("PaymentIntent", content)
+-            self.assertIn("核心逻辑解读", content)
+-            for placeholder in ("__TITLE__", "__SVG_CONTENT__", "__NODES_JSON__", "__CONFIGS_JSON__", "__LOGIC_EXPLAINERS_JSON__"):
+-                self.assertNotIn(placeholder, content, f"模板占位符未替换: {placeholder}")
++            out_gz = Path(tmp) / "order-payment-flow.html"
++            res_gz = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_gz))
++            self.assertEqual(res_gz.returncode, 0, f"stderr:\n{res_gz.stderr}\nstdout:\n{res_gz.stdout}")
++            self.assertTrue(out_gz.is_file())
++            content_gz = out_gz.read_text(encoding="utf-8")
++            self.assertIn("订单与支付数据流全景", content_gz)
++            self.assertIn("OrderDraft", content_gz)
++            self.assertIn("PaymentIntent", content_gz)
++            self.assertIn("btn-toggle-quick-icons", content_gz)
++            for placeholder in (
++                "__TITLE__",
++                "__SVG_CONTENT__",
++                "__QUICK_TOGGLE_BTN__",
++                "__ATLAS_PAYLOAD_GZ__",
++                "__ATLAS_PAYLOAD_PLAIN__",
++            ):
++                self.assertNotIn(placeholder, content_gz, f"模板占位符未替换: {placeholder}")
++
++            out_plain = Path(tmp) / "order-payment-flow-plain.html"
++            res_plain = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_plain), "--plain")
++            self.assertEqual(res_plain.returncode, 0, f"stderr:\n{res_plain.stderr}\nstdout:\n{res_plain.stdout}")
++            self.assertIn("核心逻辑解读", out_plain.read_text(encoding="utf-8"))
++            self.assertLess(out_gz.stat().st_size, out_plain.stat().st_size, "gzip 压缩模式输出体积应小于 --plain 明文模式")
+ 
+     def test_example_spec_exports_markdown_bundle(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+@@ -98,10 +110,12 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+         bad_overlap["nodes"][1]["y"] = bad_overlap["nodes"][0]["y"]
+         bad_overlap["nodes"][0]["subtitle"] = "[补]临时"
+ 
+-        # 2. Symbol alias collision + dangling configRef
++        # 2. Symbol alias collision + dangling configRef + dangling quickConfigs/quickEnums
+         bad_refs = copy.deepcopy(base)
+         bad_refs["concepts"][1]["alias"] = bad_refs["concepts"][0]["alias"]
+         bad_refs["nodes"][1]["configRef"] = "missing_config_key"
++        bad_refs["nodes"][2]["quickConfigs"] = ["missing_quick_cfg"]
++        bad_refs["nodes"][2]["quickEnums"] = ["missing_quick_enum"]
+ 
+         # 3. Edge crossing a non-endpoint node
+         bad_cross = copy.deepcopy(base)
+@@ -118,7 +132,11 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+         with tempfile.TemporaryDirectory() as tmp:
+             for name, payload, expected_tokens in (
+                 ("overlap.json", bad_overlap, ("nodes overlap", "forbidden canvas badge")),
+-                ("refs.json", bad_refs, ("symbol alias collision", "unknown configRef")),
++                (
++                    "refs.json",
++                    bad_refs,
++                    ("symbol alias collision", "unknown configRef", "unknown config key", "unknown enum concept"),
++                ),
+                 ("cross.json", bad_cross, ("crosses node 'order_draft'",)),
+             ):
+                 p = Path(tmp) / name

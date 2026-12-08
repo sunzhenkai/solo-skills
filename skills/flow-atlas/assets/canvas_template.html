@@ -555,6 +555,67 @@ svg{display:block; user-select:none}
   .modal-col-left{border-right:none; border-bottom:1px solid #e2e8f0}
   .hud-index{display:none}
 }
+
+/* Node quick Config + Enum corner icon (single unified badge, lazy-rendered & HIDDEN by default) */
+#node-quick-icons{opacity:0; pointer-events:none; transition:opacity .18s ease}
+#flow-svg.show-quick-icons #node-quick-icons{opacity:1; pointer-events:auto}
+.nq-btn{cursor:pointer; transition:filter .14s ease}
+.nq-btn:hover{filter:drop-shadow(0 2px 5px rgba(15,23,42,.24))}
+.nq-btn:hover .nq-bg{fill:#e0e7ff; stroke:#4338ca; stroke-width:1.5}
+.mini-quick-row{display:flex; gap:6px; flex-wrap:wrap; margin-top:2px}
+.mini-qbtn{
+  display:inline-flex; align-items:center; gap:4px; border-radius:7px; padding:3px 8px;
+  font-size:11px; font-weight:700; cursor:pointer; transition:all .14s; border:1px solid transparent;
+}
+.mini-qbtn.cfg{background:#fffbeb; border-color:#fcd34d; color:#b45309}
+.mini-qbtn.cfg:hover{background:#fef3c7; border-color:#d97706}
+.mini-qbtn.enm{background:#f0fdfa; border-color:#5eead4; color:#0f766e}
+.mini-qbtn.enm:hover{background:#ccfbf1; border-color:#0d9488}
+
+/* Quick Config & Enum Modal */
+.quick-backdrop{
+  position:fixed; inset:0; z-index:115;
+  background:rgba(15,23,42,0.44); backdrop-filter:blur(4px);
+  display:flex; align-items:center; justify-content:center;
+  opacity:0; pointer-events:none; transition:opacity .16s ease;
+}
+.quick-backdrop.open{opacity:1; pointer-events:auto}
+.quick-modal{
+  width:min(980px, 92vw); max-height:86vh;
+  background:#fff; border-radius:18px; border:1px solid #e2e8f0;
+  box-shadow:0 24px 64px rgba(15,23,42,0.24);
+  display:flex; flex-direction:column; overflow:hidden;
+  transform:translateY(10px) scale(.985); transition:transform .16s ease;
+}
+.quick-backdrop.open .quick-modal{transform:translateY(0) scale(1)}
+.quick-head{
+  padding:14px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+.quick-title-wrap{min-width:0; display:flex; flex-direction:column; gap:3px}
+.quick-title{font-family:var(--mono); font-size:15.5px; font-weight:800; color:var(--ink)}
+.quick-sub{font-size:12px; color:var(--muted)}
+.quick-tabs{
+  display:flex; align-items:center; gap:8px; padding:10px 20px;
+  border-bottom:1px solid #e2e8f0; background:#fff; flex-wrap:wrap;
+}
+.qtab{
+  display:inline-flex; align-items:center; gap:6px;
+  border:1px solid #cbd5e1; background:#f8fafc; color:var(--ink2);
+  border-radius:10px; padding:6px 13px; font-size:12.5px; font-weight:700;
+  cursor:pointer; transition:all .14s;
+}
+.qtab:hover{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
+.qtab.active.cfg{background:#d97706; border-color:#d97706; color:#fff}
+.qtab.active.enm{background:#0f766e; border-color:#0f766e; color:#fff}
+.quick-body{flex:1; min-height:0; overflow-y:auto; padding:16px 20px; background:#fafcff}
+.q-enum-card{
+  background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:13px 15px;
+  margin-bottom:12px; box-shadow:0 2px 6px rgba(15,23,42,0.03);
+}
+.q-enum-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap}
+.q-enum-name{font-family:var(--mono); font-size:14px; font-weight:800; color:#0f766e}
+.q-enum-alias{font-family:var(--mono); font-size:11.5px; color:#64748b; margin-left:6px}
 </style>
 </head>
 <body>
@@ -580,6 +641,7 @@ svg{display:block; user-select:none}
   <button class="btn" id="btn-zoom-in" title="放大">＋</button>
   <button class="btn" id="btn-fit">全图</button>
   __LOGIC_BTN__
+  __QUICK_TOGGLE_BTN__
   <button class="btn toggle-active" id="btn-toggle-services" title="显示或隐藏服务/模块虚线边界">隐藏服务</button>
 </div>
 
@@ -620,6 +682,23 @@ svg{display:block; user-select:none}
   <div class="mini-body" id="mini-body" title="点击放大为完整弹窗"></div>
 </div>
 
+<div class="quick-backdrop" id="quick-backdrop" aria-hidden="true">
+  <div class="quick-modal" role="dialog" aria-modal="true">
+    <div class="quick-head">
+      <div class="quick-title-wrap">
+        <div class="quick-title" id="quick-title"></div>
+        <div class="quick-sub" id="quick-sub"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="quick-open-node">节点完整详情 ↗</button>
+        <button class="btn-close" id="quick-close" title="关闭 (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="quick-tabs" id="quick-tabs"></div>
+    <div class="quick-body" id="quick-body"></div>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-header">
@@ -643,16 +722,19 @@ svg{display:block; user-select:none}
   </div>
 </div>
 
-__LOGIC_MODAL__
+<div id="logic-mount"></div>
 <script>
 const META = __META_JSON__;
-const LANES = __LANES_JSON__;
-const NODES = __NODES_JSON__;
-const CONCEPTS = __CONCEPTS_JSON__;
-const EDGES = __EDGES_JSON__;
-const SERVICES = __SERVICES_JSON__;
-const CAT_CONFIG = __CAT_CONFIG_JSON__;
-const CONFIG_STORE = __CONFIGS_JSON__;
+const ATLAS_PAYLOAD_GZ = "__ATLAS_PAYLOAD_GZ__";
+const ATLAS_PAYLOAD_PLAIN = __ATLAS_PAYLOAD_PLAIN__;
+let LANES = [];
+let NODES = {};
+let CONCEPTS = [];
+let EDGES = {};
+let SERVICES = {};
+let CAT_CONFIG = {};
+let CONFIG_STORE = {};
+let NODE_QUICK_MAP = {};
 
 const KIND_LABELS = {
   entity: "核心实体", config: "配置 / 词表", process: "处理逻辑", hub: "共享枢纽",
@@ -766,6 +848,8 @@ function escHtml(s){
 
 const allSymbols = new Map();
 const STOP_ALIAS = new Set(["id", "txt", "go", "php", "proto", "html", "conf", "yaml", "yml", "key", "value", "type", "status", "name", "url", "code", "json", "mysql", "mongo", "apollo", "config", "option", "final", "raw", "map"]);
+let symbolRegex = null;
+
 function registerAliasTokens(aliasStr, target){
   if(!aliasStr) return;
   const tokens = aliasStr.match(/[A-Za-z][A-Za-z0-9_.-]{2,}/g) || [];
@@ -779,24 +863,27 @@ function registerAliasTokens(aliasStr, target){
     });
   });
 }
-CONCEPTS.forEach(c => {
-  const target = { type: "concept", id: c.id };
-  if(c.name) allSymbols.set(c.name, target);
-  if(c.name && c.name.includes("(")){
-    const base = c.name.split("(")[0].trim();
-    if(base.length >= 3 && !allSymbols.has(base)) allSymbols.set(base, target);
-  }
-  // transform 卡片的 alias 为描述性流程/对比摘要，不拆词抢注为全局符号
-  if(c.cat !== "transform") registerAliasTokens(c.alias, target);
-});
-Object.entries(NODES).forEach(([nid, n]) => {
-  if(n.entity && !allSymbols.has(n.entity)) allSymbols.set(n.entity, { type: "node", id: nid });
-});
 
-const symKeys = Array.from(allSymbols.keys()).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
-const symbolRegex = symKeys.length
-  ? new RegExp("(?<![A-Za-z0-9_])(" + symKeys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![A-Za-z0-9_])", "g")
-  : null;
+function buildSymbolIndex(){
+  allSymbols.clear();
+  CONCEPTS.forEach(c => {
+    const target = { type: "concept", id: c.id };
+    if(c.name) allSymbols.set(c.name, target);
+    if(c.name && c.name.includes("(")){
+      const base = c.name.split("(")[0].trim();
+      if(base.length >= 3 && !allSymbols.has(base)) allSymbols.set(base, target);
+    }
+    // transform 卡片的 alias 为描述性流程/对比摘要，不拆词抢注为全局符号
+    if(c.cat !== "transform") registerAliasTokens(c.alias, target);
+  });
+  Object.entries(NODES).forEach(([nid, n]) => {
+    if(n.entity && !allSymbols.has(n.entity)) allSymbols.set(n.entity, { type: "node", id: nid });
+  });
+  const symKeys = Array.from(allSymbols.keys()).filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
+  symbolRegex = symKeys.length
+    ? new RegExp("(?<![A-Za-z0-9_])(" + symKeys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![A-Za-z0-9_])", "g")
+    : null;
+}
 
 function linkifyText(text){
   const escaped = escHtml(text);
@@ -1419,6 +1506,17 @@ function showOverviewCard(type, id){
     const ioParts = [];
     if(info.inputs) ioParts.push("入: " + info.inputs);
     if(info.outputs) ioParts.push("出: " + info.outputs);
+    const qmOv = NODE_QUICK_MAP[id];
+    if(qmOv && ((qmOv.configs && qmOv.configs.length) || (qmOv.enums && qmOv.enums.length))){
+      let qBtns = "";
+      if(qmOv.configs && qmOv.configs.length){
+        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openQuickModal('${id}','config')">⚙ 真实配置 (${qmOv.configs.length})</button>`;
+      }
+      if(qmOv.enums && qmOv.enums.length){
+        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openQuickModal('${id}','enum')">☰ 关联枚举 (${qmOv.enums.length})</button>`;
+      }
+      bodyHtml += `<div class="mini-quick-row">${qBtns}</div>`;
+    }
     footLeft = ioParts.join(" · ") || "节点概览";
   } else if(type === "edge"){
     const info = EDGES[id];
@@ -1496,21 +1594,200 @@ if(toggleSvcBtn){
   });
 }
 
+let quickIconsBuilt = false;
+function ensureQuickIconsBuilt(){
+  if(quickIconsBuilt) return;
+  const host = document.getElementById("node-quick-icons");
+  if(!host) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const frag = document.createDocumentFragment();
+  Object.entries(NODE_QUICK_MAP).forEach(([nid, qm]) => {
+    const n = NODES[nid];
+    if(!n) return;
+    const nCfg = (qm.configs || []).length;
+    const nEnm = (qm.enums || []).length;
+    if(!nCfg && !nEnm) return;
+    const compact = n.h <= 40;
+    const sz = compact ? 15 : 18;
+    const rx = compact ? 4 : 5;
+    const sc = compact ? 0.62 : 0.74;
+    const x0 = n.x + n.w - sz - 3;
+    const y0 = n.y - Math.floor(sz / 2);
+    const tipParts = [];
+    if(nCfg) tipParts.push(`配置 ${nCfg} 份`);
+    if(nEnm) tipParts.push(`枚举 ${nEnm} 个`);
+
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "nq-btn");
+    g.dataset.nqNode = nid;
+
+    const title = document.createElementNS(NS, "title");
+    title.textContent = `快捷查看 ${tipParts.join(" · ")}`;
+    g.appendChild(title);
+
+    const rect = document.createElementNS(NS, "rect");
+    rect.setAttribute("class", "nq-bg");
+    rect.setAttribute("x", String(x0));
+    rect.setAttribute("y", String(y0));
+    rect.setAttribute("width", String(sz));
+    rect.setAttribute("height", String(sz));
+    rect.setAttribute("rx", String(rx));
+    rect.setAttribute("fill", "#eef2ff");
+    rect.setAttribute("stroke", "#4f46e5");
+    rect.setAttribute("stroke-width", "1.15");
+    g.appendChild(rect);
+
+    const use = document.createElementNS(NS, "use");
+    use.setAttribute("href", "#ico-nq");
+    use.setAttribute("transform", `translate(${(x0 + sz / 2).toFixed(1)},${(y0 + sz / 2).toFixed(1)}) scale(${sc})`);
+    g.appendChild(use);
+
+    g.addEventListener("click", e => {
+      if(moved) return;
+      e.stopPropagation();
+      openQuickModal(nid);
+    });
+    frag.appendChild(g);
+  });
+  host.appendChild(frag);
+  quickIconsBuilt = true;
+}
+
+const toggleQuickBtn = document.getElementById("btn-toggle-quick-icons");
+if(toggleQuickBtn){
+  toggleQuickBtn.addEventListener("click", () => {
+    ensureQuickIconsBuilt();
+    const shown = svgRoot.classList.toggle("show-quick-icons");
+    toggleQuickBtn.classList.toggle("toggle-active", shown);
+    toggleQuickBtn.textContent = shown ? "隐藏图标" : "快捷图标";
+  });
+}
+
+const quickBackdrop = document.getElementById("quick-backdrop");
+const quickTitleEl = document.getElementById("quick-title");
+const quickSubEl = document.getElementById("quick-sub");
+const quickTabsEl = document.getElementById("quick-tabs");
+const quickBodyEl = document.getElementById("quick-body");
+const quickOpenNodeBtn = document.getElementById("quick-open-node");
+const quickCloseBtn = document.getElementById("quick-close");
+let quickState = { nodeId: null, tab: "config" };
+
+function renderQuickTabBody(){
+  const nid = quickState.nodeId;
+  const info = NODES[nid];
+  const qm = NODE_QUICK_MAP[nid] || { configs: [], enums: [] };
+  if(!info) return;
+  let html = info.plain ? renderPlainBox(info.plain) : "";
+  if(quickState.tab === "config"){
+    const cfgs = (qm.configs || []).filter(k => CONFIG_STORE[k]);
+    if(!cfgs.length){
+      html += `<div class="sec-val" style="color:var(--muted)">该节点无独立配置表。</div>`;
+    } else {
+      cfgs.forEach(k => {
+        const entry = CONFIG_STORE[k];
+        const lines = String(entry.content || "").split("\n").length;
+        html += renderCfgFoldHtml(entry, { storeKey: k, open: cfgs.length === 1 && lines <= 45 });
+      });
+    }
+  } else {
+    const enums = (qm.enums || []).map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
+    if(!enums.length){
+      html += `<div class="sec-val" style="color:var(--muted)">该节点无关联枚举。</div>`;
+    } else {
+      enums.forEach(c => {
+        const rows = (c.values || []).map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${linkifyText(v[2] || "")}</td></tr>`).join("");
+        html += `<div class="q-enum-card">
+          <div class="q-enum-head">
+            <div><span class="q-enum-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-enum-alias">${escHtml(c.alias)}</span>` : ""}</div>
+            <button class="rel-hl-btn" onclick="closeQuickModal(); navigateTo('concept','${c.id}')">完整概念卡 ↗</button>
+          </div>
+          ${c.plain ? renderPlainBox(c.plain, true) : ""}
+          ${c.source ? `<div class="mini-src" style="margin-bottom:8px">${escHtml(c.source)}</div>` : ""}
+          <table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
+        </div>`;
+      });
+    }
+  }
+  quickBodyEl.innerHTML = html;
+  hydrateOpenFolds(quickBodyEl);
+}
+
+window.openQuickModal = function(nodeId, tab = "config"){
+  const info = NODES[nodeId];
+  if(!info) return;
+  closeOverviewCard();
+  closeModal();
+  closeLogicModal();
+  clearActiveVisuals();
+  const nEl = document.querySelector(`.node[data-id="${nodeId}"]`);
+  if(nEl) nEl.classList.add("active");
+  const qm = NODE_QUICK_MAP[nodeId] || { configs: [], enums: [] };
+  const nCfg = (qm.configs || []).filter(k => CONFIG_STORE[k]).length;
+  const nEnm = (qm.enums || []).length;
+  quickState = { nodeId, tab: (tab === "enum" && nEnm) || !nCfg ? "enum" : "config" };
+  quickTitleEl.textContent = `${info.entity} · 快捷配置与枚举`;
+  quickSubEl.textContent = `${info.name || ""}${info.source ? "  |  " + info.source : ""}`;
+  let tabsHtml = "";
+  if(nCfg) tabsHtml += `<button class="qtab cfg${quickState.tab === "config" ? " active" : ""}" data-qtab="config">⚙ 真实全量配置 (${nCfg})</button>`;
+  if(nEnm) tabsHtml += `<button class="qtab enm${quickState.tab === "enum" ? " active" : ""}" data-qtab="enum">☰ 关联枚举字典 (${nEnm})</button>`;
+  quickTabsEl.innerHTML = tabsHtml;
+  quickTabsEl.querySelectorAll(".qtab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      quickState.tab = btn.dataset.qtab;
+      quickTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b === btn));
+      renderQuickTabBody();
+    });
+  });
+  renderQuickTabBody();
+  quickBackdrop.classList.add("open");
+  quickBackdrop.setAttribute("aria-hidden", "false");
+};
+
+window.closeQuickModal = function(){
+  if(!quickBackdrop) return;
+  quickBackdrop.classList.remove("open");
+  quickBackdrop.setAttribute("aria-hidden", "true");
+};
+
+if(quickCloseBtn) quickCloseBtn.addEventListener("click", closeQuickModal);
+if(quickBackdrop) quickBackdrop.addEventListener("click", e => { if(e.target === quickBackdrop) closeQuickModal(); });
+if(quickOpenNodeBtn) quickOpenNodeBtn.addEventListener("click", () => {
+  const nid = quickState.nodeId;
+  closeQuickModal();
+  if(nid) navigateTo("node", nid);
+});
+
 backdrop.addEventListener("click", e => { if(e.target === backdrop) closeModal(); });
 document.getElementById("btn-close-modal").addEventListener("click", closeModal);
-window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); } });
+window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); closeQuickModal(); } });
 
-// Core Logic Explainer modal logic
-const logicBackdrop = document.getElementById("logic-backdrop");
+// Core Logic Explainer modal logic (mounted lazily after payload unpack)
+let logicBackdrop = null;
 const btnOpenLogic = document.getElementById("btn-open-logic");
-const btnCloseLogic = document.getElementById("btn-close-logic");
+
+function initLogicModal(logicHtml){
+  const mount = document.getElementById("logic-mount");
+  if(!mount || !logicHtml) return;
+  mount.innerHTML = logicHtml;
+  logicBackdrop = document.getElementById("logic-backdrop");
+  const btnCloseLogic = document.getElementById("btn-close-logic");
+  if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
+  if(logicBackdrop) logicBackdrop.addEventListener("click", e => { if(e.target === logicBackdrop) closeLogicModal(); });
+  mount.querySelectorAll(".ltab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.ltab;
+      mount.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b === btn));
+      mount.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === t));
+    });
+  });
+}
 
 window.openLogicModal = function(tabId){
   closeOverviewCard();
   closeModal();
-  if(tabId){
-    document.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b.dataset.ltab === tabId));
-    document.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === tabId));
+  if(tabId && logicBackdrop){
+    logicBackdrop.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b.dataset.ltab === tabId));
+    logicBackdrop.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === tabId));
   }
   if(logicBackdrop){
     logicBackdrop.classList.add("open");
@@ -1525,15 +1802,6 @@ function closeLogicModal(){
   }
 }
 if(btnOpenLogic) btnOpenLogic.addEventListener("click", () => openLogicModal());
-if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
-if(logicBackdrop) logicBackdrop.addEventListener("click", e => { if(e.target === logicBackdrop) closeLogicModal(); });
-document.querySelectorAll(".ltab").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const t = btn.dataset.ltab;
-    document.querySelectorAll(".ltab").forEach(b => b.classList.toggle("active", b === btn));
-    document.querySelectorAll(".lpanel").forEach(p => p.classList.toggle("active", p.dataset.lpanel === t));
-  });
-});
 window.jumpNodeFromLogic = function(nid){
   closeLogicModal();
   const n = NODES[nid];
@@ -1548,8 +1816,43 @@ window.jumpConceptFromLogic = function(cid){
 };
 window.addEventListener("resize", fitToViewport);
 
-updateCounts();
+async function unpackAtlasPayload(){
+  if(ATLAS_PAYLOAD_PLAIN) return ATLAS_PAYLOAD_PLAIN;
+  if(!ATLAS_PAYLOAD_GZ) return {};
+  if(typeof DecompressionStream === "undefined"){
+    throw new Error("当前浏览器不支持原生 DecompressionStream('gzip')，请升级浏览器或使用 render_flow.py --plain 生成明文版。");
+  }
+  const bin = atob(ATLAS_PAYLOAD_GZ);
+  const bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream("gzip");
+  const readPromise = new Response(ds.readable).text();
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  return JSON.parse(await readPromise);
+}
+
 fitToViewport();
+unpackAtlasPayload().then(data => {
+  LANES = data.LANES || [];
+  NODES = data.NODES || {};
+  CONCEPTS = data.CONCEPTS || [];
+  EDGES = data.EDGES || {};
+  SERVICES = data.SERVICES || {};
+  CAT_CONFIG = data.CAT_CONFIG || {};
+  CONFIG_STORE = data.CONFIG_STORE || {};
+  NODE_QUICK_MAP = data.NODE_QUICK_MAP || {};
+  buildSymbolIndex();
+  initLogicModal(data.LOGIC_HTML || "");
+  updateCounts();
+}).catch(err => {
+  console.error("[flow-atlas] payload unpack failed:", err);
+  const msg = document.createElement("div");
+  msg.style.cssText = "position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:200;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.12)";
+  msg.textContent = "数据解包失败：" + (err && err.message ? err.message : String(err));
+  document.body.appendChild(msg);
+});
 </script>
 </body>
 </html>

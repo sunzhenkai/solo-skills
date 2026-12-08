@@ -44,11 +44,11 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由�
 
 ```bash
 python3 <skill-dir>/scripts/validate_flow.py .tmp/<slug>.spec.json
-python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html
+python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html [--plain]
 ```
 
-- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
-- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及顶栏「核心逻辑解读 ✦」弹窗。
+- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickConfigs`/`quickEnums`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
+- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、节点统一快捷速查图标与双 Tab 弹窗（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickConfigs[]`/`quickEnums[]`）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
 
 ### 4. 交付、知识导出与验收
 
