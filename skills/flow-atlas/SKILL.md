@@ -53,10 +53,10 @@ python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.htm
 ### 4. 交付、知识导出与验收
 
 1. **脚本退出码**：确认 `validate_flow.py` 与 `render_flow.py` 均以退出码 0 完成（0 ERROR、0 符号冲突），输出 HTML 非空且完整包含全部泳道、服务、节点、连线、概念、配置与逻辑解读 Tab。
-2. **可选 Markdown 知识导出**：当用户要求同步归档到 Markdown 知识库（如 Obsidian / Karpathy 风格 wiki）时，从同一份 `flow-spec.json` 一键生成原子实体页 + 主题综合页 + `manifest.json`：
+2. **可选 Markdown 知识导出**：当用户要求同步归档为 Markdown 文档或知识库（如 Git 仓文档 / Obsidian）时，从同一份 `flow-spec.json` 一键生成 `INDEX.md` + 原子实体页 + 主题综合页：
    ```bash
-   python3 <skill-dir>/scripts/export_md.py .tmp/<slug>.spec.json .tmp/<slug>-wiki \
-     --domain <domain/subdomain> [--space default] [--mode direct]
+   python3 <skill-dir>/scripts/export_md.py .tmp/<slug>.spec.json .tmp/<slug>-docs \
+     [--prefix <slug>] [--link-style md|wiki]
    ```
 3. **增量迭代**：优先修改 `flow-spec.json` 并重新编译；若确需手工调整生成 HTML，新增 DOM 放在内联 `<script>` 之前，或将脚本块置于 `</body>` 前，确保初始化时全部 DOM 节点就绪。
 4. **运行时与截图肉眼验收**（交互页面必做）：

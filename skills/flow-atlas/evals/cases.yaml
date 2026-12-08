@@ -9,7 +9,7 @@ cases:
       must:
         - validate_flow.py 退出码为 0，无节点重叠、无连线穿节点、无符号别名冲突。
         - render_flow.py 输出单文件 HTML，内嵌全部泳道、服务、节点、连线、概念、配置与逻辑解读 Tab 数据。
-        - export_md.py 生成原子实体页、主题综合页与有效 manifest.json。
+        - export_md.py 生成 INDEX.md、原子实体页与主题综合页，且交叉链接指向真实文件。
 
   - id: reject-broken-spec
     kind: core

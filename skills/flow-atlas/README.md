@@ -9,7 +9,7 @@
 - **全连线可点击与圆角路由**：自动生成二次贝塞尔圆角折线与 16px 点击热区，点击连线查看输入/输出、嵌套转换步骤与标准中文伪代码。
 - **渐进式阅读体验**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶大白话 `plain`），点击「展开详情 ⤢」放大为居中双栏弹窗，支持全文及代码块内符号自动互跳与返回栈。
 - **去重全量折叠配置与核心逻辑解读**：顶层 `configs{}` 去重存放真实全量配置并渲染为带一键复制的可折叠卡片；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、白板推演与常见误区。
-- **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、标题压字、悬空引用与符号别名冲突；`export_md.py` 可从同一份 spec 一键导出原子实体页、综合页与 `manifest.json`。
+- **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、标题压字、悬空引用与符号别名冲突；`export_md.py` 可从同一份 spec 一键导出 `INDEX.md`、原子实体页与主题综合页（支持标准 Markdown 相对链接或 `[[wikilink]]`）。
 
 ## 安装
 
@@ -31,7 +31,7 @@ skills/flow-atlas/
 ├── scripts/
 │   ├── validate_flow.py          # spec 机械校验器（纯 Python 3 标准库）
 │   ├── render_flow.py            # spec → 单文件交互 HTML 编译器
-│   └── export_md.py              # spec → Markdown 知识包 + manifest 导出器
+│   └── export_md.py              # spec → 通用 Markdown 文档包（INDEX + 实体页 + 综合页）导出器
 ├── assets/
 │   └── canvas_template.html      # 零外部依赖的单页 HTML/CSS/JS 模板
 ├── examples/
@@ -53,9 +53,8 @@ python3 scripts/validate_flow.py examples/order-payment-flow.spec.json
 # 2. 编译为单文件交互 HTML（用任意浏览器打开即可浏览）
 python3 scripts/render_flow.py examples/order-payment-flow.spec.json /tmp/order-payment-flow.html
 
-# 3. 可选：导出 Markdown 知识包与 manifest.json
-python3 scripts/export_md.py examples/order-payment-flow.spec.json /tmp/order-payment-wiki \
-  --domain payments/checkout
+# 3. 可选：导出独立可浏览的 Markdown 文档包（默认标准相对链接；Obsidian 可加 --link-style wiki）
+python3 scripts/export_md.py examples/order-payment-flow.spec.json /tmp/order-payment-docs
 ```
 
 ## 运行测试

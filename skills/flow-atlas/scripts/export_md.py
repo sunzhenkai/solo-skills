@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-Export a flow-spec.json into a Karpathy-aligned Markdown knowledge bundle + ingest manifest:
-- Independent atomic `entity` pages (one canonical proper noun per file)
-- Domain `synthesis` / `comparison` pages (flows, configs, transforms, IDs/enums, services)
-  cross-linking atomic entities via [[wikilink]]
-- Symmetric knowledge-domain pyramid `archive_folder` + `target_path` (2-4 levels)
-  with content nature ("knowledge") stored in `tags` rather than directory roots.
+Export a flow-spec.json into a standalone Markdown documentation bundle:
+- INDEX.md overview linking all synthesis pages and atomic entity pages
+- entities/<slug>.md atomic entity pages (one canonical entity per file)
+- Topic synthesis pages (configs, transforms, IDs/enums, services & flows, core logic)
+  cross-linking atomic entities via standard Markdown links (default) or [[wikilinks]].
 
 Usage:
-  python3 export_md.py <spec.json> <output_dir> --domain <domain/subdomain> [--space default] [--mode direct|full]
+  python3 export_md.py <spec.json> <output_dir> [--prefix <slug>] [--link-style md|wiki]
 """
 import argparse
 import json
@@ -22,6 +21,15 @@ def kebab_slug(name: str) -> str:
     s = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", base)
     s = re.sub(r"[^a-zA-Z0-9]+", "-", s).strip("-").lower()
     return s or "item"
+
+
+def default_prefix(spec_path: Path) -> str:
+    name = spec_path.name
+    for suffix in (".spec.json", ".json"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return kebab_slug(name) or "flow"
 
 
 def yaml_list(items: list[str]) -> str:
@@ -40,7 +48,6 @@ def build_frontmatter(title: str, page_type: str, tags: list[str], desc: str, al
         f"date: {today}",
         f"description: {json.dumps(desc[:140], ensure_ascii=False)}",
         f"tags: {yaml_list(tags)}",
-        "confidence: medium",
     ]
     if aliases:
         lines.append(f"aliases: {yaml_list(aliases)}")
@@ -48,28 +55,28 @@ def build_frontmatter(title: str, page_type: str, tags: list[str], desc: str, al
     return "\n".join(lines)
 
 
-def linkify_entities(text: str, entity_links: dict[str, str]) -> str:
+def linkify_entities(text: str, entity_links: dict[str, str], link_style: str = "md") -> str:
     if not text or not entity_links:
         return text
     keys = sorted(entity_links.keys(), key=len, reverse=True)
     pat = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(k) for k in keys) + r")(?![A-Za-z0-9_])")
-    return pat.sub(lambda m: f"[[{entity_links[m.group(1)]}|{m.group(1)}]]", text)
+    if link_style == "wiki":
+        return pat.sub(lambda m: f"[[{entity_links[m.group(1)].removesuffix('.md')}|{m.group(1)}]]", text)
+    return pat.sub(lambda m: f"[{m.group(1)}]({entity_links[m.group(1)]})", text)
 
 
-
-
-def format_flow_md(flow: list, entity_links: dict[str, str]) -> list[str]:
+def format_flow_md(flow: list, entity_links: dict[str, str], link_style: str) -> list[str]:
     """Render both flat string and structured nested {depth, tag, text, sample} flow lists."""
     out: list[str] = []
     top_idx = 0
     for step in flow or []:
         if isinstance(step, str):
             top_idx += 1
-            out.append(f"{top_idx}. {linkify_entities(step, entity_links)}")
+            out.append(f"{top_idx}. {linkify_entities(step, entity_links, link_style)}")
         elif isinstance(step, dict):
             depth = max(0, min(3, int(step.get("depth", 0))))
             tag = f"**[{step['tag']}]** " if step.get("tag") else ""
-            text = linkify_entities(str(step.get("text", "")), entity_links)
+            text = linkify_entities(str(step.get("text", "")), entity_links, link_style)
             if depth == 0:
                 top_idx += 1
                 out.append(f"{top_idx}. {tag}{text}")
@@ -89,15 +96,13 @@ def format_flow_md(flow: list, entity_links: dict[str, str]) -> list[str]:
     return out
 
 
-def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mode: str) -> None:
-    domain = domain.strip().strip("/")
-    parts = domain.split("/")
-    if not (2 <= len(parts) <= 4) or not all(re.match(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", p) for p in parts):
-        raise ValueError(f"--domain must be a 2-4 level lowercase kebab-case path, got: {domain}")
+def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, link_style: str = "md") -> None:
+    slug_prefix = kebab_slug(prefix) if prefix else default_prefix(spec_path)
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     meta = spec.get("meta", {})
     title = meta.get("title", "Flow Atlas")
+    subtitle = meta.get("subtitle", "")
     nodes = spec.get("nodes", [])
     edges = spec.get("edges", [])
     services = spec.get("services", [])
@@ -106,20 +111,24 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
     nodes_by_id = {n["id"]: n for n in nodes}
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    manifest: list[dict] = []
-    entity_links: dict[str, str] = {}
+    entities_dir = out_dir / "entities"
 
     entities = [c for c in concepts if c.get("cat") == "entity"]
+    entity_links: dict[str, str] = {}
     for ent in entities:
         slug = kebab_slug(ent["name"])
-        entity_links[ent["name"]] = f"{domain}/{slug}"
+        entity_links[ent["name"]] = f"entities/{slug}.md"
 
-    base_tags = ["knowledge", parts[-1]]
+    base_tags = ["flow-atlas", slug_prefix]
+    entity_entries: list[tuple[str, str, str]] = []
+    synthesis_entries: list[tuple[str, str]] = []
 
     # 1. Atomic entity pages
+    if entities:
+        entities_dir.mkdir(parents=True, exist_ok=True)
     for ent in entities:
         slug = kebab_slug(ent["name"])
-        fname = f"entity-{slug}.md"
+        rel_path = f"entities/{slug}.md"
         aliases = [a.strip() for a in re.split(r"[/·,]", ent.get("alias", "")) if a.strip()]
         fm = build_frontmatter(ent["name"], "entity", base_tags + ["entity"], ent.get("desc", ent["name"]), aliases)
         rel_nodes = [
@@ -142,47 +151,14 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
             body.append(f"## 结构定义\n\n```\n{ent['code']}\n```\n")
         if rel_nodes:
             body.append("## 涉及流程环节\n\n" + "\n".join(rel_nodes) + "\n")
-        fpath = out_dir / fname
-        fpath.write_text("\n".join(body), encoding="utf-8")
-        item = {
-            "space_id": space_id,
-            "file": str(fpath.resolve()),
-            "filename": f"{slug}.md",
-            "title": ent["name"],
-            "archive_folder": domain,
-            "mode": mode,
-            "page_type": "entity",
-            "tags": base_tags + ["entity"],
-        }
-        if mode == "direct":
-            item["target_path"] = f"wiki/{domain}/{slug}.md"
-            item["on_conflict"] = "update"
-        else:
-            item["hints"] = {"page_type": "entity", "target_folder": domain, "tags": base_tags + ["entity"]}
-        manifest.append(item)
+        (out_dir / rel_path).write_text("\n".join(body), encoding="utf-8")
+        entity_entries.append((ent["name"], rel_path, ent.get("plain") or ent.get("desc", "")))
 
-    def write_synthesis(slug: str, page_title: str, page_type: str, sections: list[str], extra_tags: list[str], sub_folder: str = ""):
-        folder = f"{domain}/{sub_folder}".strip("/") if sub_folder else domain
+    def write_synthesis(slug: str, page_title: str, sections: list[str], extra_tags: list[str]) -> None:
         fname = f"{slug}.md"
-        fm = build_frontmatter(page_title, page_type, base_tags + extra_tags, f"{title}：{page_title}")
-        fpath = out_dir / fname
-        fpath.write_text(fm + f"\n# {page_title}\n\n" + "\n".join(sections), encoding="utf-8")
-        item = {
-            "space_id": space_id,
-            "file": str(fpath.resolve()),
-            "filename": fname,
-            "title": page_title,
-            "archive_folder": folder,
-            "mode": mode,
-            "page_type": page_type,
-            "tags": base_tags + extra_tags,
-        }
-        if mode == "direct":
-            item["target_path"] = f"wiki/{folder}/{fname}"
-            item["on_conflict"] = "update"
-        else:
-            item["hints"] = {"page_type": page_type, "target_folder": folder, "tags": base_tags + extra_tags}
-        manifest.append(item)
+        fm = build_frontmatter(page_title, "synthesis", base_tags + extra_tags, f"{title}：{page_title}")
+        (out_dir / fname).write_text(fm + f"\n# {page_title}\n\n" + "\n".join(sections), encoding="utf-8")
+        synthesis_entries.append((page_title, fname))
 
     # 2. Configs catalog synthesis
     configs = [c for c in concepts if c.get("cat") == "config"]
@@ -195,7 +171,7 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
             secs.append(f"- **存放位置**：`{cfg.get('source', '待核实')}`")
             if cfg.get("alias"):
                 secs.append(f"- **别名**：`{cfg['alias']}`")
-            secs.append(f"- **说明**：{linkify_entities(cfg.get('desc', ''), entity_links)}\n")
+            secs.append(f"- **说明**：{linkify_entities(cfg.get('desc', ''), entity_links, link_style)}\n")
             refs = ([cfg["configRef"]] if cfg.get("configRef") else []) + list(cfg.get("configRefs") or [])
             for rk in refs:
                 entry = configs_store.get(rk)
@@ -204,7 +180,7 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
                     secs.append(f"<details><summary>{entry.get('title', rk)}</summary>\n\n```{lang}\n{entry['content']}\n```\n\n</details>\n")
             if cfg.get("code"):
                 secs.append(f"<details><summary>{cfg['name']} 完整配置</summary>\n\n```json\n{cfg['code']}\n```\n\n</details>\n")
-        write_synthesis(f"{parts[-1]}-configs-catalog", f"{title}：配置存放与数据样例总览", "synthesis", secs, ["config"])
+        write_synthesis(f"{slug_prefix}-configs-catalog", f"{title}：配置存放与数据样例总览", secs, ["config"])
 
     # 3. Transforms & mappings synthesis
     transforms = [c for c in concepts if c.get("cat") == "transform"]
@@ -217,11 +193,11 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
             if tr.get("source"):
                 secs.append(f"- **代码/规则位置**：`{tr['source']}`")
             if tr.get("why"):
-                secs.append(f"- **演进背景**：{linkify_entities(tr['why'], entity_links)}")
-            secs.append(f"- **规则说明**：{linkify_entities(tr.get('desc', ''), entity_links)}\n")
+                secs.append(f"- **演进背景**：{linkify_entities(tr['why'], entity_links, link_style)}")
+            secs.append(f"- **规则说明**：{linkify_entities(tr.get('desc', ''), entity_links, link_style)}\n")
             if tr.get("code"):
                 secs.append(f"```\n{tr['code']}\n```\n")
-        write_synthesis(f"{parts[-1]}-protocol-transforms", f"{title}：协议与架构转换清单", "synthesis", secs, ["transform"])
+        write_synthesis(f"{slug_prefix}-protocol-transforms", f"{title}：协议与架构转换清单", secs, ["transform"])
 
     # 4. IDs & Enums reference
     ids_list = [c for c in concepts if c.get("cat") == "id"]
@@ -231,18 +207,18 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
         if ids_list:
             secs.append("## 核心 ID 谱系\n\n| ID | 别名 | 来源 | 说明 |\n|---|---|---|---|")
             for x in ids_list:
-                secs.append(f"| `{x['name']}` | `{x.get('alias', '-')}` | `{x.get('source', '-')}` | {linkify_entities(x.get('desc', ''), entity_links)} |")
+                secs.append(f"| `{x['name']}` | `{x.get('alias', '-')}` | `{x.get('source', '-')}` | {linkify_entities(x.get('desc', ''), entity_links, link_style)} |")
             secs.append("")
         if enums_list:
             secs.append("## 枚举字典\n")
             for en in enums_list:
-                secs.append(f"### {en['name']}\n\n- **来源**：`{en.get('source', '-')}`\n- **说明**：{linkify_entities(en.get('desc', ''), entity_links)}\n")
+                secs.append(f"### {en['name']}\n\n- **来源**：`{en.get('source', '-')}`\n- **说明**：{linkify_entities(en.get('desc', ''), entity_links, link_style)}\n")
                 if en.get("values"):
                     secs.append("| 取值 | 名称 | 说明 |\n|---|---|---|")
                     for v in en["values"]:
                         secs.append(f"| `{v[0]}` | {v[1]} | {v[2]} |")
                     secs.append("")
-        write_synthesis(f"{parts[-1]}-ids-and-enums", f"{title}：核心 ID 与枚举字典", "synthesis", secs, ["id", "enum"])
+        write_synthesis(f"{slug_prefix}-ids-and-enums", f"{title}：核心 ID 与枚举字典", secs, ["id", "enum"])
 
     # 5. Services & end-to-end edge transitions
     if services or edges:
@@ -254,7 +230,7 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
                 if s.get("repo"):
                     secs.append(f"- **代码仓/模块**：`{s['repo']}`")
                 if s.get("desc"):
-                    secs.append(f"- **职责**：{linkify_entities(s['desc'], entity_links)}")
+                    secs.append(f"- **职责**：{linkify_entities(s['desc'], entity_links, link_style)}")
                 if s.get("files"):
                     secs.append("- **关键文件**：" + " · ".join(f"`{f}`" for f in s["files"]))
                 secs.append("")
@@ -267,13 +243,13 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
                 if e.get("source"):
                     secs.append(f"- **实现位置**：`{e['source']}`")
                 if e.get("flow"):
-                    secs.extend(format_flow_md(e["flow"], entity_links))
+                    secs.extend(format_flow_md(e["flow"], entity_links, link_style))
                 elif e.get("desc"):
-                    secs.append(linkify_entities(e["desc"], entity_links))
+                    secs.append(linkify_entities(e["desc"], entity_links, link_style))
                 if e.get("pseudocode"):
                     secs.append(f"\n```text\n{e['pseudocode']}\n```")
                 secs.append("")
-        write_synthesis(f"{parts[-1]}-services-and-flow", f"{title}：服务边界与端到端链路", "synthesis", secs, ["architecture"])
+        write_synthesis(f"{slug_prefix}-services-and-flow", f"{title}：服务边界与端到端链路", secs, ["architecture"])
 
     # 6. Core logic explainers synthesis (if provided)
     logic_explainers = spec.get("logicExplainers") or []
@@ -282,10 +258,10 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
         for exp in logic_explainers:
             secs.append(f"## {exp.get('tab', exp.get('id', '核心逻辑'))}\n")
             if exp.get("tldr"):
-                secs.append(f"> {linkify_entities(exp['tldr'], entity_links)}\n")
+                secs.append(f"> {linkify_entities(exp['tldr'], entity_links, link_style)}\n")
             for st in exp.get("steps") or []:
                 badge = st.get("badge", "•")
-                secs.append(f"- **{badge} {st.get('title', '')}**：{linkify_entities(st.get('body', ''), entity_links)}")
+                secs.append(f"- **{badge} {st.get('title', '')}**：{linkify_entities(st.get('body', ''), entity_links, link_style)}")
             if exp.get("steps"):
                 secs.append("")
             for demo in exp.get("demos") or []:
@@ -295,10 +271,10 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
                     secs.append("| " + " | ".join(str(h) for h in tbl["headers"]) + " |")
                     secs.append("|" + "|".join("---" for _ in tbl["headers"]) + "|")
                     for row in tbl.get("rows") or []:
-                        secs.append("| " + " | ".join(linkify_entities(str(c), entity_links) for c in row) + " |")
+                        secs.append("| " + " | ".join(linkify_entities(str(c), entity_links, link_style) for c in row) + " |")
                     secs.append("")
                 for box in demo.get("boxes") or []:
-                    secs.append(f"- **{box.get('title', '')}**：{linkify_entities(box.get('body', ''), entity_links)}")
+                    secs.append(f"- **{box.get('title', '')}**：{linkify_entities(box.get('body', ''), entity_links, link_style)}")
                     if box.get("code"):
                         secs.append(f"\n```text\n{box['code']}\n```")
                 if demo.get("code"):
@@ -307,24 +283,43 @@ def export_bundle(spec_path: Path, out_dir: Path, domain: str, space_id: str, mo
             if exp.get("myths"):
                 secs.append("### 常见误区纠偏\n")
                 for m in exp["myths"]:
-                    secs.append(f"- ❌ {m.get('no', '')} → ✅ **{m.get('yes', '')}**：{linkify_entities(m.get('detail', ''), entity_links)}")
+                    secs.append(f"- ❌ {m.get('no', '')} → ✅ **{m.get('yes', '')}**：{linkify_entities(m.get('detail', ''), entity_links, link_style)}")
                 secs.append("")
-        write_synthesis(f"{parts[-1]}-core-logic", f"{title}：核心逻辑解读", "synthesis", secs, ["core-logic"])
+        write_synthesis(f"{slug_prefix}-core-logic", f"{title}：核心逻辑解读", secs, ["core-logic"])
 
-    manifest_path = out_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Exported {len(manifest)} pages ({len(entities)} atomic entities + {len(manifest) - len(entities)} synthesis) -> {manifest_path}")
+    # 7. INDEX.md overview
+    index_fm = build_frontmatter(title, "index", base_tags + ["index"], subtitle or f"{title} 文档索引")
+    index_lines = [index_fm, f"# {title}\n"]
+    if subtitle:
+        index_lines.append(f"{subtitle}\n")
+    if synthesis_entries:
+        index_lines.append("## 专题综合页\n")
+        for page_title, fname in synthesis_entries:
+            link = f"[[{fname.removesuffix('.md')}|{page_title}]]" if link_style == "wiki" else f"[{page_title}]({fname})"
+            index_lines.append(f"- {link}")
+        index_lines.append("")
+    if entity_entries:
+        index_lines.append("## 原子实体页\n\n| 实体 | 摘要 |\n|---|---|")
+        for ent_name, rel_path, summary in entity_entries:
+            link = f"[[{rel_path.removesuffix('.md')}|{ent_name}]]" if link_style == "wiki" else f"[{ent_name}]({rel_path})"
+            clean_summary = str(summary).replace("\n", " ").replace("|", "\\|")
+            index_lines.append(f"| {link} | {clean_summary} |")
+        index_lines.append("")
+
+    index_path = out_dir / "INDEX.md"
+    index_path.write_text("\n".join(index_lines), encoding="utf-8")
+    total_pages = len(entity_entries) + len(synthesis_entries) + 1
+    print(f"Exported {total_pages} pages (INDEX.md + {len(entity_entries)} entities + {len(synthesis_entries)} synthesis) -> {out_dir}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Export flow-spec.json to Markdown knowledge bundle + manifest.json")
+    ap = argparse.ArgumentParser(description="Export flow-spec.json to a standalone Markdown documentation bundle")
     ap.add_argument("spec", type=Path)
     ap.add_argument("output_dir", type=Path)
-    ap.add_argument("--domain", required=True, help="2-4 level lowercase kebab-case knowledge domain path, e.g. payments/checkout")
-    ap.add_argument("--space", default="default", help="Target knowledge space_id (default: default)")
-    ap.add_argument("--mode", choices=("direct", "full"), default="direct", help="Ingest mode in manifest (default: direct)")
+    ap.add_argument("--prefix", default=None, help="Optional lowercase kebab-case filename prefix (defaults to spec filename)")
+    ap.add_argument("--link-style", choices=("md", "wiki"), default="md", help="Cross-link format: md (default) or wiki ([[...]])")
     args = ap.parse_args()
-    export_bundle(args.spec, args.output_dir, args.domain, args.space, args.mode)
+    export_bundle(args.spec, args.output_dir, args.prefix, args.link_style)
 
 
 if __name__ == "__main__":

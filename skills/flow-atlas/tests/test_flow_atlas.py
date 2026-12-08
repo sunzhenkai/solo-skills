@@ -68,20 +68,24 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             for placeholder in ("__TITLE__", "__SVG_CONTENT__", "__NODES_JSON__", "__CONFIGS_JSON__", "__LOGIC_EXPLAINERS_JSON__"):
                 self.assertNotIn(placeholder, content, f"模板占位符未替换: {placeholder}")
 
-    def test_example_spec_exports_markdown_bundle_and_manifest(self) -> None:
+    def test_example_spec_exports_markdown_bundle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "bundle"
-            res = run_py("export_md.py", str(EXAMPLE_SPEC), str(out_dir), "--domain", "payments/checkout")
+            res = run_py("export_md.py", str(EXAMPLE_SPEC), str(out_dir))
             self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
-            manifest_path = out_dir / "manifest.json"
-            self.assertTrue(manifest_path.is_file())
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertGreaterEqual(len(manifest), 6)
-            for entry in manifest:
-                self.assertEqual(entry["space_id"], "default")
-                self.assertTrue(Path(entry["file"]).is_file(), f"导出文件不存在: {entry['file']}")
-            self.assertTrue((out_dir / "entity-order-draft.md").is_file())
-            self.assertTrue((out_dir / "checkout-core-logic.md").is_file())
+            self.assertFalse((out_dir / "manifest.json").exists(), "通用导出不应生成特定系统 manifest.json")
+            index_path = out_dir / "INDEX.md"
+            self.assertTrue(index_path.is_file())
+            index_text = index_path.read_text(encoding="utf-8")
+            self.assertIn("[OrderDraft](entities/order-draft.md)", index_text)
+            self.assertTrue((out_dir / "entities" / "order-draft.md").is_file())
+            self.assertTrue((out_dir / "order-payment-flow-core-logic.md").is_file())
+
+            wiki_dir = Path(tmp) / "bundle-wiki"
+            res_wiki = run_py("export_md.py", str(EXAMPLE_SPEC), str(wiki_dir), "--prefix", "checkout", "--link-style", "wiki")
+            self.assertEqual(res_wiki.returncode, 0, f"stderr:\n{res_wiki.stderr}\nstdout:\n{res_wiki.stdout}")
+            self.assertIn("[[entities/order-draft|OrderDraft]]", (wiki_dir / "INDEX.md").read_text(encoding="utf-8"))
+            self.assertTrue((wiki_dir / "checkout-core-logic.md").is_file())
 
     def test_validator_rejects_hard_errors(self) -> None:
         base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
