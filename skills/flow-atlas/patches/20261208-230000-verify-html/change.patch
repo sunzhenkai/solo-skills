@@ -1,0 +1,327 @@
+diff --git a/skills/flow-atlas/README.md b/skills/flow-atlas/README.md
+index ecb2ef8..6899b20 100644
+--- a/skills/flow-atlas/README.md
++++ b/skills/flow-atlas/README.md
+@@ -10,6 +10,7 @@
+ - **渐进式阅读体验**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶大白话 `plain`），点击「展开详情 ⤢」放大为居中双栏弹窗，支持全文及代码块内符号自动互跳与返回栈。
+ - **去重全量折叠配置与核心逻辑解读**：顶层 `configs{}` 去重存放真实全量配置并渲染为带一键复制的可折叠卡片；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、白板推演与常见误区。
+ - **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、标题压字、悬空引用与符号别名冲突；`export_md.py` 可从同一份 spec 一键导出 `INDEX.md`、原子实体页与主题综合页（支持标准 Markdown 相对链接或 `[[wikilink]]`）。
++- **运行时与截图验收**：`verify_html.py` 自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏不重叠并输出截图；无可用浏览器时如实报「未验证」。
+ 
+ ## 安装
+ 
+@@ -31,7 +32,8 @@ skills/flow-atlas/
+ ├── scripts/
+ │   ├── validate_flow.py          # spec 机械校验器（纯 Python 3 标准库）
+ │   ├── render_flow.py            # spec → 单文件交互 HTML 编译器
+-│   └── export_md.py              # spec → 通用 Markdown 文档包（INDEX + 实体页 + 综合页）导出器
++│   ├── export_md.py              # spec → 通用 Markdown 文档包（INDEX + 实体页 + 综合页）导出器
++│   └── verify_html.py            # 渲染产物运行时 + 截图验收（可选依赖 Playwright 或 Chrome）
+ ├── assets/
+ │   └── canvas_template.html      # 零外部依赖的单页 HTML/CSS/JS 模板
+ ├── examples/
+@@ -44,7 +46,7 @@ skills/flow-atlas/
+ 
+ ## 快速试用（示例输入 → HTML / Markdown）
+ 
+-所有脚本仅依赖 Python 3 标准库，无需安装任何第三方包：
++校验、编译与导出脚本仅依赖 Python 3 标准库；验收脚本另需一个无头浏览器（`pip install playwright && playwright install chromium`，或本机已装 Chrome/Chromium）：
+ 
+ ```bash
+ # 1. 校验示例 spec（预期退出码 0，0 ERROR / 0 WARN）
+@@ -53,7 +55,10 @@ python3 scripts/validate_flow.py examples/order-payment-flow.spec.json
+ # 2. 编译为单文件交互 HTML（用任意浏览器打开即可浏览）
+ python3 scripts/render_flow.py examples/order-payment-flow.spec.json /tmp/order-payment-flow.html
+ 
+-# 3. 可选：导出独立可浏览的 Markdown 文档包（默认标准相对链接；Obsidian 可加 --link-style wiki）
++# 3. 运行时与截图验收（退出码 0 通过 / 1 失败 / 2 未验证）
++python3 scripts/verify_html.py /tmp/order-payment-flow.html
++
++# 4. 可选：导出独立可浏览的 Markdown 文档包（默认标准相对链接；Obsidian 可加 --link-style wiki）
+ python3 scripts/export_md.py examples/order-payment-flow.spec.json /tmp/order-payment-docs
+ ```
+ 
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index 26d44f2..0c2e98f 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -61,12 +61,7 @@ python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.htm
+ 3. **增量迭代**：优先修改 `flow-spec.json` 并重新编译；若确需手工调整生成 HTML，新增 DOM 放在内联 `<script>` 之前，或将脚本块置于 `</body>` 前，确保初始化时全部 DOM 节点就绪。
+ 4. **运行时与截图肉眼验收**（交互页面必做）：
+    ```bash
+-   google-chrome-stable --headless --disable-gpu \
+-     --enable-logging=stderr --v=0 --virtual-time-budget=5000 \
+-     --dump-dom file://<输出.html> > /tmp/dom.html 2>/tmp/console.log
+-   google-chrome-stable --headless --disable-gpu \
+-     --window-size=1920,1080 --virtual-time-budget=4000 \
+-     --screenshot=/tmp/atlas_preview.png file://<输出.html>
++   python3 <skill-dir>/scripts/verify_html.py .tmp/<slug>.html
+    ```
+-   核对：① 计数、大白话与折叠配置在 DOM 真实填充且 `console.log` 无 `Uncaught`；② 用图像读取工具打开 `/tmp/atlas_preview.png` 肉眼审查，确认顶栏三块无重叠、主干从左到右清晰贯通、连线标签无压字后再交付。
++   脚本自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏三块不重叠，并输出截图路径。退出码 `0` 通过、`1` 失败（按 `reasons` 修 spec 后重编译）、`2` 未验证（无可用无头浏览器，如实告知用户，不视为通过）。通过后用图像读取工具打开截图肉眼审查，确认主干从左到右清晰贯通、连线标签无压字后再交付。
+ 5. **汇报摘要**：给出输出文件路径及统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与文件体积）。
+diff --git a/skills/flow-atlas/scripts/verify_html.py b/skills/flow-atlas/scripts/verify_html.py
+new file mode 100644
+index 0000000..d15d46e
+--- /dev/null
++++ b/skills/flow-atlas/scripts/verify_html.py
+@@ -0,0 +1,180 @@
++#!/usr/bin/env python3
++"""
++Runtime + screenshot acceptance check for a rendered Flow Atlas HTML file.
++
++Engines (auto-detected in order):
++  1. playwright  — Python `playwright` package + an installed Chromium (full checks)
++  2. chrome      — a Chrome/Chromium binary on PATH (DOM + console + screenshot; no HUD geometry)
++If neither is available the result is "unverified" (exit 2) — never reported as passed.
++
++Checks:
++  - no uncaught page errors / console errors
++  - concept counter (#cnt-all) rendered with a non-zero value
++  - top HUD bars (.hud-title / .hud-index / .hud-tools) do not overlap at the given viewport
++  - screenshot saved for visual review
++
++Usage:
++  python3 verify_html.py <output.html> [--screenshot PATH] [--width 1920] [--height 1080]
++                         [--engine auto|playwright|chrome] [--chrome-arg ARG ...]
++
++Exit codes: 0 passed, 1 failed, 2 unverified (no usable headless browser).
++Prints a JSON report on stdout.
++"""
++import argparse
++import json
++import re
++import shutil
++import subprocess
++import sys
++from pathlib import Path
++
++HUD_SELECTORS = (".hud-title", ".hud-index", ".hud-tools")
++CHROME_BINARIES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "chrome")
++
++
++def rects_overlap(a, b):
++    return not (a["right"] <= b["x"] or b["right"] <= a["x"] or a["bottom"] <= b["y"] or b["bottom"] <= a["y"])
++
++
++def hud_overlaps(rects):
++    visible = [r for r in rects if r and r["width"] > 0 and r["height"] > 0]
++    out = []
++    for i in range(len(visible)):
++        for j in range(i + 1, len(visible)):
++            if rects_overlap(visible[i], visible[j]):
++                out.append(f"{visible[i]['sel']} overlaps {visible[j]['sel']}")
++    return out
++
++
++def run_playwright(html: Path, shot: Path, width: int, height: int):
++    try:
++        from playwright.sync_api import sync_playwright  # optional runtime dependency
++    except ImportError:
++        return None, "python package 'playwright' not installed"
++
++    errors = []
++    try:
++        with sync_playwright() as p:
++            browser = p.chromium.launch()
++            page = browser.new_page(viewport={"width": width, "height": height})
++            page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
++            page.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
++            page.goto(html.resolve().as_uri(), wait_until="load")
++            page.wait_for_timeout(600)
++            cnt = page.evaluate("() => { const el = document.getElementById('cnt-all'); return el ? el.textContent.trim() : null; }")
++            rects = page.evaluate(
++                """(sels) => sels.map(s => {
++                    const el = document.querySelector(s);
++                    if (!el) return null;
++                    const r = el.getBoundingClientRect();
++                    const cs = getComputedStyle(el);
++                    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
++                    return {sel: s, x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height};
++                })""",
++                list(HUD_SELECTORS),
++            )
++            page.screenshot(path=str(shot))
++            browser.close()
++    except Exception as ex:  # browser binary missing or launch failure
++        return None, f"playwright launch failed: {ex.__class__.__name__}: {str(ex).splitlines()[0] if str(ex) else ''}"
++
++    return {"engine": "playwright", "errors": errors, "concept_count": cnt, "hud_overlaps": hud_overlaps(rects), "hud_checked": True}, None
++
++
++def find_chrome():
++    for name in CHROME_BINARIES:
++        path = shutil.which(name)
++        if path:
++            return path
++    return None
++
++
++def run_chrome(html: Path, shot: Path, width: int, height: int, extra_args):
++    binary = find_chrome()
++    if not binary:
++        return None, f"no Chrome/Chromium binary on PATH (tried: {', '.join(CHROME_BINARIES)})"
++    uri = html.resolve().as_uri()
++    base = [binary, "--headless", "--disable-gpu", *extra_args]
++    try:
++        dom = subprocess.run(
++            [*base, "--enable-logging=stderr", "--v=0", "--virtual-time-budget=5000", "--dump-dom", uri],
++            capture_output=True, text=True, timeout=60,
++        )
++        subprocess.run(
++            [*base, f"--window-size={width},{height}", "--virtual-time-budget=4000", f"--screenshot={shot}", uri],
++            capture_output=True, text=True, timeout=60,
++        )
++    except (OSError, subprocess.SubprocessError) as ex:
++        return None, f"chrome run failed: {ex}"
++    if dom.returncode != 0 and not dom.stdout.strip():
++        return None, f"chrome exited {dom.returncode}: {dom.stderr.strip().splitlines()[-1] if dom.stderr.strip() else 'no output'}"
++
++    errors = [ln.strip() for ln in dom.stderr.splitlines() if "Uncaught" in ln]
++    m = re.search(r'id="cnt-all"[^>]*>\s*([^<]*)<', dom.stdout)
++    cnt = m.group(1).strip() if m else None
++    return {"engine": "chrome", "errors": errors, "concept_count": cnt, "hud_overlaps": [], "hud_checked": False}, None
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Runtime + screenshot acceptance check for a Flow Atlas HTML file")
++    ap.add_argument("html", type=Path)
++    ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <html>.preview.png)")
++    ap.add_argument("--width", type=int, default=1920)
++    ap.add_argument("--height", type=int, default=1080)
++    ap.add_argument("--engine", choices=("auto", "playwright", "chrome"), default="auto")
++    ap.add_argument("--chrome-arg", action="append", default=[], help="Extra flag passed to the Chrome binary (repeatable)")
++    args = ap.parse_args()
++
++    if not args.html.is_file():
++        print(json.dumps({"status": "failed", "reasons": [f"file not found: {args.html}"]}, ensure_ascii=False))
++        return 1
++    shot = args.screenshot or args.html.with_suffix(".preview.png")
++    shot.parent.mkdir(parents=True, exist_ok=True)
++
++    tried = []
++    result = None
++    engines = ("playwright", "chrome") if args.engine == "auto" else (args.engine,)
++    for engine in engines:
++        if engine == "playwright":
++            result, why = run_playwright(args.html, shot, args.width, args.height)
++        else:
++            result, why = run_chrome(args.html, shot, args.width, args.height, args.chrome_arg)
++        if result:
++            break
++        tried.append(f"{engine}: {why}")
++
++    if not result:
++        print(json.dumps({
++            "status": "unverified",
++            "reasons": tried,
++            "hint": "install a headless browser (pip install playwright && playwright install chromium, or Chrome/Chromium) and rerun",
++        }, ensure_ascii=False, indent=2))
++        return 2
++
++    reasons = list(result["errors"])
++    cnt = result["concept_count"]
++    if cnt is None:
++        reasons.append("#cnt-all not found in rendered DOM")
++    elif not re.fullmatch(r"\d+", cnt) or int(cnt) == 0:
++        reasons.append(f"#cnt-all rendered as {cnt!r} (expected a non-zero count)")
++    reasons.extend(result["hud_overlaps"])
++    if not shot.is_file() or shot.stat().st_size == 0:
++        reasons.append(f"screenshot not produced: {shot}")
++
++    report = {
++        "status": "passed" if not reasons else "failed",
++        "engine": result["engine"],
++        "concept_count": cnt,
++        "hud_checked": result["hud_checked"],
++        "screenshot": str(shot.resolve()),
++        "reasons": reasons,
++        "next": "open the screenshot with an image viewer and confirm the main flow reads left-to-right without label collisions",
++    }
++    if tried:
++        report["fallback_from"] = tried
++    print(json.dumps(report, ensure_ascii=False, indent=2))
++    return 0 if not reasons else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index ab59be2..7258a64 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -33,6 +33,7 @@ class FlowAtlasContractTest(unittest.TestCase):
+             SCRIPTS_DIR / "validate_flow.py",
+             SCRIPTS_DIR / "render_flow.py",
+             SCRIPTS_DIR / "export_md.py",
++            SCRIPTS_DIR / "verify_html.py",
+             EXAMPLE_SPEC,
+         ]
+         for path in required:
+@@ -45,6 +46,7 @@ class FlowAtlasContractTest(unittest.TestCase):
+         self.assertIn("validate_flow.py", text)
+         self.assertIn("render_flow.py", text)
+         self.assertIn("export_md.py", text)
++        self.assertIn("verify_html.py", text)
+ 
+ 
+ class FlowAtlasPipelineTest(unittest.TestCase):
+@@ -127,5 +129,58 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+                     self.assertIn(tok, res.stderr, f"{name} 缺少预期错误 '{tok}':\n{res.stderr}")
+ 
+ 
++
++def _playwright_ready() -> bool:
++    probe = subprocess.run(
++        [sys.executable, "-c", "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p: p.chromium.launch().close()"],
++        capture_output=True, text=True, check=False,
++    )
++    return probe.returncode == 0
++
++
++class FlowAtlasVerifyHtmlTest(unittest.TestCase):
++    def test_overlap_helper_detects_collision(self) -> None:
++        sys.path.insert(0, str(SCRIPTS_DIR))
++        try:
++            import verify_html
++        finally:
++            sys.path.pop(0)
++        a = {"sel": ".a", "x": 0, "y": 0, "right": 100, "bottom": 40, "width": 100, "height": 40}
++        b = {"sel": ".b", "x": 90, "y": 10, "right": 200, "bottom": 50, "width": 110, "height": 40}
++        c = {"sel": ".c", "x": 300, "y": 0, "right": 400, "bottom": 40, "width": 100, "height": 40}
++        self.assertEqual(verify_html.hud_overlaps([a, c]), [])
++        self.assertEqual(verify_html.hud_overlaps([a, b, None]), [".a overlaps .b"])
++
++    def test_chrome_engine_without_binary_is_unverified(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            html = Path(tmp) / "x.html"
++            html.write_text("<html></html>", encoding="utf-8")
++            res = subprocess.run(
++                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome"],
++                capture_output=True, text=True, check=False, env={"PATH": tmp},
++            )
++            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
++            self.assertEqual(json.loads(res.stdout)["status"], "unverified")
++
++    def test_rendered_example_passes_with_playwright(self) -> None:
++        if not _playwright_ready():
++            self.skipTest("playwright + chromium not available")
++        with tempfile.TemporaryDirectory() as tmp:
++            out_html = Path(tmp) / "order-payment-flow.html"
++            self.assertEqual(run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_html)).returncode, 0)
++            res = run_py("verify_html.py", str(out_html), "--engine", "playwright")
++            report = json.loads(res.stdout)
++            self.assertEqual(res.returncode, 0, res.stdout)
++            self.assertEqual(report["status"], "passed")
++            self.assertEqual(report["concept_count"], "10")
++            self.assertTrue(Path(report["screenshot"]).is_file())
++
++            broken = Path(tmp) / "broken.html"
++            broken.write_text(out_html.read_text(encoding="utf-8").replace("<script>", "<script>throw new Error('boom');", 1), encoding="utf-8")
++            res_bad = run_py("verify_html.py", str(broken), "--engine", "playwright")
++            self.assertEqual(res_bad.returncode, 1, res_bad.stdout)
++            self.assertTrue(any("boom" in r for r in json.loads(res_bad.stdout)["reasons"]))
++
++
+ if __name__ == "__main__":
+     unittest.main()

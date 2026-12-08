@@ -61,12 +61,7 @@ python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.htm
 3. **增量迭代**：优先修改 `flow-spec.json` 并重新编译；若确需手工调整生成 HTML，新增 DOM 放在内联 `<script>` 之前，或将脚本块置于 `</body>` 前，确保初始化时全部 DOM 节点就绪。
 4. **运行时与截图肉眼验收**（交互页面必做）：
    ```bash
-   google-chrome-stable --headless --disable-gpu \
-     --enable-logging=stderr --v=0 --virtual-time-budget=5000 \
-     --dump-dom file://<输出.html> > /tmp/dom.html 2>/tmp/console.log
-   google-chrome-stable --headless --disable-gpu \
-     --window-size=1920,1080 --virtual-time-budget=4000 \
-     --screenshot=/tmp/atlas_preview.png file://<输出.html>
+   python3 <skill-dir>/scripts/verify_html.py .tmp/<slug>.html
    ```
-   核对：① 计数、大白话与折叠配置在 DOM 真实填充且 `console.log` 无 `Uncaught`；② 用图像读取工具打开 `/tmp/atlas_preview.png` 肉眼审查，确认顶栏三块无重叠、主干从左到右清晰贯通、连线标签无压字后再交付。
+   脚本自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏三块不重叠，并输出截图路径。退出码 `0` 通过、`1` 失败（按 `reasons` 修 spec 后重编译）、`2` 未验证（无可用无头浏览器，如实告知用户，不视为通过）。通过后用图像读取工具打开截图肉眼审查，确认主干从左到右清晰贯通、连线标签无压字后再交付。
 5. **汇报摘要**：给出输出文件路径及统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与文件体积）。

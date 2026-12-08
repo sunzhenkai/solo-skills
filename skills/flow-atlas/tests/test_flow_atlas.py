@@ -33,6 +33,7 @@ class FlowAtlasContractTest(unittest.TestCase):
             SCRIPTS_DIR / "validate_flow.py",
             SCRIPTS_DIR / "render_flow.py",
             SCRIPTS_DIR / "export_md.py",
+            SCRIPTS_DIR / "verify_html.py",
             EXAMPLE_SPEC,
         ]
         for path in required:
@@ -45,6 +46,7 @@ class FlowAtlasContractTest(unittest.TestCase):
         self.assertIn("validate_flow.py", text)
         self.assertIn("render_flow.py", text)
         self.assertIn("export_md.py", text)
+        self.assertIn("verify_html.py", text)
 
 
 class FlowAtlasPipelineTest(unittest.TestCase):
@@ -125,6 +127,59 @@ class FlowAtlasPipelineTest(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, f"{name} 应当校验失败")
                 for tok in expected_tokens:
                     self.assertIn(tok, res.stderr, f"{name} 缺少预期错误 '{tok}':\n{res.stderr}")
+
+
+
+def _playwright_ready() -> bool:
+    probe = subprocess.run(
+        [sys.executable, "-c", "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p: p.chromium.launch().close()"],
+        capture_output=True, text=True, check=False,
+    )
+    return probe.returncode == 0
+
+
+class FlowAtlasVerifyHtmlTest(unittest.TestCase):
+    def test_overlap_helper_detects_collision(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        try:
+            import verify_html
+        finally:
+            sys.path.pop(0)
+        a = {"sel": ".a", "x": 0, "y": 0, "right": 100, "bottom": 40, "width": 100, "height": 40}
+        b = {"sel": ".b", "x": 90, "y": 10, "right": 200, "bottom": 50, "width": 110, "height": 40}
+        c = {"sel": ".c", "x": 300, "y": 0, "right": 400, "bottom": 40, "width": 100, "height": 40}
+        self.assertEqual(verify_html.hud_overlaps([a, c]), [])
+        self.assertEqual(verify_html.hud_overlaps([a, b, None]), [".a overlaps .b"])
+
+    def test_chrome_engine_without_binary_is_unverified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            html = Path(tmp) / "x.html"
+            html.write_text("<html></html>", encoding="utf-8")
+            res = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome"],
+                capture_output=True, text=True, check=False, env={"PATH": tmp},
+            )
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertEqual(json.loads(res.stdout)["status"], "unverified")
+
+    def test_rendered_example_passes_with_playwright(self) -> None:
+        if not _playwright_ready():
+            self.skipTest("playwright + chromium not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "order-payment-flow.html"
+            self.assertEqual(run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_html)).returncode, 0)
+            res = run_py("verify_html.py", str(out_html), "--engine", "playwright")
+            report = json.loads(res.stdout)
+            self.assertEqual(res.returncode, 0, res.stdout)
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(report["concept_count"], "10")
+            self.assertTrue(Path(report["screenshot"]).is_file())
+
+            broken = Path(tmp) / "broken.html"
+            broken.write_text(out_html.read_text(encoding="utf-8").replace("<script>", "<script>throw new Error('boom');", 1), encoding="utf-8")
+            res_bad = run_py("verify_html.py", str(broken), "--engine", "playwright")
+            self.assertEqual(res_bad.returncode, 1, res_bad.stdout)
+            self.assertTrue(any("boom" in r for r in json.loads(res_bad.stdout)["reasons"]))
 
 
 if __name__ == "__main__":
