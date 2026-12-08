@@ -45,6 +45,7 @@ sunzhenkai 的第一方 Agent Skills 集合：任务流编排、交付闭环、�
 | `ui-kit` | **默认 UI 总入口**：按技术栈分派 pretty-ui 或 React 模板路线，衔接风格包、专项 UI skills、DESIGN.md 与验收 |
 | `pretty-ui` | 通用 UI 设计、实现与评审引擎：既有/非 React 项目沿用原技术栈，提供设计方向、设计体系、截图打磨、评审与静态 HTML 阅读页 |
 | `visualize` | 内容可视化编排：把文档、方案、对话或数据整理成带出处的视觉简报，交 archify（结构图）或 visual-explainer（讲解页）绘制，再核对事实与画面；下游缺失时降级到 pretty-ui 或 Mermaid |
+| `flow-atlas` | 单页全屏交互式流程全景图（HTML+SVG）：自由缩放拖拽、服务虚线边界显隐、全连线转换逻辑、可搜索概念与大白话索引、去重全量折叠配置、嵌套流程与标准伪代码双视图及核心逻辑解读面板 |
 
 ### 知识与对话
 

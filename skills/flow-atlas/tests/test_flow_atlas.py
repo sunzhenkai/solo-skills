@@ -1,0 +1,127 @@
+"""flow-atlas 契约与端到端脚本测试（仅依赖 Python 3 标准库）。"""
+
+import copy
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SKILL_DIR = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = SKILL_DIR / "scripts"
+EXAMPLE_SPEC = SKILL_DIR / "examples" / "order-payment-flow.spec.json"
+
+
+def run_py(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / script_name), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class FlowAtlasContractTest(unittest.TestCase):
+    def test_required_files_exist(self) -> None:
+        required = [
+            SKILL_DIR / "SKILL.md",
+            SKILL_DIR / "README.md",
+            SKILL_DIR / "references" / "spec-schema.md",
+            SKILL_DIR / "references" / "ui-principles.md",
+            SKILL_DIR / "assets" / "canvas_template.html",
+            SCRIPTS_DIR / "validate_flow.py",
+            SCRIPTS_DIR / "render_flow.py",
+            SCRIPTS_DIR / "export_md.py",
+            EXAMPLE_SPEC,
+        ]
+        for path in required:
+            self.assertTrue(path.is_file(), f"缺少必需文件: {path}")
+
+    def test_skill_md_references_and_workflow(self) -> None:
+        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("references/spec-schema.md", text)
+        self.assertIn("references/ui-principles.md", text)
+        self.assertIn("validate_flow.py", text)
+        self.assertIn("render_flow.py", text)
+        self.assertIn("export_md.py", text)
+
+
+class FlowAtlasPipelineTest(unittest.TestCase):
+    def test_example_spec_passes_validation_with_zero_warnings(self) -> None:
+        res = run_py("validate_flow.py", str(EXAMPLE_SPEC))
+        self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
+        self.assertIn("Validation PASSED:", res.stdout)
+        self.assertIn("(0 warning(s))", res.stdout, f"示例存在告警:\n{res.stdout}")
+
+    def test_example_spec_renders_standalone_html(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "order-payment-flow.html"
+            res = run_py("render_flow.py", str(EXAMPLE_SPEC), str(out_html))
+            self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
+            self.assertTrue(out_html.is_file())
+            content = out_html.read_text(encoding="utf-8")
+            self.assertIn("订单与支付数据流全景", content)
+            self.assertIn("OrderDraft", content)
+            self.assertIn("PaymentIntent", content)
+            self.assertIn("核心逻辑解读", content)
+            for placeholder in ("__TITLE__", "__SVG_CONTENT__", "__NODES_JSON__", "__CONFIGS_JSON__", "__LOGIC_EXPLAINERS_JSON__"):
+                self.assertNotIn(placeholder, content, f"模板占位符未替换: {placeholder}")
+
+    def test_example_spec_exports_markdown_bundle_and_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "bundle"
+            res = run_py("export_md.py", str(EXAMPLE_SPEC), str(out_dir), "--domain", "payments/checkout")
+            self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
+            manifest_path = out_dir / "manifest.json"
+            self.assertTrue(manifest_path.is_file())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertGreaterEqual(len(manifest), 6)
+            for entry in manifest:
+                self.assertEqual(entry["space_id"], "default")
+                self.assertTrue(Path(entry["file"]).is_file(), f"导出文件不存在: {entry['file']}")
+            self.assertTrue((out_dir / "entity-order-draft.md").is_file())
+            self.assertTrue((out_dir / "checkout-core-logic.md").is_file())
+
+    def test_validator_rejects_hard_errors(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+
+        # 1. Node overlap + forbidden badge
+        bad_overlap = copy.deepcopy(base)
+        bad_overlap["nodes"][1]["x"] = bad_overlap["nodes"][0]["x"]
+        bad_overlap["nodes"][1]["y"] = bad_overlap["nodes"][0]["y"]
+        bad_overlap["nodes"][0]["subtitle"] = "[补]临时"
+
+        # 2. Symbol alias collision + dangling configRef
+        bad_refs = copy.deepcopy(base)
+        bad_refs["concepts"][1]["alias"] = bad_refs["concepts"][0]["alias"]
+        bad_refs["nodes"][1]["configRef"] = "missing_config_key"
+
+        # 3. Edge crossing a non-endpoint node
+        bad_cross = copy.deepcopy(base)
+        bad_cross["edges"].append(
+            {
+                "id": "e_cross_illegal",
+                "from": "cart_checkout",
+                "to": "order_event_bus",
+                "desc": "直接横穿中间节点 OrderDraft",
+                "points": [[274, 367], [720, 367]],
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, payload, expected_tokens in (
+                ("overlap.json", bad_overlap, ("nodes overlap", "forbidden canvas badge")),
+                ("refs.json", bad_refs, ("symbol alias collision", "unknown configRef")),
+                ("cross.json", bad_cross, ("crosses node 'order_draft'",)),
+            ):
+                p = Path(tmp) / name
+                p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                res = run_py("validate_flow.py", str(p))
+                self.assertNotEqual(res.returncode, 0, f"{name} 应当校验失败")
+                for tok in expected_tokens:
+                    self.assertIn(tok, res.stderr, f"{name} 缺少预期错误 '{tok}':\n{res.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main()

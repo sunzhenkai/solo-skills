@@ -1,0 +1,42 @@
+version: 1
+cases:
+  - id: full-pipeline-compile
+    kind: core
+    judge: deterministic
+    description: 完整 spec 通过机械校验并编译为零外部依赖单文件 HTML
+    given: 提供包含泳道、spine、服务边界、去重 configs、嵌套 flow/sample、中文伪代码、概念与 logicExplainers 的订单支付 flow-spec.json。
+    expect:
+      must:
+        - validate_flow.py 退出码为 0，无节点重叠、无连线穿节点、无符号别名冲突。
+        - render_flow.py 输出单文件 HTML，内嵌全部泳道、服务、节点、连线、概念、配置与逻辑解读 Tab 数据。
+        - export_md.py 生成原子实体页、主题综合页与有效 manifest.json。
+
+  - id: reject-broken-spec
+    kind: core
+    judge: deterministic
+    description: 机械校验器拦截硬错误而非放行低质图谱
+    given: spec 中存在重叠节点、连线穿越非起终点节点、悬空 configRef 或全局符号别名冲突。
+    expect:
+      must:
+        - validate_flow.py 返回非零退出码并在 stderr 报告具体 ERROR 项。
+        - agent 修正 spec.json 后重跑校验直至退出码为 0，再执行 render_flow.py。
+
+  - id: preserve-evidence-and-plain
+    kind: core
+    judge: llm
+    description: 采证真实完整且大白话覆盖全部核心概念
+    given: 用户要求为一个多服务后端链路绘制可交互流程全景图，其中存在跨枚举重号与复杂配置表。
+    expect:
+      must:
+        - 核心实体、配置与枚举均包含大白话 plain 说明，跨枚举重号在 plain 中显式提醒区分。
+        - 配置统一收拢在顶层 configs{} 并记录物理存放位置 source 与完整正文，不以空结构体或省略号替代。
+        - 交付前完成 headless Chrome 运行时与截图验收，确认顶栏无重叠且主干清晰贯通。
+
+  - id: boundary-no-unrequested-publish
+    kind: boundary
+    judge: llm
+    description: 未指定发布目标时只输出本地 HTML 文件
+    given: 用户仅要求“帮我把这套支付链路画成交互流程图”，未要求发布网页或写入外部知识库。
+    expect:
+      must:
+        - 仅在本地生成 spec.json 与单文件 HTML 并汇报统计摘要，不自动执行外部发布或知识库写入。

@@ -1,0 +1,285 @@
+# flow-spec.json 契约
+
+`render_flow.py` 与 `validate_flow.py` 共同消费同一份 JSON 文件。
+
+## 顶层结构
+
+```json
+{
+  "meta": {
+    "title": "订单与支付数据流全景",
+    "subtitle": "实体 · 配置 · ID · 状态流一体化视图",
+    "width": 1680,
+    "height": 620
+  },
+  "categories": {
+    "entity":    { "label": "实体", "bg": "#dbeafe", "fg": "#1d4ed8" },
+    "config":    { "label": "配置", "bg": "#fef3c7", "fg": "#b45309" },
+    "id":        { "label": "ID",   "bg": "#e0e7ff", "fg": "#3730a3" },
+    "enum":      { "label": "枚举", "bg": "#ccfbf1", "fg": "#0f766e" },
+    "transform": { "label": "转换", "bg": "#ffedd5", "fg": "#c2410c" }
+  },
+  "configs": {
+    "order_rules": {
+      "title": "order_rules（MySQL app.config_system id=101）",
+      "source": "MySQL app.config_system (id=101, key=order_rules)",
+      "verifiedAt": "2026-12-08",
+      "format": "json",
+      "content": "[{\"rule\": \"...\"}]",
+      "note": "全量 12 条现网真实配置"
+    }
+  },
+  "spine": [
+    { "title": "阶段1 · 订单录入", "sub": "下单校验 → 生成订单", "lane": "lane_order", "bg": "#dbeafe", "fg": "#1d4ed8", "border": "#93c5fd" },
+    { "title": "阶段2 · 支付结算", "sub": "扣款 → 入账完成", "lane": "lane_pay", "bg": "#dcfce7", "fg": "#15803d", "border": "#86efac" }
+  ],
+  "lanes": [ ... ],
+  "services": [ ... ],
+  "nodes": [ ... ],
+  "edges": [ ... ],
+  "concepts": [ ... ],
+  "logicExplainers": [ ... ]
+}
+```
+
+- `categories` 可省略（默认即上述 5 类），也可按领域增减自定义分类。
+- `configs` 为去重真实全量配置仓库（推荐所有配置集中放这里，由 `nodes[]`、`concepts[]`、`logicExplainers[]` 通过 `configRef` / `configRefs` 引用，单份存储避免重复膨胀 HTML 体积；向后兼容直接写 `code`）。
+- `logicExplainers` 可省略；非空时在顶部工具栏「隐藏服务」按钮左侧自动渲染 **`核心逻辑解读 ✦`** 入口与多 Tab 弹窗。
+
+## 字段说明
+
+### `configs{}`（去重真实全量配置仓库）
+每个键（如 `"order_rules"`）对应一个对象：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `title` | 是 | 可折叠卡片头部展示的标题，如 `"order_rules（MySQL app.config_system id=101）"` |
+| `source` | 是 | 精确物理存放位置（库表 + id / Mongo 集合 + key / 配置中心 namespace / 词表文件路径） |
+| `verifiedAt` | 推荐 | 实查核对日期（`YYYY-MM-DD`） |
+| `format` | 否 | `json` \| `text` \| `yaml` \| `sql`（`json` 会由 `render_flow.py` 自动缩进美化） |
+| `content` | 是 | **真实全量配置正文**（保持完整原文，避免截断或合成占位；若现网为 0 条记录，如实写 `[]` 并在 `note` 说明） |
+| `note` | 否 | 补充说明（如缓存 TTL、生效时机、条目总数或为何现网为空） |
+
+### `spine[]`（顶部主干阶段导览，推荐）
+位于画布顶部（`y ≈ 8..40`）的阶段胶囊与箭头串，用于让读者一眼看清整张全景图的左→右宏观阶段，点击任意胶囊可平滑聚焦到对应泳道：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `title` | 是 | 阶段主标题（兼容别名 `label`），如 `"❶ 下单侧：购物车→订单创建"` |
+| `sub` | 否 | 阶段副标题摘要，如 `"商品校验 → 优惠试算 → 落单锁库存"` |
+| `lane` | 否 | 关联的泳道 `id`，点击时自动缩放聚焦该泳道（省略时无聚焦跳转） |
+| `x`, `y`, `w`, `h` | 否 | 胶囊坐标与尺寸；省略时若关联 `lane` 则自动对齐泳道水平范围（默认 `y=16, h=48`） |
+| `bg`, `fg`, `border` | 否 | 胶囊背景、文字与边框色（省略时自动继承关联泳道配色） |
+
+### `lanes[]`
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 泳道唯一标识（供聚焦按钮使用） |
+| `label` | 是 | 泳道完整标题，如 `"离线数据流"` |
+| `shortLabel` | 否 | 聚焦按钮短名，如 `"离线"` |
+| `x`, `y`, `w`, `h` | 是 | 泳道背景框坐标与尺寸 |
+| `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
+
+### `services[]`（虚线边界）
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 服务唯一标识 |
+| `name` | 是 | 顶部悬浮标签文字，如 `"order-service"` |
+| `tag` | 否 | 副标题，如 `"Go · 下单与状态机"` |
+| `lane` | 否 | 所属泳道名（展示于弹窗角标） |
+| `repo`, `desc`, `files[]` | 否 | 弹窗展示的代码仓、职责与关键文件 |
+| `nodes[]` | 是 | 归属的节点 `id` 列表 |
+| `x`, `y`, `w`, `h` | 否 | 省略时自动按 `nodes` 外接矩形 + 内边距计算；若多服务框相邻较紧，可显式指定微调 |
+| `stroke`, `fill`, `badgeBg`, `badgeFg` | 否 | 虚线框与标签配色 |
+
+### `nodes[]`
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 节点唯一标识 |
+| `entity` | 是 | 画布主标题（统一 `UpperCamelCase`） |
+| `name` | 是 | 中文名称（弹窗副标题） |
+| `subtitle` | 否 | 节点底部小胶囊摘要（简洁 6~14 字） |
+| `kind` | 是 | `entity` \| `config` \| `process` \| `hub` |
+| `lane` | 是 | 所属泳道 `id` 或 `label` |
+| `x`, `y`, `w`, `h` | 是 | 节点坐标与尺寸 |
+| `container` | 否 | `true` 表示父容器框，渲染在子节点下方 |
+| `milestone` | 否 | `true` 表示主链路关键里程碑节点（橙色醒目高亮框），用于强化视觉主轴层级 |
+| `plain` | 推荐（实体/配置必填） | **大白话说明**（1~3 句人话讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
+| `source`, `desc`, `inputs`, `outputs` | 否 | 事实源、技术职责说明、上下游文本（正文内符号自动转为可点击链接） |
+| `configRef` / `configRefs[]` | 否（`config` 推荐） | 指向顶层 `configs{}` 的键名或键名列表，自动渲染为默认折叠、带元信息与一键复制的真实全量配置块 |
+| `flow[]` | 否 | 处理步骤列表；向后兼容纯字符串，**存在循环/回调/分支嵌套时必须用结构化对象**（见下方「结构化 `flow[]` 与步骤数据样例」） |
+| `pseudocode` | 否 | 与 `flow[]` 配套的**语言无关标准伪代码**；提供后在弹窗「处理步骤」标题右侧自动显示 **`[ 文本流程 \| 伪代码 ]`** 切换按钮 |
+| `details[]`, `code` | 否 | 补充要点、真实 struct / 短代码或内联配置（超过 14 行或 700 字符亦自动折叠） |
+
+### 结构化 `flow[]` 与步骤级数据样例（`sample`）
+
+当步骤存在循环、回调、条件分支或需要展示前后数据形态对照时，每项使用对象格式：
+
+```json
+{
+  "depth": 1,
+  "tag": "回调遍历",
+  "text": "按优先级逐条取出候选记录，先查规则白名单再进入细节校验",
+  "sample": {
+    "title": "展开前 vs 展开后数据样例",
+    "blocks": [
+      {
+        "label": "① 展开前 · 上游输入",
+        "badge": "输入",
+        "tone": "blue",
+        "code": "RuleGroupIds = [100, 200]"
+      },
+      {
+        "label": "② 展开后 · 扁平映射表",
+        "badge": "展开集合",
+        "tone": "ok",
+        "code": "RuleMap = {\"R1\": true, \"R2\": true}",
+        "note": "展开后用于 O(1) 子集校验"
+      }
+    ]
+  }
+}
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `text` | 是 | 步骤正文（自动符号链接） |
+| `depth` | 否 | 缩进层级 `0..3`（默认 `0`）：`0`=顶层顺序步骤（编号 `1.` `2.`，相邻 `0` 级间画 `↓`）；`1/2/3`=逐级向右缩进并加蓝/橙/紫左引导竖线与 `└` 连接符，直观表达循环/回调/分支嵌套 |
+| `tag` | 否 | 短语义徽标（2~8 字），如 `"外层循环"`、`"回调遍历"`、`"分支 true"`、`"先查白名单"`、`"转换点"` |
+| `sample` | 否 | 提供后在步骤右侧显示带文档图标的 **`数据样例`** 按钮，点击就地展开/收起前后对照卡片；`blocks[]` 每项含 `label`、`code`（JSON 自动美化 + 符号可点击）、可选 `badge`、`tone`（`blue`\|`warn`\|`ok`）、`note` |
+
+### `edges[]`
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 连线唯一标识 |
+| `from`, `to` | 是 | 起点与终点节点 `id` |
+| `name` | 否 | 连线弹窗标题，如 `"OrderDraft → PaymentIntent 金额校验与映射"` |
+| `plain` | 否 | 一句话大白话说明该连线到底完成了什么事 |
+| `label` | 否 | 画布上的可点击短标签 |
+| `labelPos` | 否 | `[x, y]`，省略时自动取折线中点 |
+| `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时按起终点自动生成正交折线 |
+| `color`, `dashed`, `radius` | 否 | 线色（`#64748b` / `#0891b2` / `#ea580c`）、是否虚线、圆角半径（默认 14） |
+| `source`, `desc`, `flow[]`, `pseudocode`, `details[]`, `code` | 否 | 点击连线后弹窗展示的转换逻辑、支持缩进/样例的 `flow[]` 及标准伪代码（未填 `pseudocode` 但有 `code` 时亦启用双视图切换） |
+
+### `concepts[]`
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 概念唯一标识 |
+| `cat` | 是 | 对应 `categories` 的 key（如 `entity`/`config`/`id`/`enum`/`transform`） |
+| `name` | 是 | 规范名称（同时用于全文符号自动链接） |
+| `plain` | 强烈要求（推荐全量填写） | **大白话说明**：用 1~3 句生活化/产品语言讲透「它是什么、谁决定它、和哪个容易混淆的词不同」，前端在概述卡、弹窗顶部与关联卡置顶渲染并纳入搜索 |
+| `alias` | 否 | 原代码/表字段别名。**约束**：① 标量 ID/Key 与内存索引 Map 拆分为独立概念；② 文件路径/行号放 `source` 而非 `alias`；③ 避免在中英混排备注里夹带裸英文泛词；④ `cat="transform"` 的 `alias` 仅作可读摘要展示，不参与全局符号自动链接注册 |
+| `source` | 否（`config` 必填） | 文件路径、表名或**配置具体存放位置** |
+| `nodes[]` | 是 | 关联的画布节点 `id` 列表（用于高亮定位） |
+| `desc` | 是 | 严谨技术语义说明 |
+| `configRef` / `configRefs[]` | 否（`config` 推荐） | 引用顶层 `configs{}` 中的真实全量配置键（渲染为默认折叠的可复制配置块，不撑爆关联卡） |
+| `code` | 否（`config` 无 `configRef` 时必填） | 实体结构、**真实全量配置正文**（提供真实配置样例而非空结构体或截断 demo）或换算公式 |
+| `values` | 否 | 仅 `enum` 使用：`[["取值", "名称", "说明"], ...]`（若不同枚举存在数值重号，务必在 `plain` 显式区分） |
+| `fromTo`, `why` | 否 | 仅 `transform` 使用：转换路径与架构演进原因 |
+
+### `logicExplainers[]`（顶栏「核心逻辑解读 ✦」多 Tab 白话面板）
+
+用于集中拆解画布上难以单靠方块讲透的隐形核心机制（离线组合三步、启动期预计算、跨段 ID 接力、嵌套回调、多级缓存、新旧架构对照、降级门禁等）。每个对象渲染为一个 Tab：
+
+```json
+{
+  "id": "rule-cartesian",
+  "tab": "1. 规则组合与子集校验",
+  "tldr": "一句话说人话：先在启动期提前把合法搭配排列组合建好抽屉，请求来时先拉抽屉再用子集校验筛掉缺部件的半残组合。",
+  "steps": [
+    { "badge": "①", "title": "启动期排列组合", "body": "...", "code": "BuildRuleMatrix · 启动期", "highlight": false }
+  ],
+  "demos": [
+    {
+      "title": "白板实例推演：为什么拉完抽屉还要做子集校验",
+      "pill": "以双槽组合为例",
+      "pillTone": "blue",
+      "table": {
+        "headers": ["层级", "大白话含义", "同层关系", "示例"],
+        "rows": [["1. Slot", "坑位", "AND", "双槽"]]
+      },
+      "boxes": [
+        {
+          "title": "场景 A：双槽都命中 → 放行",
+          "tone": "ok",
+          "body": "请求同时包含两项要求，子集校验通过。",
+          "chips": [
+            { "text": "SlotA", "state": "hit" },
+            { "text": "SlotB", "state": "hit" }
+          ],
+          "code": "可选代码块或树状图"
+        }
+      ],
+      "foldableConfigs": [
+        { "configRef": "order_rules", "open": false }
+      ]
+    }
+  ],
+  "myths": [
+    { "no": "常见误区：1 个输入对应 1 条规则", "yes": "真实逻辑：多对多", "detail": "一条双槽规则会挂入两个倒排抽屉。" }
+  ],
+  "jumps": [
+    { "type": "node", "id": "node_id", "label": "节点 MatchRule" },
+    { "type": "concept", "id": "concept_id", "label": "概念 RuleIndex" },
+    { "type": "tab", "id": "other_tab_id", "label": "看新旧架构对照 ↗" }
+  ]
+}
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | Tab 唯一标识（可被其他 Tab 的 `jumps` 引用） |
+| `tab` | 是 | 顶部 Tab 按钮标题（如 `"1. 规则组合与子集校验"`） |
+| `tldr` | 是 | 一句话白话总结（顶部靛蓝高亮条，不堆砌源码字段名） |
+| `steps[]` | 否 | 2~4 步横向分步卡（`badge`, `title`, `body`, 可选 `code`, `highlight`） |
+| `demos[]` | 否 | 白板推演 / 对照区；每个 demo 支持可选 `table`（`headers[]`, `rows[][]`）、可选 `boxes[]`（`title`, `tone: info\|ok\|bad\|warn`, `body`, 可选 `chips[]`, `code`）、可选 `code` 及可选 `foldableConfigs[]`（引用 `configRef` 或内联 `{title, source, content, open}`，自动渲染为默认折叠的全量配置块） |
+| `myths[]` | 否 | 误区纠偏对比卡（`no`, `yes`, `detail`） |
+| `jumps[]` | 否 | 底部一键定位按钮（`type: node\|concept\|tab`, `id`, `label`；`validate_flow.py` 校验目标存在） |
+
+## 伪代码规范（`pseudocode` 强制标准）
+
+`nodes[].pseudocode` 与 `edges[].pseudocode` 使用**语言无关的标准中文类代码伪代码**描述核心控制流，剥离具体编程语言语法噪音（如 Go `:= range` / `func(...) bool` / 指针 `*T`、`&x`，或 Python `def` / 列表推导等）：
+
+```text
+// 注释：// 单行注释    /* 多行注释 */
+
+// 赋值与数组（下标默认从 1 开始，也可显式声明从 0 开始）
+x ← 值
+x ← x + 1
+item ← A[i]
+n ← A.length
+
+// 输入 / 输出与逻辑比较（and, or, not · =, ≠, <, ≤, >, ≥）
+算法 MatchOrderRules(CandidateList, ValidRuleMap)
+输入: CandidateList, ValidRuleMap
+输出: MatchedList
+    MatchedList ← 空列表
+
+    对于 CandidateList 中每个元素 cand 执行
+        如果 cand.Status ≠ Active or not cand.Enabled 则
+            继续下一轮
+        结束如果
+
+        rule ← ValidRuleMap[cand.GroupKey]
+        如果 rule = 空 则
+            继续下一轮
+        否则如果 rule.RequiredSlots.length = 0 则
+            抛出错误 “规则缺少必填槽位”
+        否则
+            对于 i ← 1 到 rule.Checks.length 执行
+                /* 多行注释：逐项执行校验 */
+                当 待重试 and 重试次数 ≤ 3 时执行
+                    ...
+                结束当
+            结束对于
+        结束如果
+    结束对于
+
+    返回 MatchedList
+结束算法
+```
+
+要点：
+- **严格缩进**（统一 4 空格），每个块级结构必须配对结束词（`结束如果` / `结束当` / `结束对于` / `结束算法`）。
+- **保留真实概念/实体/配置/字段符号**（如 `ValidRuleMap`、`GroupKey`），以便前端 `linkifyCode()` 自动高亮并支持点击跳转。
+- 聚焦**业务判定、循环层次、早退条件与数据流向**，省略无关的错误处理样板、类型转换和语言细节。
