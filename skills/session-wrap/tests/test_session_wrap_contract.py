@@ -270,6 +270,14 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("git worktree prune", MERGE)
         self.assertIn("空壳目录", MERGE)
 
+    def test_dual_channel_self_sufficient_closing_and_compaction_guard(self) -> None:
+        self.assertIn("自足尾句", SKILL)
+        self.assertIn("发生上下文压缩，发清单前先复核同轮调用提问工具", SKILL)
+        self.assertIn("自足收束尾句", PLAN)
+        self.assertIn("不用「请在下方选择」等依赖控件渲染的引语", PLAN)
+        self.assertIn("若只读排查途中发生上下文压缩，发第一轮清单前先复核同轮调用提问工具的约束", PLAN)
+        self.assertIn("确认「按推荐做」或按编号增删即可开始执行。", PLAN)
+
 
 if __name__ == "__main__":
     unittest.main()
