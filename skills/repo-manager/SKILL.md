@@ -1,7 +1,7 @@
 ---
 id: repo-manager
 name: repo-manager
-description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理工作区多个 Git 仓库。用于跨多仓 clone / sync / status / pull / push（含 push 前扫密钥）；创建 MR/PR、看 CI pipeline、打 release tag；从远端 group/org 发现新仓或在工作区仓库间跳转。
+description: 用 `grepom`（首选）与 `glab`（回退）管理工作区多 Git 仓库：批量 clone / sync / status / pull / scan、MR/PR、CI pipeline、release tag、发现新仓及仓间跳转时使用。
 ---
 
 # 仓库管理
@@ -16,7 +16,7 @@ description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理�
 
 ## 台账（`.repo-manager.md`）
 
-**创建门禁（强制）** 与模板：读写 `.repo-manager.md` 前先读 [references/ledger.md](references/ledger.md)。
+**执行前门禁**：每次执行任何 repo-manager 操作前，先检查 cwd 下是否存在 `./.repo-manager.md`——存在则先读、完成实质操作或踩坑后写回；不存在则照常执行并在结尾仅提示一次是否创建（绝不自动建）。**创建门禁（强制）** 与模板详见 [references/ledger.md](references/ledger.md)。
 
 ## 工具选择
 
@@ -126,6 +126,7 @@ grepom version                   # 已安装版本
 - **token 来源**：YAML 里一律 `${ENV_VAR}` 占位；密钥经 1Password CLI / direnv / vault 导出，禁止明文。
 - **先 commit 再 MR**：`grepom mr` 读 HEAD 消息，先写好 Conventional Commit 主题。
 - **未经用户确认，禁止 `--force` push、`grepom prune --apply`（删除本地目录）与 `grepom pull --force`（覆盖本地改动）**。
+- **远端与破坏性动作先预览确认**：创建 MR/PR（展示源/目标分支、标题与推送状态）、打 tag 或 `grepom tag -p`（先 `grepom tag --dry-run` 预览）、`grepom dedup --apply`（先无参 dry-run）、`grepom prune --apply --force` 及 GitLab 转移/删除 API（`transfer`/`DELETE`/`really_destroy!`），均须先展示具体目标并取得用户明确确认；多项线上动作授权相互隔离。
 - **过期配置**：`sync` 只追加；上游仓改名/删除时手动改配置，或用 `grepom init` + `grepom add group` 重建。
 - **verbose**：命令异常时加 `-v` 看调试输出。
 - **台账**：遵守 `.repo-manager.md` 创建门禁——禁止自动创建；仅文件已存在时自动更新（见「台账」节）。

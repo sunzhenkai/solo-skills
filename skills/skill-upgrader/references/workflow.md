@@ -21,7 +21,7 @@ Progress:
 
 锁定模式与 `<skill-dir>`。目标不存在或名称不唯一时先询问。
 
-先用 `git -C "<skill-dir>" rev-parse --show-toplevel` 与 `.senv-owned` 判托管类型：无 Git 根但命中受管快照标记时，直接切入 [vault-protocol.md](vault-protocol.md)，不再读完 Git patch 文档后撞停。
+先用 `git -C "<skill-dir>" rev-parse --show-toplevel` 与受管快照标记（如 `.vault-owned`）判托管类型：无 Git 根但命中受管快照标记时，直接切入 [vault-protocol.md](vault-protocol.md)，不再读完 Git patch 文档后撞停。
 
 ### 2. 提案
 
@@ -31,7 +31,7 @@ Progress:
 
 | 风险 | 典型改动 | 应用门禁 |
 |------|----------|----------|
-| `low` | 错别字、链接、示例、不改变行为的澄清；幂等补齐空 README/`.gitkeep` | patch 校验通过后可直接应用 |
+| `low` | 错别字、链接、示例、不改变行为的澄清；幂等补齐空 README/`.gitkeep` | 用户已明确要求落地且 patch 校验通过后可直接应用；仅求建议时先展示 diff 待确认 |
 | `medium` | 工作流、输出契约、多文件行为；标准 `self-upgrade`（追加注入 + 建目录） | 展示摘要与 diff，获得用户明确确认 |
 | `high` | 触发条件、权限、副作用、安全门禁、删除能力、大范围重写 | 展示风险与 diff，获得用户明确确认 |
 
@@ -70,7 +70,7 @@ git diff --check -- "<skill-dir>"
 
 `git diff --check` 只对改动的生产文件跑：patch 文件里的空上下文行必然被报成 trailing whitespace，那不是生产文件的问题。
 
-`self-upgrade` 另跑下方「Final Validation」。`update` 则跑目标 Skill 自带的相关测试或确定性检查（若有）。
+`self-upgrade` 另跑 [self-upgrade.md](self-upgrade.md)「Final Validation」。`update` 则跑目标 Skill 自带测试与宿主仓库声明的公开仓/风格门禁（如 `make check-names` / `make check-style` 与仓级跨引用测试，若有）。
 
 ### 7. 写结果
 

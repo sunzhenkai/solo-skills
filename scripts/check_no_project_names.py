@@ -2,8 +2,8 @@
 """阻止具体项目名泄漏进 solo-skills 的 skills/**、docs/** 与根文档（示例、测试、经验记录）。
 
 读取仓库根的 .project-denylist（一行一词，# 注释），在目标目录下的文本文件里
-大小写不敏感、按词边界（前后不是字母/数字/下划线）匹配；命中打印 file:line 并以 1 退出。
-行内含 `project-name-allow` 的命中被放行。
+大小写不敏感、按词边界（前后不是字母或数字；下划线视作分隔符）匹配；命中打印 file:line 并以 1 退出。
+行内含 `project-name-allow` 的命中被放行；`patches/*/change.patch` 属不可变历史/脱敏 diff，跳过（生产文件与 proposal/result 照常扫描）。
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOW_MARKER = "project-name-allow"
-SKIP_DIRS = {".git", "node_modules", "__pycache__"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".pytest_cache"}
 
 
 def load_denylist(path: Path) -> list[str]:
@@ -28,16 +28,20 @@ def load_denylist(path: Path) -> list[str]:
 
 def build_pattern(terms: list[str]) -> re.Pattern[str]:
     alts = "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True))
-    return re.compile(rf"(?<![A-Za-z0-9_])(?:{alts})(?![A-Za-z0-9_])", re.IGNORECASE)
+    return re.compile(rf"(?<![A-Za-z0-9])(?:{alts})(?![A-Za-z0-9])", re.IGNORECASE)
+
+
+def _is_patch_diff(path: Path) -> bool:
+    return path.name == "change.patch" and "patches" in path.parts
 
 
 def iter_files(base: Path, exclude: set[Path]):
     if base.is_file():
-        if base.resolve() not in exclude:
+        if base.resolve() not in exclude and not _is_patch_diff(base):
             yield base
         return
     for path in sorted(base.rglob("*")):
-        if not path.is_file() or path.resolve() in exclude:
+        if not path.is_file() or path.resolve() in exclude or _is_patch_diff(path):
             continue
         if any(part in SKIP_DIRS for part in path.relative_to(base).parts):
             continue

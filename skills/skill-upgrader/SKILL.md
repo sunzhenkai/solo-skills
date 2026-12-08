@@ -1,7 +1,7 @@
 ---
 id: skill-upgrader
 name: skill-upgrader
-description: "以可审计 patch 更新已有 Skill（update）、升级为自进化结构（self-upgrade），或按真实执行经验进化正文（evolve，原 skill-evolver）。用户点名 skill-upgrader / skill-evolver、要求改已有 Skill 正文，或其他 skill 需要走 patches/ 审计时使用。"
+description: "以可审计 patch 更新已有 Skill（update）、升级自进化结构（self-upgrade）或按经验进化（evolve，原 skill-evolver）。点名本 skill、改已有 Skill 或走 patches/ 审计时使用。"
 ---
 
 # Skill Upgrader
@@ -32,13 +32,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级为自�
 | `evolve` | 点名 `skill-evolver`，或要求基于多次真实执行经验进化正文（仅显式触发） | 读 [references/evolve.md](references/evolve.md)，提案 → `evolutions/` 候选 → eval → 晋升 |
 | `self-upgrade` | 明确要把已有 Skill **切换/升级为自更新**（加 examples / evals / experience，并注入自进化指令） | 按布局模板补目录与注入段落；改动仍打包进 patch 再应用 |
 
-判定规则：
-
-1. **只说「改 / 修 / 更新 / 重构 Skill」**且未提自进化 → `update`。
-2. **点名自进化 / 自更新 / 加 examples·evals·experience / 升级为可进化** → `self-upgrade`。
-3. **两者都像或都不像**：先问一句二选一，不猜。笼统的「优化一下这个 Skill」不算已选定模式。
-4. **按真实执行经验进化正文**（含点名 `skill-evolver`）→ `evolve`。
-5. **从零创建 Skill** → 停止；交给 `agent-docs` 的 `skill` 路径。
+判定：只改现有内容 → `update`；点名升级自进化 → `self-upgrade`；按多次真实经验进化（含点名 `skill-evolver`）→ `evolve`；笼统「优化一下」先问清不猜；从零创建 → 停止并交给 `agent-docs` 的 `skill` 路径。
 
 一轮 patch 只解决 **一个** 内聚问题、使用 **一种** 模式。同一问题跨多个 Skill（如两个 Skill 的边界互指）时，每个目标 Skill 各建一份 patch 目录，proposal 的 Conflict check 互相注明配套 patch。
 
@@ -64,11 +58,11 @@ description: "以可审计 patch 更新已有 Skill（update）、升级为自�
 
 ## 公开性与隐私
 
-写入目标 Skill 的内容须可公开分发：路径用相对路径或语义占位符（`<skill-dir>`），示例用虚构通用数据，不写入个人/公司/内部 URL/凭据/绝对家目录或机器特例。
+内容须可公开分发：用相对路径或 `<skill-dir>` 与虚构数据，不写入凭据、内部 URL、公司代码或机器特例。
 
 ## Patch 目录协议
 
-定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含 `.senv-owned` 等受管快照标记走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
+定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含受管快照标记（如 `.vault-owned`）走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
 
 ## 工作流（两模式共用）
 
@@ -95,18 +89,8 @@ update / self-upgrade 共用 7 步（模式门禁与定位 → 提案 → 风险
 
 修改 Skill 时不要直接覆盖原意而不留记录。本 skill 以 `patches/<id>/` 作为审计与版本线索；有 Git 时同时依赖 Git 历史。
 
-## 安全约束
+## 安全约束与交付
 
-- 不把密钥、内部 URL、公司代码、个人凭据写进 examples / evals / experience / SKILL.md / patches 正文
-- 不删除仍在生效的安全/门禁规则（除非 `update` 且用户确认该规则本身有害）
-- `evals/cases.yaml` 只写可验证期望，不写攻击步骤、exploit、凭据
-
-`self-upgrade` 收尾按 [references/self-upgrade.md](references/self-upgrade.md)「Final Validation」核验。
-
-## 交付
-
-用 2–3 行白话汇报结果，不输出机器字段表：
-
-- 说明改了哪个 Skill、模式（`update` / `self-upgrade` / `evolve`）、风险级别与 `patches/<patch-id>/`（或 `evolutions/`）路径；
-- 说明本次改动要点与验证结果（通过项或失败原因）；
-- 如有后续动作（等待确认、同步到 agent 目录、或转 `evolve`）附一句下一步，无则省略。
+- 不删除仍在生效的安全/门禁规则（除非 `update` 且用户确认该规则本身有害）；`evals/cases.yaml` 只写可验证期望，不写攻击步骤与凭据。
+- `self-upgrade` 收尾按 [references/self-upgrade.md](references/self-upgrade.md)「Final Validation」核验。
+- **交付**（2–3 行白话）：说明目标 Skill、模式、风险级别、`patches/` 或 `evolutions/` 路径、改动要点、验证结果与下一步（无则省略）。

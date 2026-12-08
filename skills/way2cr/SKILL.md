@@ -1,13 +1,13 @@
 ---
 id: way2cr
 name: way2cr
-description: 多引擎 Git diff / MR / PR 代码审查（原 way-to-cr / solo-code-review）：先思考审查范围与风险重点，再选择内置审查、Claude Code /code-review、Codex /review 或 OCR 执行并按需记忆模型选择，输出 P0~P3 分级报告，支持可选落盘与 MR/PR 评论。在用户要求 code review、审查 MR/PR、评审未提交改动或提交时使用。
+description: 多引擎 Git diff / MR / PR 代码审查（原 way-to-cr / solo-code-review）：确认范围后选内置、Claude、Codex 或 OCR 审查并输出 P0~P3 报告。用户要求 code review、审查 MR/PR、评审未提交改动或提交时使用。
 license: MIT
 ---
 
 # way2cr
 
-**Git diff 级代码审查**（原 `way-to-cr` / `solo-code-review`）：先厘清范围与风险，再由用户选方案与模型，最后按 `P0~P3` 输出精炼报告并按需落盘或发布评论。
+**Git diff 级代码审查**：先厘清范围与风险，再选方案与模型，输出 `P0~P3` 报告并按需落盘或评论。
 
 架构评审、岗位视角评审、需求/规格符合性评审交给 `role-review`。默认只审查、不改代码；用户明确要求「顺手修」时再改代码。无 diff 的全仓静态扫描直接用 `ocr scan`。
 
@@ -24,10 +24,7 @@ license: MIT
 
 ### 1. 思考审查内容与范围（范围确认门）
 
-1. **解析目标**：
-   - 给了 **MR/PR URL** → 走 `parse-mr` 与 [references/mr-mode.md](references/mr-mode.md)（只 fetch 到 `refs/code-review/*`，保持工作区干净，不 `checkout`/`stash`/`reset`）。
-   - 给了 **仓库名或路径** → `reviewctl inspect --repo <name>`。
-   - 都没给 → 当前对话已点名仓库则直接用；否则询问。多命中时列出全部 `candidates` 让用户选。
+1. **解析目标**：给了 **MR/PR URL** 走 `parse-mr` 与 [references/mr-mode.md](references/mr-mode.md)（仅 fetch 至 `refs/code-review/*`）；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
 2. **范围确认门**（`inspect` 的 `recommendation`）：
 
 | recommendation | 含义 | 下一步 |
@@ -38,7 +35,7 @@ license: MIT
 | `nothing` | 干净且无新提交 | 停止，问是否改审 MR/PR、单个 commit 或其他 ref |
 
    点名**单个 commit** 时设 `mode=commit`（范围 `-c <hash>`）。
-3. **预览与思考重点**：跑 `reviewctl preview --repo <name> --mode <mode>`（按需加 `--commit` / `--from` / `--to` / `--exclude`），提取 `reviewable_files`、`excluded_files` 与仓库底线文件（`AGENTS.md` / `CLAUDE.md` 等）。先思考改动意图与高风险点（并发、资源释放、权限安全、边界条件、底线遵循），向用户简述审查范围、排除项与重点清单。
+3. **预览与思考重点**：跑 `reviewctl preview --repo <name> --mode <mode>` 提取可审/排除文件与 `AGENTS.md`/`CLAUDE.md`，先梳理高风险点（并发、资源、安全、边界）再向用户简述范围与重点。
 
 ### 2. 选择 Review 方案（方案确认门）
 
@@ -71,18 +68,11 @@ license: MIT
 
 ### 4. 分级出报告、可选落盘与可选发布 MR/PR
 
-1. **统一分级**：将引擎产出整理为统一 JSON（含 `engine`、`llm.{provider,model}`、`summary`、`comments[]`），按 `P0`（阻断/安全/数据损坏）· `P1`（严重缺陷）· `P2`（普通缺陷）· `P3`（低影响仍值得修）分级。`reviewctl` 优先级为：显式 `priority` > `severity` 映射 > 内容启发式；有把握时校准。
-2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary`（按 `P0→P3` 排序，含引擎与模型）及文档路径（若落盘）；无发现时须先过跨文件与论据核验门禁，再打印 `No findings.` 及核验摘要。原始 JSON 与长推理留产物，不刷屏对话。
-3. **可选落盘**：
-   - 用户传 `save=yes` / `save=plan`、上游 flow 要求落盘、或对话确认落盘时：生成 `change-name`（`reviewctl change-name`，`commit` 模式带 `--commit <hash>`），调用：
-     ```bash
-     python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> write \
-       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json [--plan-md /tmp/way2cr-plan.md]
-     ```
-     落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
-   - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
-4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问是否将完整报告发布为 `<MR/PR URL>` 评论并说明远程写操作；确认并核对 URL/IID 后用 `glab mr note create <iid> --repo <url> --resolvable=false < /tmp/way2cr-comment.md`（需阻断合并再切 `--resolvable=true`）或 `gh pr comment` 发布，仓库模式不发。环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据单独处理，严禁将 token 写入参数、日志或产物，严禁编造凭据。
-5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），输出总结后提示可选修复（指定条目、仅修 `P0/P1` 或保持只读）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷最小修复并验证，复杂根因可衔接 `way2fix`。
+1. **统一分级**：整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）。
+2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary` 与落盘路径；无发现须先过跨文件与论据核验门禁再报 `No findings.`。
+3. **可选落盘**：未传 `save=` 且无 `persist_default` 默认 `save=no`（仅 `reviewctl render --format summary`，字段见 `mr-mode.md`）；需落盘（`save=yes`/`plan`、上游 flow 或确认）时跑 `reviewctl change-name` 与 `reviewctl.py --root <workspace-root> write --result-json ... --meta-json ... [--plan-md ...]`，写入 `docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`/`review.md`/`summary.md` 及可选 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+4. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；确认后按 `mr-mode.md` 第 9 步用 `reviewctl render --format full` + `glab mr note create ... --resolvable=false` 或 `gh pr comment` 发布（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
+5. **修复提示（可选）**：有 findings 时提示可选修复（指定条目、仅 `P0/P1` 或只读）；无 findings 时省略。用户明确确认修复范围后再改代码（仅本地改动与验证，git commit/push 另确认）；复杂根因衔接 `way2fix`。
 
 ## 边界与自进化
 

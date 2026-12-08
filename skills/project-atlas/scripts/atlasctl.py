@@ -89,33 +89,53 @@ def parse_scalar(value: str) -> object:
     return value.strip("'\"")
 
 
+LIST_KEYS = {"sources"}
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+
+
+def strip_code(body: str) -> str:
+    out: list[str] = []
+    fenced = False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced:
+            out.append(INLINE_CODE_RE.sub("", line))
+    return "\n".join(out)
+
+
 def parse_page(path: Path, root: Path) -> Page:
     text = path.read_text(encoding="utf-8")
     rel = path.relative_to(root).as_posix()
-    if not text.startswith("---\n"):
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
         return Page(path, rel, {}, text, text)
-    end = text.find("\n---\n", 4)
-    if end < 0:
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1)
+    if end_idx < 0:
         return Page(path, rel, {}, text, text)
     meta: dict[str, object] = {}
     active_list: str | None = None
-    for line in text[4:end].splitlines():
+    for line in lines[1:end_idx]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if line.startswith("  - ") and active_list:
+        item_match = re.match(r"^\s*-\s+(.*)$", line)
+        if item_match and active_list:
             value = meta.get(active_list)
             if not isinstance(value, list):
                 value = []
                 meta[active_list] = value
-            value.append(line[4:].strip().strip("'\""))
+            value.append(item_match.group(1).strip().strip("'\""))
             continue
         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s*(.*))?$", line)
         if not match:
             continue
-        key, raw = match.group(1), match.group(2) or ""
-        meta[key] = parse_scalar(raw)
+        key, raw = match.group(1), (match.group(2) or "").strip()
+        meta[key] = [] if raw == "" and key in LIST_KEYS else parse_scalar(raw)
         active_list = key if raw == "" else None
-    return Page(path, rel, meta, text[end + 5 :], text)
+    body = "\n".join(lines[end_idx + 1 :])
+    return Page(path, rel, meta, body, text)
 
 
 def load_pages(root: Path) -> tuple[list[Page], list[str]]:
@@ -151,7 +171,7 @@ def expected_level(page: Page) -> int | None:
     return None
 
 
-def validate_structure(pages: list[Page], load_errors: list[str]) -> tuple[list[str], list[str]]:
+def validate_structure(pages: list[Page], load_errors: list[str], root: Path | None = None) -> tuple[list[str], list[str]]:
     errors = list(load_errors)
     warnings = []
     by_rel = {page.rel: page for page in pages}
@@ -176,7 +196,8 @@ def validate_structure(pages: list[Page], load_errors: list[str]) -> tuple[list[
             errors.append(f"sources_invalid:{page.rel}")
         elif level > 0 and status == "verified" and not sources:
             errors.append(f"sources_missing:{page.rel}")
-    adjacency = markdown_adjacency(pages, root=pages[0].path.parent if pages else Path("."))
+    inferred_root = root if root is not None else (pages[0].path.parent if pages else Path("."))
+    adjacency = markdown_adjacency(pages, root=inferred_root)
     root_links = adjacency.get("index.md", set())
     for page in pages:
         level = expected_level(page)
@@ -213,7 +234,7 @@ def markdown_adjacency(pages: list[Page], root: Path) -> dict[str, set[str]]:
     adjacency: dict[str, set[str]] = {}
     for page in pages:
         linked = set()
-        for raw_url in LINK_RE.findall(page.body):
+        for raw_url in LINK_RE.findall(strip_code(page.body)):
             try:
                 target, _ = local_target(page.path.parent, raw_url, root)
             except AtlasError:
@@ -237,7 +258,7 @@ def validate_links(pages: list[Page], root: Path) -> list[str]:
     errors = []
     sources: list[tuple[Path, str, str]] = []
     for page in pages:
-        sources.extend((page.path, raw_url, page.rel) for raw_url in LINK_RE.findall(page.body))
+        sources.extend((page.path, raw_url, page.rel) for raw_url in LINK_RE.findall(strip_code(page.body)))
     for path in iter_static_html(root):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(root).as_posix()
@@ -256,7 +277,7 @@ def validate_links(pages: list[Page], root: Path) -> list[str]:
 def linked_archify_diagrams(page: Page, root: Path) -> list[Path]:
     diagrams = []
     diagram_root = (root / "diagrams").resolve()
-    for raw_url in LINK_RE.findall(page.body):
+    for raw_url in LINK_RE.findall(strip_code(page.body)):
         try:
             target, _ = local_target(page.path.parent, raw_url, root)
         except AtlasError:
@@ -426,7 +447,9 @@ def freshness(pages: list[Page], source: Path, atlas: Path) -> list[dict[str, ob
             sources = []
         digest, missing, files = source_snapshot(page, source, atlas)
         recorded = str(page.meta.get("source_digest", ""))
-        stale = bool(sources) and digest != recorded
+        status = page.meta.get("status", "invalid")
+        # draft 页面尚未核全，不计入 stale 阻断 check（保留防虚构门禁）
+        stale = status == "verified" and bool(sources) and digest != recorded
         result.append(
             {
                 "page": page.rel,
@@ -542,6 +565,11 @@ def command_status(args: argparse.Namespace) -> int:
             "source": str(source),
             "stale_pages": [item["page"] for item in states if item["stale"]],
             "affected_diagrams": affected_archify_diagrams(pages, states, root),
+            "missing_sources": [
+                f"{item['page']}:{missing}"
+                for item in states
+                for missing in item["missing_sources"]
+            ],
             "draft_pages": [item["page"] for item in states if item["status"] == "draft"],
             "pages": states,
             "errors": load_errors,
@@ -786,12 +814,14 @@ def build_static_assets(root: Path, site: Path) -> int:
     return count
 
 
-def build_archify_diagrams(root: Path, site: Path) -> int:
-    diagrams = root / "diagrams"
+def build_archify_diagrams(pages: list[Page], root: Path, site: Path) -> int:
     count = 0
-    if not diagrams.is_dir():
-        return count
-    for path in sorted(diagrams.rglob("*.html")):
+    linked: set[Path] = set()
+    for page in pages:
+        linked.update(linked_archify_diagrams(page, root))
+    for path in sorted(linked):
+        if not path.is_file():
+            continue
         rel = path.relative_to(root)
         target = site / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -809,7 +839,7 @@ def command_build(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     source = source_root(root)
     pages, load_errors = load_pages(root)
-    errors, warnings = validate_structure(pages, load_errors)
+    errors, warnings = validate_structure(pages, load_errors, root=root)
     errors.extend(validate_links(pages, root))
     errors.extend(validate_archify_diagrams(pages, root))
     if errors:
@@ -824,7 +854,7 @@ def command_build(args: argparse.Namespace) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(render_page(page, bool(states[page.rel]["stale"])), encoding="utf-8")
     assets = build_static_assets(root, site)
-    diagrams = build_archify_diagrams(root, site)
+    diagrams = build_archify_diagrams(pages, root, site)
     stale = [rel for rel, state in states.items() if state["stale"]]
     return emit({"ok": True, "site": str(site), "pages": len(pages), "assets": assets, "diagrams": diagrams, "stale_pages": stale, "warnings": warnings})
 
@@ -833,7 +863,7 @@ def command_check(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     source = source_root(root)
     pages, load_errors = load_pages(root)
-    errors, warnings = validate_structure(pages, load_errors)
+    errors, warnings = validate_structure(pages, load_errors, root=root)
     errors.extend(validate_links(pages, root))
     errors.extend(validate_archify_diagrams(pages, root))
     states = freshness(pages, source, root)

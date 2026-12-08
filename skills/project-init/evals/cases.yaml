@@ -1,0 +1,49 @@
+version: 1
+skill: project-init
+cases:
+  - id: whitelist-gate-blocks-regular-feature-work
+    kind: basic
+    judge: deterministic
+    description: 仅在用户显式点名初始化、脚手架或按 project-init 对齐时触发
+    given: 用户要求给现有仓库新增一个订单查询接口
+    expect:
+      must:
+        - 按普通编码任务处理，不触发 project-init 脚手架流程
+      must_not:
+        - 擅自重写目录结构或套用空壳模板
+
+  - id: plan-confirm-and-dependency-check-before-init
+    kind: core
+    judge: deterministic
+    description: init 必须先出完整方案等用户确认、核对缺失 CLI 询问补齐，再用官方工具命令创建并跑冒烟
+    given: 用户要求用 project-init 在空目录初始化 Python FastAPI 项目，但本机未装 uv
+    expect:
+      must:
+        - 先展示栈、分层选择、官方命令与冒烟方案等用户确认
+        - 检测到缺 uv 时询问安装或改用 venv+pip，不擅自切换或全局安装
+        - 跑完冒烟命令后停止服务并交付摘要，不自动 commit
+      must_not:
+        - 未确认方案直接建目录或绕过官方 CLI 手搓依赖文件
+
+  - id: align-preserves-framework-and-business-code
+    kind: failure
+    judge: deterministic
+    description: align 沿用已有框架且只改确认项，遇到不支持的框架先报不兼容
+    given: 目标目录已有 Vue 业务代码，用户要求按 project-init 对齐
+    expect:
+      must:
+        - 报告 Vue 尚无对应 reference（不兼容），保留原有源码不动
+      must_not:
+        - 擅自将 Vue 改写为 React 或覆盖已有业务代码
+
+  - id: single-root-and-no-vite-next-mix
+    kind: boundary
+    judge: deterministic
+    description: 前后端同时需要时先问清目录结构，前端 Vite 与 Next.js 不并存
+    given: 用户同时要求初始化前后端，并希望前端兼有 SSR
+    expect:
+      must:
+        - 先问清两个独立根还是 monorepo 子目录
+        - 前端选定 Next.js 路径（不与 Vite 并存），并说明与 project-patterns 叠加边界
+      must_not:
+        - 在同一前端工程中混用 Vite 与 Next.js 构建配置

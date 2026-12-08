@@ -48,9 +48,12 @@ def hsl_to_hex(h: float, s: float, light: float) -> str:
 
 def parse_color(s: str) -> tuple[float, float, float]:
     """接受 #rgb、#rrggbb 或 hsl(h, s%, l%)。"""
-    m = re.match(r"hsl\(\s*([\d.]+)\s*[, ]\s*([\d.]+)%?\s*[, ]\s*([\d.]+)%?\s*\)", s.strip(), re.I)
+    m = re.fullmatch(r"hsl\(\s*([\d.]+)\s*[, ]\s*([\d.]+)%?\s*[, ]\s*([\d.]+)%?\s*\)", s.strip(), re.I)
     if m:
-        return float(m.group(1)), float(m.group(2)), float(m.group(3))
+        h, sat, light = float(m.group(1)), float(m.group(2)), float(m.group(3))
+        if not (0.0 <= sat <= 100.0 and 0.0 <= light <= 100.0):
+            raise ValueError(f"HSL 饱和度与明度需在 0–100 范围内：{s}")
+        return h, sat, light
     return hex_to_hsl(s)
 
 
@@ -162,8 +165,9 @@ def to_css(name: str, ramp: dict[int, dict]) -> str:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--base", help="主色，如 '#0f7b6c' 或 'hsl(15,65%%,45%%)'；用项目真实的品牌色")
-    p.add_argument("--grey", action="store_true", help="生成灰阶")
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--base", help="主色，如 '#0f7b6c' 或 'hsl(15,65%%,45%%)'；用项目真实的品牌色")
+    src.add_argument("--grey", action="store_true", help="生成灰阶")
     p.add_argument("--temperature", choices=("cool", "warm", "neutral"), default="cool", help="灰阶冷暖（默认 cool）")
     p.add_argument("--grey-saturation", type=float, default=12.0, help="灰阶带色的程度（默认 12）")
     p.add_argument("--lightest", type=float, help="100 级的明度%%（默认 96，灰阶 98）")

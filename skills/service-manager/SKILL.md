@@ -22,7 +22,7 @@ description: 项目服务管理：从 Makefile、package.json、docker-compose �
 
 ## 开发/测试启动约定
 
-热更新入口、监听 `0.0.0.0`、discover、身份匹配（原生进程）与运行状态判定：**start / discover / status 前先读** [references/start-conventions.md](references/start-conventions.md)。
+热更新入口、监听地址约定、discover、身份匹配（原生进程）与运行状态判定：**start / stop / restart / discover / status 前先读** [references/start-conventions.md](references/start-conventions.md)。
 
 ## 阶段
 

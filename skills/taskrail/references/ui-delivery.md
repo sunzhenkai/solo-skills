@@ -6,7 +6,7 @@
 
 | 情况 | 做法 |
 |------|------|
-| 普通 UI 改动（功能为主，用户没提观感） | 沿用交付仓已有组件库 / 样式体系（adopt-only）；先按实现防错护栏避坑，改完默认跑 **L1 快检**（`ui_evidence_check.py --quick --base-url <url> --routes <路径>`）兜住运行时报错、裂图、横向溢出、外扩环裁切与焦点可见/遮挡，并自检破坏性操作确认；环境缺 playwright 时降级记录未验证项 |
+| 普通 UI 改动（功能为主，用户没提观感） | 沿用交付仓已有组件库 / 样式体系（adopt-only）；先按 `pretty-ui/references/guardrails.md` 避坑（未装 `pretty-ui` 时至少自查运行时报错、裂图、横向溢出、焦点遮挡与破坏性操作确认），改完默认跑 **L1 快检**（`../scripts/ui_evidence_check.py --quick --base-url <url> --routes <路径>`）兜住运行时报错、裂图、横向溢出、外扩环裁切与焦点可见/遮挡，并自检破坏性操作确认；环境缺 playwright 时降级记录未验证项 |
 | 观感交付（用户原话要好看 / 设计感 / 体验） | 先过 [done.md](done.md)「观感验收」；页面面多或要统一视觉时，再用下面的 Active Instance 与 **L2 完整证据门** |
 
 ## Active Instance（通用路线统一视觉时用）

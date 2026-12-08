@@ -2,7 +2,7 @@
 
 ## 两层信息
 
-令 `<ph>` = `md5(项目根绝对路径)`。
+令 `<ph>` = `md5(项目根绝对路径)`（Linux 用 `md5sum`，macOS 用 `md5 -q`，或跨平台用 `python3 -c 'import hashlib,sys; print(hashlib.md5(sys.argv[1].encode()).hexdigest())' "<abs_path>"`）。
 
 | 层 | 路径 | 用途 | 是否进仓库 |
 |----|------|------|------------|

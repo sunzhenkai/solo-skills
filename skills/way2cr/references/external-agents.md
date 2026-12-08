@@ -25,7 +25,7 @@
 
 ```bash
 claude --model <model> -p "/code-review 仅做只读代码审查，不修改任何文件、不直接发布远程评论。审查范围：<range_desc>。" \
-  --allowedTools "Read,Grep,Glob,Bash"
+  --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git log:*)"
 ```
 
 - **路径 B：通用无头结构化模式**（未装 `code-review` 插件，或审查特定 `commit` / `uncommitted` / MR `refs/code-review/*`）：
@@ -33,7 +33,7 @@ claude --model <model> -p "/code-review 仅做只读代码审查，不修改任�
 ```bash
 claude --model <model> -p "<审查 prompt>" \
   --output-format json \
-  --allowedTools "Read,Grep,Glob,Bash"
+  --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git log:*)"
 ```
 
 `<审查 prompt>` 须明确包含：

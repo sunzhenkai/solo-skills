@@ -1,0 +1,251 @@
+diff --git a/skills/pretty-ui/SKILL.md b/skills/pretty-ui/SKILL.md
+index 345c39f..e610be3 100644
+--- a/skills/pretty-ui/SKILL.md
++++ b/skills/pretty-ui/SKILL.md
+@@ -2,6 +2,7 @@
+ id: pretty-ui
+ name: pretty-ui
+ description: 通用 UI 设计、实现与评审引擎：定设计方向、建设计体系（token、组件）、做页面或组件、看真实截图打磨与评审、做 UI 工程化检查，或把已有内容做成静态 HTML 阅读页。用户点名 pretty-ui 时使用。
++disable-model-invocation: true
+ ---
+ 
+ # Pretty UI
+@@ -62,7 +63,7 @@ page、build 轻量和上游计划的“视觉方向”用它：北极星、字
+ ## 看图与确认
+ 
+ - 截图与量测按 evidence.md：默认桌面 1280 为主视口（首轮首屏、交付整页），手机 375 按明确要求与自动推断分「跳过 / 基础检查 / 完整验证」三档。无法截图时标“未渲染验证”，问题标 `code-only`。
+-- 静态页面跑 `python3 scripts/check_page.py <路径>`（相对本 skill 目录）：报错修好再交，提示逐条改掉或在交付说明写理由。
++- 静态页面跑 `python3 scripts/check_page.py <路径>`（离线交付与 page 模式加 `--offline`，相对本 skill 目录）：报错修好再交，提示逐条改掉或在交付说明写理由。
+ - **goal 模式或无人值守**：不停下等确认；隔离评审者（另一个模型）对照参照页看改前改后截图下结论，按结论迭代。
+ - **human 模式**（独立使用默认）：评审后把改前改后截图交给用户，用户说可以才算完成。
+ - 截图、设计说明和评审记录放任务目录或项目约定位置，本 skill 目录保持只读。
+diff --git a/skills/pretty-ui/references/system.md b/skills/pretty-ui/references/system.md
+index 84964dc..3b19f89 100644
+--- a/skills/pretty-ui/references/system.md
++++ b/skills/pretty-ui/references/system.md
+@@ -35,9 +35,10 @@
+ - 用 `scripts/palette.py` 生成，主色放在 500：
+ 
+ ```bash
+-python3 scripts/palette.py --base '#0f7b6c' --name brand --css     # 输出 CSS 变量
+-python3 scripts/palette.py --grey --temperature cool --css          # 冷灰阶
+-python3 scripts/palette.py --base '#d97706' --name warning --json   # JSON 结构
++python3 scripts/palette.py --base '#0f7b6c' --name brand --css              # 输出 CSS 变量
++python3 scripts/palette.py --base '#dc2626' --toward warm --extended --css  # 等距色相取向 + 50/950 扩展级
++python3 scripts/palette.py --grey --temperature cool --css                  # 冷灰阶
++python3 scripts/palette.py --base '#d97706' --name warning --json           # JSON 结构
+ ```
+ 
+ - 算法：先定 500 和两端（100 最浅、900 最深），再二分出 700 / 300，再二分出 800 / 600 / 400 / 200；明度离 50% 越远饱和度越高，避免两端发灰；变浅时色相向亮色相（黄、青、品红）转、变深时向暗色相（红、绿、蓝）转，转动上限 20°，超过 30° 会读成另一种颜色。
+@@ -55,7 +56,7 @@ python3 scripts/contrast.py --pair '#ffffff' '#0f7b6c' --size large
+ python3 scripts/contrast.py --matrix pairs.json   # {"pairs": [{"name": "正文", "fg": "#…", "bg": "#…", "size": "normal"}]}
+ ```
+ 
+-- 门槛：正文至少 4.5:1，18px 以上或 14px 粗体以上的大字至少 3:1；图标、输入框边框等非文字元素至少 3:1。
++- 门槛：正文至少 4.5:1，18px 以上或 14px 粗体以上的大字至少 3:1；图标、输入框边框等非文字元素至少 3:1（校验时可用 `--size large`）。
+ - 不达标时两种修法优先：**翻转**（深色有色底上的浅字，改成同色浅底上的深色字），或**转色相**（文字色相向青、品红、黄转一点，在不变白的前提下提高对比）。
+ 
+ ### 3.3 语义与用量
+diff --git a/skills/pretty-ui/references/page.md b/skills/pretty-ui/references/page.md
+index 83f48d4..7d04049 100644
+--- a/skills/pretty-ui/references/page.md
++++ b/skills/pretty-ui/references/page.md
+@@ -31,7 +31,7 @@
+ └── <slug>.html
+ ```
+ 
+-单页文档本身是完整的阅读入口，并提供返回根 `index.html` 的链接。
++单页文档本身是完整的阅读入口，并提供返回根 `index.html` 的链接。若作为 `visualize` 降级产物或用户明确指定单个输出文件（如 `visuals/.../<slug>.html`），直接交付该单文件并跳过根 `index.html` 与返回根链接。
+ 
+ 多页：
+ 
+@@ -124,7 +124,7 @@
+ - 输入里的核心事实、代码、表格、术语和结论没有遗漏或篡改。
+ - `check_page.py --offline` 没有报错；提示项已改掉或在交付说明里写了理由。
+ - 按 evidence.md 的目标视口看过截图（或写明“未渲染验证”）：没有溢出、遮挡、过小文字；正文每行不超过 46 字。
+-- 单页能返回根聚合页；多页有包首页、完整页面地图和一致导航。
+-- 根 `index.html` 有本次内容的唯一入口。
++- 单页能返回根聚合页（独立单文件交付时除外）；多页有包首页、完整页面地图和一致导航。
++- 根 `index.html` 有本次内容的唯一入口（独立单文件交付时除外）。
+ - 发现同主题内容时，已有文件没有被移动或覆盖，归类方案写在交付说明里。
+ - 含图解时已按 html-diagram 选型并嵌入阅读页，离线可见。
+diff --git a/skills/pretty-ui/scripts/palette.py b/skills/pretty-ui/scripts/palette.py
+index 6eb53dd..dcfc6fd 100644
+--- a/skills/pretty-ui/scripts/palette.py
++++ b/skills/pretty-ui/scripts/palette.py
+@@ -48,9 +48,12 @@ def hsl_to_hex(h: float, s: float, light: float) -> str:
+ 
+ def parse_color(s: str) -> tuple[float, float, float]:
+     """接受 #rgb、#rrggbb 或 hsl(h, s%, l%)。"""
+-    m = re.match(r"hsl\(\s*([\d.]+)\s*[, ]\s*([\d.]+)%?\s*[, ]\s*([\d.]+)%?\s*\)", s.strip(), re.I)
++    m = re.fullmatch(r"hsl\(\s*([\d.]+)\s*[, ]\s*([\d.]+)%?\s*[, ]\s*([\d.]+)%?\s*\)", s.strip(), re.I)
+     if m:
+-        return float(m.group(1)), float(m.group(2)), float(m.group(3))
++        h, sat, light = float(m.group(1)), float(m.group(2)), float(m.group(3))
++        if not (0.0 <= sat <= 100.0 and 0.0 <= light <= 100.0):
++            raise ValueError(f"HSL 饱和度与明度需在 0–100 范围内：{s}")
++        return h, sat, light
+     return hex_to_hsl(s)
+ 
+ 
+@@ -162,8 +165,9 @@ def to_css(name: str, ramp: dict[int, dict]) -> str:
+ 
+ def main() -> int:
+     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+-    p.add_argument("--base", help="主色，如 '#0f7b6c' 或 'hsl(15,65%%,45%%)'；用项目真实的品牌色")
+-    p.add_argument("--grey", action="store_true", help="生成灰阶")
++    src = p.add_mutually_exclusive_group(required=True)
++    src.add_argument("--base", help="主色，如 '#0f7b6c' 或 'hsl(15,65%%,45%%)'；用项目真实的品牌色")
++    src.add_argument("--grey", action="store_true", help="生成灰阶")
+     p.add_argument("--temperature", choices=("cool", "warm", "neutral"), default="cool", help="灰阶冷暖（默认 cool）")
+     p.add_argument("--grey-saturation", type=float, default=12.0, help="灰阶带色的程度（默认 12）")
+     p.add_argument("--lightest", type=float, help="100 级的明度%%（默认 96，灰阶 98）")
+diff --git a/skills/pretty-ui/scripts/contrast.py b/skills/pretty-ui/scripts/contrast.py
+index 67ba2d1..9299859 100644
+--- a/skills/pretty-ui/scripts/contrast.py
++++ b/skills/pretty-ui/scripts/contrast.py
+@@ -128,6 +128,8 @@ def perceived_brightness(c: str) -> float:
+ 
+ 
+ def verdict(ratio: float, size: str) -> tuple[bool, str]:
++    if size not in ("normal", "large"):
++        raise ValueError(f"不支持的 size：{size}（仅支持 normal 或 large）")
+     need = AA_LARGE if size == "large" else AA_NORMAL
+     ok = ratio >= need
+     label = "大字" if size == "large" else "正文"
+@@ -154,11 +156,14 @@ def check_matrix(path: str, size: str) -> int:
+         print(f"{path}：读不了（{e}）", file=sys.stderr)
+         return 2
+     pairs = data.get("pairs") if isinstance(data, dict) else None
+-    if not pairs:
+-        print(f"{path}：没有找到 pairs 数组；列出界面里真实出现的文字 / 背景组合", file=sys.stderr)
++    if not isinstance(pairs, list) or not pairs:
++        print(f"{path}：没有找到有效的 pairs 数组；列出界面里真实出现的文字 / 背景组合", file=sys.stderr)
+         return 2
++    for idx, p in enumerate(pairs):
++        if not isinstance(p, dict) or not isinstance(p.get("fg"), str) or not isinstance(p.get("bg"), str):
++            raise ValueError(f"pairs[{idx}] 需为包含字符串 fg / bg 的对象")
+     failures = 0
+-    width = max((len(p.get("name", "")) for p in pairs), default=4)
++    width = max((len(str(p.get("name", ""))) for p in pairs), default=4)
+     for p in pairs:
+         s = p.get("size", size)
+         ok, line = verdict(contrast_ratio(p["fg"], p["bg"]), s)
+diff --git a/skills/pretty-ui/scripts/check_page.py b/skills/pretty-ui/scripts/check_page.py
+index d018677..261a18a 100644
+--- a/skills/pretty-ui/scripts/check_page.py
++++ b/skills/pretty-ui/scripts/check_page.py
+@@ -252,8 +252,39 @@ def check_file(path: str, root: str | None, offline: bool) -> tuple[list[str], l
+         hints.append(f"[X2] 渐变文字 {gradient_text} 处")
+     if len(p.emoji_hits) >= 2:
+         hints.append(f"[X5] 标题、按钮、链接里的表情符号 {len(p.emoji_hits)} 处：" + "、".join(p.emoji_hits[:3]))
+-    if re.search(r"outline\s*:\s*(none|0)\b", css, re.I) and ":focus-visible" not in css:
+-        hints.append("[F7] 去掉了焦点轮廓，却没有 :focus-visible 样式")
++    def _base_sel(sel: str) -> str:
++        s = re.sub(r":focus(?:-visible|-within)?|:hover|:active", "", sel, flags=re.I)
++        return re.sub(r"\s+", " ", s).strip()
++
++    outline_removed: set[str] = set()
++    fv_bases: set[str] = set()
++    has_universal_fv = False
++    for raw_sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css, re.S):
++        sel_head = raw_sel.strip()
++        if sel_head.startswith("@"):
++            continue
++        sub_sels = [s.strip() for s in sel_head.split(",") if s.strip()]
++        for s in sub_sels:
++            if ":focus-visible" in s.lower() and not re.search(r":not\(\s*:focus-visible\s*\)", s, re.I):
++                if not re.search(r"outline\s*:\s*(none|0)\b", body, re.I):
++                    base_s = _base_sel(s)
++                    if base_s in ("", "*"):
++                        has_universal_fv = True
++                    else:
++                        fv_bases.add(base_s)
++        if re.search(r"outline\s*:\s*(none|0)\b", body, re.I):
++            for s in sub_sels:
++                if re.search(r":not\(\s*:focus-visible\s*\)", s, re.I):
++                    continue
++                if ":focus-visible" in s.lower():
++                    outline_removed.add(_base_sel(s) or "*")
++                    continue
++                outline_removed.add(_base_sel(s) or "*")
++    if any(re.search(r"outline\s*:\s*(none|0)\b", frag, re.I) for frag in p.inline_css):
++        outline_removed.add("[style]")
++    missing_fv = [s for s in sorted(outline_removed) if not has_universal_fv and s not in fv_bases]
++    if missing_fv:
++        hints.append("[F7] 去掉了焦点轮廓，却没有对应的 :focus-visible 样式：" + "、".join(missing_fv[:3]))
+     if re.search(r"@keyframes|\banimation\s*:|\btransition\s*:", css, re.I) and "prefers-reduced-motion" not in css:
+         hints.append("[M4] 有动效，却没有 prefers-reduced-motion 的处理")
+     small = []
+@@ -282,13 +313,12 @@ def check_file(path: str, root: str | None, offline: bool) -> tuple[list[str], l
+         if "::-webkit-scrollbar-thumb" in sel
+     ):
+         hints.append("[G-L5] 对 ::-webkit-scrollbar-thumb 直接写 transition 在 Chromium/WebKit 中不生效")
+-    if "scrollbar-gutter" not in css.lower():
+-        hover_overflow = sum(
+-            1 for _, body in CSS_HOVER_RULE_RE.findall(css)
+-            if re.search(r"overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b", body, re.I)
+-        )
+-        if hover_overflow:
+-            hints.append("[G-L5] 检测到 :hover 切换 overflow 且未设 scrollbar-gutter，易导致滚动条显隐挤压布局")
++    hover_overflow = sum(
++        1 for _, body in CSS_HOVER_RULE_RE.findall(css)
++        if re.search(r"overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b", body, re.I)
++    )
++    if hover_overflow:
++        hints.append("[G-L5] 检测到 :hover 切换 overflow，易导致滚动条显隐挤压布局")
+     if re.search(r"prefers-color-scheme\s*:\s*dark|data-theme\s*=\s*['\"]?dark", css + "\n" + text, re.I) and not re.search(r"(?<![a-z-])color-scheme\s*:", css, re.I):
+         hints.append("[C9] 定义了暗色模式，建议声明 color-scheme 使原生滚动条与表单控件同步暗色")
+     if (p.lang or "").lower().startswith("zh"):
+diff --git a/skills/pretty-ui/tests/test_pretty_ui_scripts.py b/skills/pretty-ui/tests/test_pretty_ui_scripts.py
+index 492c4eb..9f0a79c 100644
+--- a/skills/pretty-ui/tests/test_pretty_ui_scripts.py
++++ b/skills/pretty-ui/tests/test_pretty_ui_scripts.py
+@@ -67,6 +67,9 @@ class PaletteTest(unittest.TestCase):
+ 
+     def test_bad_color_exit_2(self) -> None:
+         self.assertEqual(run("palette.py", "--base", "nope").returncode, 2)
++        self.assertEqual(run("palette.py", "--base", "hsl(10, 50%, 50%)garbage").returncode, 2)
++        self.assertEqual(run("palette.py", "--base", "hsl(10, 150%, 50%)").returncode, 2)
++        self.assertEqual(run("palette.py", "--base", "#0f7b6c", "--grey").returncode, 2)
+ 
+ 
+ class ContrastTest(unittest.TestCase):
+@@ -104,6 +107,15 @@ class ContrastTest(unittest.TestCase):
+         self.assertEqual(run("contrast.py", "--pair", "#000000", "rgba(255,255,255,0.5)").returncode, 2)
+         self.assertEqual(run("contrast.py", "--pair", "rgb(300, 0, 0)", "#ffffff").returncode, 2)
+ 
++    def test_matrix_rejects_invalid_size_and_non_dict_items(self) -> None:
++        with tempfile.TemporaryDirectory() as d:
++            bad_size = Path(d) / "bad_size.json"
++            bad_size.write_text(json.dumps({"pairs": [{"name": "x", "fg": "#111", "bg": "#fff", "size": "xl"}]}), encoding="utf-8")
++            self.assertEqual(run("contrast.py", "--matrix", str(bad_size)).returncode, 2)
++            bad_item = Path(d) / "bad_item.json"
++            bad_item.write_text(json.dumps({"pairs": ["not-a-dict"]}), encoding="utf-8")
++            self.assertEqual(run("contrast.py", "--matrix", str(bad_item)).returncode, 2)
++
+ 
+ class CheckPageTest(unittest.TestCase):
+     def site(self, d: str, index: str = GOOD_PAGE, sub: str = SUB_PAGE) -> Path:
+@@ -187,6 +199,21 @@ class CheckPageTest(unittest.TestCase):
+             self.assertIn("[G-L5] 检测到 :hover 切换 overflow", r.stdout)
+             self.assertIn("[C9] 定义了暗色模式", r.stdout)
+ 
++    def test_f7_per_selector_and_hover_overflow_not_exempted_by_unrelated_gutter(self) -> None:
++        html = GOOD_PAGE.replace(
++            "</style>",
++            "a:focus-visible { outline: 2px solid var(--text); } "
++            "button { outline: none; } "
++            ".other { scrollbar-gutter: stable; } "
++            ".pane:hover { overflow-y: auto; }</style>",
++        )
++        with tempfile.TemporaryDirectory() as d:
++            r = run("check_page.py", str(self.site(d, index=html)))
++            self.assertEqual(r.returncode, 0, r.stdout)
++            self.assertIn("[F7]", r.stdout)
++            self.assertIn("button", r.stdout)
++            self.assertIn("[G-L5] 检测到 :hover 切换 overflow", r.stdout)
++
+ 
+ class TemplateTest(unittest.TestCase):
+     def test_reading_page_template_is_clean_offline(self) -> None:

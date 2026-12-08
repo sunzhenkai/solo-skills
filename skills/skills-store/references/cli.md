@@ -36,5 +36,5 @@ npx skills use <owner/repo>@<skill-name>
 | 「搜 typescript 相关 skill」 | `npx skills find typescript` |
 | 「装到当前项目」 | 临时克隆 → 审计 → `npx skills add <src> -s <name> -y` |
 | 「全局安装给 cursor」 | 临时克隆 → 审计 → `npx skills add <src> -s <name> -g -a cursor -y` |
-| 「删掉全局的 xxx」 | `npx skills remove xxx -g -y` |
-| 「更新当前目录的 skills」 | 对新版本审计 → `npx skills update -p -y` |
+| 「删掉全局的 xxx」 | 先 `npx skills ls -g` 核对并向用户确认范围 → `npx skills remove xxx -g -y` → `ls -g` 复核 |
+| 「更新当前目录的 skills」 | 从 lockfile / `npx skills list --json` 定位上游 → 克隆新版本审计 → `npx skills update -p -y` |

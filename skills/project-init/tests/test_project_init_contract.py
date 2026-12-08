@@ -177,3 +177,10 @@ class ContractTest(unittest.TestCase):
         self.assertIn("lucide-react", fe)
         self.assertIn("ui-kit", fe)
         self.assertIn("ui-template.lock.json", fe)
+
+    def test_python_api_env_example_matches_config_vars(self) -> None:
+        py_ref = (ROOT / "references" / "python-api.md").read_text(encoding="utf-8")
+        self.assertIn("SECRET_KEY=dev-only-change-me", py_ref)
+        self.assertIn("DEBUG=true", py_ref)
+        self.assertNotIn("APP_SECRET_KEY=", py_ref)
+        self.assertNotIn("APP_DEBUG=", py_ref)

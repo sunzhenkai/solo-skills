@@ -34,9 +34,9 @@ cases:
     given: 用户明确要求把已验证的调用链和决策背景保存下来
     expect:
       must:
-        - 持久化计划区分 project-atlas 页面与 wiki-data 候选主题
+        - 持久化计划区分 project-atlas 页面与既有知识库候选主题
         - 每项包含证据、保存价值、未知项或不纳入项
-        - 混合内容先完成 Atlas，再由 wiki-data 摄入
+        - 混合内容先完成 Atlas，再交既有知识库摄入
       must_not:
         - 由 project-explore 直接写文档或创建第三套知识 schema
 

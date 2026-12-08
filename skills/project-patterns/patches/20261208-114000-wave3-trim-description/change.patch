@@ -1,0 +1,13 @@
+diff --git a/skills/project-patterns/SKILL.md b/skills/project-patterns/SKILL.md
+index 45330cf..36fb9fd 100644
+--- a/skills/project-patterns/SKILL.md
++++ b/skills/project-patterns/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: project-patterns
+ name: project-patterns
+-description: 个人项目的可复用设计模式库（原 project-design-patterns）：把跨项目重复验证的方案固化为模式卡（动机、参与者、落地件、边界、先例），当前收录 agent 数据接入（含 agent-api-ops 操作规范）、Agent 友好 API 设计、模型供应商管理（含 models.dev 加载与模型联动实现 prompt）与接口访问统计。设计新应用或新功能、讨论接入/集成方案、评审方案完整性，或想把某次交付沉淀为模式时使用。
++description: 个人项目可复用设计模式库：以模式卡固化跨项目方案，覆盖 agent 数据接入（含 agent-api-ops）、Agent 友好 API、模型供应商管理与接口访问统计。设计新功能、评审集成方案、接入应用 API 或沉淀模式时使用。
+ version: 1.6.0
+ ---
+ 

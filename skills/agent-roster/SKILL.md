@@ -1,14 +1,14 @@
 ---
 id: agent-roster
 name: agent-roster
-description: 跨机器 agent 名册与委派。用于把计划制定、评审或实施委派给另一个 agent（点名 Role 时用其默认 Endpoint）；登记、探测、查询可用 agent；按 Stage 编排多 agent 工作流（flow 模式，原 agent-roster-flow）。
+description: agent 名册与受控委派（本机执行、多机登记）：按 Role 默认 Endpoint 委派计划/评审/实施、探测查询名册，或按 Stage 编排多 agent 工作流（flow 模式，原 agent-roster-flow）。
 ---
 
 # Agent Roster
 
 ## flow 模式（原 agent-roster-flow）
 
-常规单机多阶段任务走 `taskrail`；需要按 Stage 显式给多机 / 多模型 Endpoint 派单（每段确认 Endpoint + Model 或 human，执行才委派）时读 [references/flow.md](references/flow.md)；普通单次委派走下方顺序。
+常规单机多阶段任务走 `taskrail`；需要按 Stage 显式给多 Endpoint / 多模型派单（每段确认 Endpoint + Model 或 human，执行才委派；第一版仅支持本机受控执行，远端 Endpoint 仅作名册登记）时读 [references/flow.md](references/flow.md)；普通单次委派走下方顺序。
 
 ## 一次委派的完整顺序
 
@@ -57,7 +57,7 @@ description: 跨机器 agent 名册与委派。用于把计划制定、评审或
 
 - **只读**（默认）：定计划、评审、调研、排查。受派 Endpoint 不许改工作目录里的任何文件。
 - **可写**：仅实施类委派。发起前必须确认工作目录处于干净状态，否则停下，说明哪些文件有未提交改动（受派方会改到用户的改动，属真阻塞）。
-  工作目录指受派方要写入的目录：在任务 worktree 里实施时，只看该 worktree 是否干净。
+  工作目录指受派方要写入的目录：在任务 worktree 里实施时，只看该 worktree 是否干净。flow 模式中需写方案或评审产物的 Stage 可按 [references/flow.md](references/flow.md) 声明 Stage 级可写例外（须在 `decision.md` 写明）。
 
 只读委派的产出由 Orchestrator 从结果文本落盘到指定 Handoff 路径。
 
@@ -70,7 +70,7 @@ description: 跨机器 agent 名册与委派。用于把计划制定、评审或
 
 先分清类别再处置，三类均写明类别进 Trace：
 
-- **受派方没起来**（适配器报错、登录态失效、额度耗尽）→ 不要重试同一个 Endpoint。先跑 L1/L2 探测确认它是不是真的不可用。这次 Endpoint 来自 Role 时，按「角色」一节问这次换谁；否则回到路由换候选或问使用者。
+- **受派方没起来**（适配器报错、登录态失效、额度耗尽）→ 不要重试同一个 Endpoint。先跑 L1/L2 探测确认它是不是真的不可用。这次 Endpoint 来自 Role 时，按 [references/selection.md](references/selection.md)「角色」一节问这次换谁；否则回到路由换候选或问使用者。
 - **起来了但没跑完**（timeout）→ 缩小范围带已有部分产出重发一次；同 Endpoint 仅重发一次，仍不行就换人。
 - **跑完了但产出不对** → 不要重发。先判断是 prompt 没说清还是人选错了：前者改 prompt 重来，后者回到路由重选，并在 `decision.md` 末尾追加一句改判说明——不要改写原来那段理由。
 

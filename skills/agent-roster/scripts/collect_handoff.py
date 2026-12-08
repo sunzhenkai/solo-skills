@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _roster import load_run_status  # noqa: E402
 from run_status import RUNS_ROOT, classify  # noqa: E402
 
 MIN_EXPECTED_CHARS = 200  # 低于此长度的「完成」值得人工复核
@@ -80,7 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     out.write_text(text + "\n", encoding="utf-8")
 
     status_path = run_dir / "status.json"
-    status = json.loads(status_path.read_text(encoding="utf-8"))
+    status = load_run_status(run_dir)
+    if status is None:
+        return 2
     paths = status.get("handoff_paths") or []
     if str(out) not in paths:
         paths.append(str(out))

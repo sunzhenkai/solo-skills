@@ -5,26 +5,31 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-SKILL = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+PERSIST = (ROOT / "references" / "persistence.md").read_text(encoding="utf-8")
+CORPUS = SKILL + "\n" + PERSIST
 
 
 class WikiDataHandoffContract(unittest.TestCase):
     def test_archive_is_explicit_and_preserves_evidence(self) -> None:
-        self.assertIn("用户明确要求把排查结果沉淀到知识库时", SKILL)
-        self.assertIn("交既有知识库归档", SKILL)
+        self.assertIn("](references/persistence.md)", SKILL)
+        self.assertLessEqual(len(SKILL.encode("utf-8")), 6800)
+        self.assertIn("用户明确要求把排查结果沉淀到知识库时", PERSIST)
+        self.assertIn("交既有知识库归档", PERSIST)
         for field in ("锚点", "证据等级", "用户输入", "dead-end", "验证盲区", "回退条件"):
-            self.assertIn(field, SKILL)
-        self.assertIn("只有 `confirmed` 可作为根因归档", SKILL)
+            self.assertIn(field, CORPUS)
+        self.assertIn("只有 `confirmed` 可作为根因归档", PERSIST)
 
     def test_default_persistence_remains_independent(self) -> None:
-        self.assertIn("未提出归档或无既有知识库时", SKILL)
-        self.assertIn("仍按上述位置落盘，排查流程不变", SKILL)
+        self.assertIn("未提出归档或无既有知识库时", PERSIST)
+        self.assertIn("仍按上述位置落盘，排查流程不变", PERSIST)
 
     def test_taskrail_persistence_follows_ledger_contract(self) -> None:
-        self.assertIn("`evidence/diagnose.md` 追加每轮记录", SKILL)
-        self.assertIn("tasks/ongoing/<parent>/subtasks/<child>/", SKILL)
-        self.assertIn("写入 `context/current.md` 的结论表", SKILL)
-        self.assertIn("`TASK.md` 只保留热状态，由 taskrail 维护", SKILL)
+        self.assertIn("`evidence/diagnose.md` 追加每轮记录", PERSIST)
+        self.assertIn("tasks/ongoing/<parent>/subtasks/<child>/", PERSIST)
+        self.assertIn("写入 `context/current.md` 的结论表", PERSIST)
+        self.assertIn("`TASK.md` 只保留热状态，由 taskrail 维护", PERSIST)
         self.assertIn("本 skill 是 diagnose 环节的排查方法", SKILL)
 
     def test_anchor_triggers_symptom_lookup_of_known_pitfalls(self) -> None:
@@ -36,13 +41,26 @@ class WikiDataHandoffContract(unittest.TestCase):
         self.assertIn("未命中就说明已查过", SKILL)
 
     def test_detour_handoff_to_session_wrap(self) -> None:
-        self.assertIn("session-wrap", SKILL)
-        self.assertIn("弯路复盘", SKILL)
+        self.assertIn("session-wrap", PERSIST)
+        self.assertIn("弯路复盘", PERSIST)
 
     def test_description_states_positive_trigger(self) -> None:
         head = SKILL.split("---", 2)[1]
         self.assertIn("多轮或易发散的排查", head)
         self.assertNotIn("不走本流程", head)
+
+
+
+class CoreGrillGatesContract(unittest.TestCase):
+    def test_four_gates_and_evidence_levels_present(self) -> None:
+        for marker in ("Gate 1", "Gate 2", "Gate 3", "Gate 4", "fact", "strong", "weak", "guess"):
+            self.assertIn(marker, SKILL)
+
+    def test_gate3_readonly_safety_and_mcp_confirm(self) -> None:
+        self.assertIn("排查默认只读", SKILL)
+        self.assertIn("隔离可逆环境做干预反事实", SKILL)
+        self.assertIn("只读或不可干预生产环境", SKILL)
+        self.assertIn("同步到外部持久记忆工具（如 MCP 记忆服务）前须经用户要求或明确确认", PERSIST)
 
 
 if __name__ == "__main__":

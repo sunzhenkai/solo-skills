@@ -1,7 +1,7 @@
 ---
 id: role-review
 name: role-review
-description: "角色化只读评审（原 role-based-reviewer；engineer、algo、data、sre、ops、biz、product、design、qa、skill）。用户点名本 skill 或写 roles=、要求按岗位 / 多角色视角审查，或上游工作流以 mode=review + roles 调用时使用。"
+description: "角色化只读评审（engineer/product/design/qa/sre/algo/data/ops/biz/skill）。用户点名 role-review、写 roles=、要求多角色岗位审查，或上游以 mode=review + roles 调用时使用。"
 ---
 
 # 角色化评审
@@ -21,14 +21,14 @@ description: "角色化只读评审（原 role-based-reviewer；engineer、algo�
 
 ## 输入
 
-- `roles=<逗号分隔>`：`engineer`、`algo`、`data`、`sre`、`ops`、`biz`、`product`、`design`（别名 `uiux`）、`qa`、`skill`。
+- `roles=<逗号分隔>`：`engineer`、`algo`、`data`、`sre`、`ops`、`biz`、`product`、`design`（别名 `uiux`）、`qa`、`skill`（若传入金融、英语陪练等 `role-chat` 专属角色 ID，提示改走 `role-chat`）。
 - `mode=<ask|review>`：默认 `ask`；用户说评审 / review / 审查时为 `review`。
 - 范围：未给时默认当前 `git diff`。
 - 审阅边界（上游调用时）：判据原文、「审 / 不审」范围、运行态证据（截图 / 断言输出）、观感任务的参照与截图。
 - 产物状态：提交号或未提交改动摘要；未给就自取并在报告注明。
 - `model=` / `endpoint=`：可选。`endpoint` 经 agent-roster 委派；仅 `model` 时按角色派本机 subagent 并指定模型；都不给就自己审。指定了却都派不出时停下报告调用方，不静默改成同源自审。
 
-示例与调用样例见 [references/inference-and-speed.md](references/inference-and-speed.md)。
+未指定 `roles` 需推断、大目标抽样优化或查看调用样例时，读 [references/inference-and-speed.md](references/inference-and-speed.md)。
 
 ## 流程
 
@@ -38,7 +38,7 @@ description: "角色化只读评审（原 role-based-reviewer；engineer、algo�
 4. `review`：按角色给 findings，带严重级别与 `path:line`；Blocker / Major 用稳定编号 `F-n`。只合并「同一证据支持的同一风险」，不混写成无归属意见。
 5. 下一步默认只推荐一个主责动作。
 
-严重级别定义见 [references/severity.md](references/severity.md)。
+严重级别（`mode=review`）：**Blocker** 必须修复（正确性错误、安全漏洞、数据丢失、无法发布）；**Major** 应当修复（明显缺陷、架构问题、关键场景缺失）；**Minor / Suggestion** 默认不报（门 3），用户要求仔细审查时再给。
 
 ## 输出
 

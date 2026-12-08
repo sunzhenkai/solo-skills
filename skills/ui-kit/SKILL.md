@@ -1,7 +1,7 @@
 ---
 id: ui-kit
 name: ui-kit
-description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线，衔接通用设计、React 模板、设计语言、风格包、评审与专项 UI skills。用户要做页面或组件、美化或评审 UI、统一设计体系、定制主题、写 DESIGN.md，或点名 ui-kit 时使用。
+description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线，衔接通用设计、React 模板、设计语言、风格包、评审与专项 UI skills。用户要做页面或组件、美化或评审 UI、统一设计体系、定制主题、写 DESIGN.md、把已有内容做成静态 HTML 阅读页，或点名 ui-kit 时使用。
 ---
 
 # ui-kit
@@ -20,9 +20,9 @@ description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线�
 
 | 场景 | 主承接与做法 |
 | --- | --- |
-| 已有项目、非 React、小改、refine、review、通用 system / page | 按 [pretty-ui](../pretty-ui/SKILL.md) 的对应模式执行，沿用项目技术栈与既有设计体系 |
+| 已有项目、非 React、小改、refine、review、通用 system / page（含文档或报告转静态 HTML 阅读页） | 按 [pretty-ui](../pretty-ui/SKILL.md) 的对应模式执行，沿用项目技术栈与既有设计体系 |
 | 已有 `ui-template.lock.json`，或新建项目明确选择 React 模板路线 | 走下方模板路由；模板升级与保真验收由本 skill 负责 |
-| 新建项目尚无技术栈 | 按需求、团队与既有生态选择框架；React 模板适合时说明理由并走模板路线，否则由 pretty-ui 配合 project-init 实现 |
+| 新建项目尚无技术栈 | 按需求、团队与既有生态选择框架；管理后台、数据/表单/设置类 Web 应用且未指定其他框架时默认推荐走模板路线并说明理由，其余场景（内容页、营销页、非 React 偏好或轻工具）默认走通用路线，由 pretty-ui 配合 project-init 实现 |
 | 为模板路线从品牌推导新风格包 | 读 `<kit>/skills/ui-template-design/SKILL.md`，产出 `meta.yaml + theme.css` |
 | 从仓库、网站或截图提炼并发布模板风格包 | 读 `<kit>/skills/ui-template-author/SKILL.md`；落地页面仍交 ui-template-apply |
 | 非模板项目要建设计体系或 `DESIGN.md` | 走 pretty-ui system，不套用 ui-template 的 token 与 DESIGN.md 契约 |
@@ -32,7 +32,9 @@ description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线�
 
 ## 模板仓与模板路由
 
-模板代码在 `github.com/sunzhenkai/ui-templates-skill`，按 tag 取用。本机已有 checkout 时设 `UI_TEMPLATES_DIR` 指向它，否则浅克隆指定 tag 到 `/tmp`。下文 `<kit>` 指该 checkout 根目录；实现页面读 `<kit>/skills/ui-template-apply/SKILL.md`。
+模板代码在 `github.com/sunzhenkai/ui-templates-skill`，按 tag 取用。本机已有 checkout 时设 `UI_TEMPLATES_DIR` 指向它，否则浅克隆指定 tag 到 `/tmp`（克隆前向用户说明目标仓库与 tag）。下文 `<kit>` 指该 checkout 根目录；实现页面读 `<kit>/skills/ui-template-apply/SKILL.md`。
+
+**副作用确认门禁**：执行模板仓克隆、安装/升级依赖（`npm` / `pip` / Playwright 浏览器）、`--init` / `--upgrade` 覆盖写盘，或 `migrate` 删除旧业务文件前，先向用户列出将安装、覆盖或删除的具体目标与范围并取得明确确认。
 
 | 请求 | 做法 |
 | --- | --- |
@@ -47,7 +49,7 @@ description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线�
 
 ## 专项与编排衔接
 
-- 快速代码清理、只读证据审计、无障碍、metadata、动效性能分别可交 `baseline-ui`、`improve-ui`、`fixing-accessibility`、`fixing-metadata`、`fixing-motion-performance`；组件或自由实验画布交 `component-canvas` / `create-canvas`。它们是可选专项下游，主路线与验收责任仍由本 skill 选定。
+- 快速代码清理、只读证据审计、无障碍、metadata、动效性能分别可交 `baseline-ui`、`improve-ui`、`fixing-accessibility`、`fixing-metadata`、`fixing-motion-performance`；组件或自由实验画布交 `component-canvas` / `create-canvas`。它们是可选专项下游（未安装时直接在当前选定的主路线内完成对应检查与修复），主路线与验收责任仍由本 skill 选定。
 - 通用 `DESIGN.md` 重建可交 `create-design-md`；模板项目仍用本 skill 的 design-md 契约。
 - `taskrail` 负责 Web UI 任务编排与证据门；`role-review` 的 design 角色负责独立评审。视觉返修回本 skill 分派，评审规则号仍来自 pretty-ui。
 

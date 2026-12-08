@@ -619,5 +619,43 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self.assertIn(res1["target"]["log_file"], text_out)
 
 
+    def test_render_omits_empty_arrow_and_keeps_verified_warnings_in_summary(self) -> None:
+        meta_uncommitted = {"repo": "group/svc", "mode": "uncommitted", "change_name": "chg", "engine": "builtin"}
+        res_empty = {
+            "engine": "builtin",
+            "status": "complete",
+            "comments": [],
+            "warnings": ["[verified] auth.go:10：已核验非空守卫", "plain warning"],
+        }
+        summary = rc.render_result(res_empty, meta_uncommitted, "summary")["output"]
+        full = rc.render_result(res_empty, meta_uncommitted, "full")["output"]
+        self.assertNotIn("→ ``", summary)
+        self.assertNotIn("→ ``", full)
+        self.assertIn("No findings.", summary)
+        self.assertIn("[verified] auth.go:10：已核验非空守卫", summary)
+        self.assertNotIn("plain warning", summary)
+
+    def test_missing_or_invalid_json_returns_structured_error_not_traceback(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "render",
+                "--result-json",
+                str(self.tmp / "missing-result.json"),
+                "--meta-json",
+                str(self.tmp / "missing-meta.json"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertNotIn("Traceback", proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("failed to read JSON", payload["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

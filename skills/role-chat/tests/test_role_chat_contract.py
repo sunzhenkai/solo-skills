@@ -105,8 +105,8 @@ class ContractTest(unittest.TestCase):
 
     def test_only_installable_and_dev_dirs_present(self) -> None:
         entries = {path.name for path in ROOT.iterdir()}
-        # patches/ 是变更审计目录（AGENTS.md：有变更即补），不进安装面。
-        self.assertEqual(entries - {"patches"}, {"SKILL.md", "references", "tests"})
+        # patches/ 与 evals/ 是开发/审计目录（AGENTS.md），不进安装面。
+        self.assertEqual(entries - {"patches"}, {"SKILL.md", "references", "tests", "evals"})
 
     def test_runtime_allowlist_compatibility(self) -> None:
         import os
@@ -131,6 +131,10 @@ class ContractTest(unittest.TestCase):
         for text in blobs:
             for needle in ("/home/", "~/.agents", "dotf ", "sunzhenkai"):
                 self.assertNotIn(needle, text)
+
+    def test_roles_keep_strict_readonly_boundary(self) -> None:
+        for path in sorted(ROLES_DIR.glob("*.md")):
+            self.assertNotIn("除非用户明确要", path.read_text(encoding="utf-8"), path.name)
 
 
 if __name__ == "__main__":

@@ -45,14 +45,19 @@ def profile_l3_hits(profile: Path, model: str | None) -> list[str]:
     return hits
 
 
-def trace_hits(kind: str, model: str | None) -> list[str]:
+def endpoint_mentioned_as_target(text: str, endpoint: str) -> bool:
+    pat = rf"(?m)^(?:-\s*)?(?:\*\*)?Endpoint(?:\*\*)?\s*[:：]\s*`?{re.escape(endpoint)}`?(?:\s|$)"
+    return re.search(pat, text) is not None
+
+
+def trace_hits(endpoint: str, model: str | None) -> list[str]:
     td = traces_dir()
     if not td.is_dir():
         return []
     out = []
     for f in sorted(td.glob("*.md")):
         t = f.read_text(encoding="utf-8", errors="replace")
-        if kind not in t:
+        if not endpoint_mentioned_as_target(t, endpoint):
             continue
         if model and not model_mentioned(t, model):
             continue
@@ -76,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
 
     profile = agents_dir() / host / f"{kind}.md"
     phits = profile_l3_hits(profile, args.model)
-    thits = trace_hits(kind, args.model)
+    thits = trace_hits(args.endpoint, args.model)
 
     if phits or thits:
         print("verdict: skip")

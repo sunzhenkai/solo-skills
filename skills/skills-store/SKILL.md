@@ -23,14 +23,14 @@ description: "用 npx skills（vercel-labs/skills）搜索、安装、移除、�
 
 ## 硬性规则：外部 Skill 安全审计
 
-**凡来源非本仓库 `skills/` 的安装与更新，一律先审计、再安装。**
+**凡来源非已受信任第一方源仓的安装与更新，一律先审计、再安装。**
 
 | 场景 | 是否审计 |
 |------|----------|
 | `npx skills add` 远程仓库 / URL | **必须** |
-| `npx skills add` 本地路径（非本仓库真相源） | **必须** |
+| `npx skills add` 本地路径（非受信任第一方源仓） | **必须** |
 | `npx skills update` | **必须**（对新版本重新审计） |
-| 本仓库 `skills/` 经 sync 分发 | 已由仓库维护，无需重复审计 |
+| 受信任第一方源仓经本地同步分发 | 已由源仓维护，无需重复审计 |
 | `find` / `list` / `use`（不安装） | 不审计 |
 
 审计脚本在本 skill 的安装目录（`<this-skill>`，即本 SKILL.md 所在目录）下，执行前替换成实际路径：
@@ -41,23 +41,18 @@ AUDIT="<this-skill>/scripts/audit-skill.sh"
 
 ### 安装前工作流（先临时拉取 → 审计 → 再正式安装）
 
-```
-1. 确认作用域（项目 / 全局）与 skill 名称
-2. 拉取到临时目录（不写入 agent skills 目录）
-3. 对目标 skill 目录运行 audit-skill.sh
-4. 按审计结论：阻断 / 警告待确认 / 通过
-5. 通过或用户确认后，执行 npx skills add
-6. 删除临时目录，list 核对
-```
+顺序：确认作用域 → 临时拉取 → `audit-skill.sh` 审计处置 → 正式安装 → 清理临时目录并 `list` 核对。
 
 #### 步骤 2：临时拉取
 
 ```bash
+# 分步执行时保留 AUDIT_DIR 供步骤 3–4 审计与复核，统一在步骤 6 清理（勿在单步子 shell 设 EXIT trap）
 AUDIT_DIR="$(mktemp -d /tmp/skills-audit.XXXXXX)"
-trap 'rm -rf "$AUDIT_DIR"' EXIT
+echo "$AUDIT_DIR"
 
-# owner/repo 或 GitHub URL → 浅克隆
+# owner/repo → GitHub 浅克隆；GitLab / 任意 git URL 直接传 <git-url>；tree URL 用 -b <branch> 浅克隆后定位子目录
 git clone --depth 1 "https://github.com/<owner>/<repo>.git" "$AUDIT_DIR/src"
+# git clone --depth 1 "<git-url>" "$AUDIT_DIR/src"
 
 # 若 source 已是本地目录
 # cp -a /path/to/repo "$AUDIT_DIR/src"
@@ -66,11 +61,7 @@ git clone --depth 1 "https://github.com/<owner>/<repo>.git" "$AUDIT_DIR/src"
 npx skills add <source> --list
 ```
 
-定位待审目录 `<skill-path>`：
-
-- 单 skill 仓库：通常为 `$AUDIT_DIR/src` 或 `$AUDIT_DIR/src/<skill-name>/`
-- 多 skill 仓库：含 `SKILL.md` 的子目录，与 `--list` 输出一致
-- 用 `find "$AUDIT_DIR/src" -name SKILL.md` 辅助
+用 `find "$AUDIT_DIR/src" -name SKILL.md` 定位含 `SKILL.md` 的待审子目录（与 `--list` 一致）。
 
 #### 步骤 3–4：审计与处置
 
@@ -84,12 +75,13 @@ bash "$AUDIT" "$AUDIT_DIR/src/<skill-path>"
 | `0` | 通过 | 继续安装 |
 | `1` | 有警告 | **暂停**，向用户展示 findings，**必须**获得明确同意（如「仍要安装」） |
 | `2` | 有阻断项 | **停止安装**；逐条复核（见下），说明原因，建议换来源或自行审查后改本地安装 |
+| `3` | 参数或依赖错误 | **停止**；检查目录路径、未知参数或缺失依赖（`grep -P` / `file`）后重试 |
 
 向用户报告审计摘要时给规则名、文件、行号与截断片段；可能含密钥的完整匹配内容只留在本地。
 
 **复核通道（阻断项）**：脚本靠关键词正则命中，判不出上下文，误报是常态。`exit 2` 时 **MUST** 打开每处命中读原文，逐条给出「真风险 / 误报」的判断与依据，再交用户决定。判为误报时，等用户针对该条明确豁免后再继续安装。规则集保持原样放行：**禁止**为了给某个 skill 放行而删规则或放宽关键词——那只会让下一个 skill 漏检；过宽 token、误把纯文本当二进制这类精度修复，另走本 Skill 的更新流程（skill-upgrader）。已知误报对照 [references/known-false-positives.md](references/known-false-positives.md)。
 
-**审计范围与豁免**：审计面=安装面。`patches/`、`evals/`、`experience/`、`evolutions/` 是 authoring 数据、不进 runtime bundle，不扫描。被审 skill 可在根下放 `.audit-allow` 豁免自指文本（skill 文档逐字讲解规则样例、审计工具自身源码必然自命中）：每行 `规则|相对路径|snippet 的 ERE`，规则与路径可写 `*`，snippet 字段为 `*` 表示该路径全豁免；只豁免逐字命中行，豁免项以计数展示。`.audit-allow` 随 skill 内容 hash 入锁，改动可审计。豁免只收编自指文本，新内容一律照常上报。
+**审计范围与豁免**：审计面=安装面（跳过 `patches/`、`evals/`、`experience/`、`evolutions/` 等 authoring 数据）。被审 skill 可在根下放 `.audit-allow` 豁免自指文本（`规则|相对路径|snippet ERE`；只豁免逐字命中行，豁免项以计数展示，随内容 hash 入锁）。
 
 **`-s '*'` / `--all` 批量安装**：应对**每个** skill 子目录分别审计；任一阻断则整批中止，除非用户明确只要通过项。
 
@@ -97,15 +89,14 @@ bash "$AUDIT" "$AUDIT_DIR/src/<skill-path>"
 
 #### 步骤 5：正式安装
 
-审计通过（或用户已逐条豁免）且作用域已确认后，按 [references/cli.md](references/cli.md) 执行 `npx skills add`，装完 `list` 核对。`update` 同样先对上游新版本重新审计；`remove` 同样带作用域。
+审计通过（或用户已逐条豁免）且作用域已确认后，按 [references/cli.md](references/cli.md) 执行 `npx skills add`，装完 `list` 核对。
 
-## 与本仓库 agents 同步的关系
+- **`update` 预审**：先从项目/全局 lockfile 或 `npx skills list [-g] --json` 解析已安装 skill 的上游仓库与子路径，临时浅克隆新版本并逐个执行 `audit-skill.sh`；元数据缺失无法定位上游时停下向用户确认来源，审计通过后再执行 `npx skills update -p/-g -y`。
+- **`remove` 确认**：先按作用域执行 `npx skills list [-g]` 核对实际存在项及受影响 agent，向用户确认具体 skill、作用域与 `-a` 范围后再执行 `npx skills remove ... -y`，删后 `list` 核对。
 
-本仓库共享 skills 真相源在 `skills/`，由 dotfiles 编目（`dotf agents -c`）同步到共享的 `~/.agents/skills/`。
+## 与第一方源仓同步的关系
 
-- **skills-store 安装的第三方 skill** 落在各 agent 的 project/global skills 目录，**不**自动进入 `skills/`。
-- 要纳入本仓库统一真相源：先审计通过，再拷贝或改写到 `skills/<id>/`，然后 sync。
-- `~/.agents/skills/` 由 sync 生成，改动回源仓 `skills/` 再同步。
+`skills-store` 安装的第三方 skill 落在各 agent 的 project/global 目录，不自动进入第一方源仓；需纳入统一维护时先审计并保留来源许可再并入源仓同步（`~/.agents/skills/` 仅为只读同步镜像）。
 
 ## 执行清单（做完的标志）
 

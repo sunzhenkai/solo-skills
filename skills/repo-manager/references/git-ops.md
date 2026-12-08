@@ -13,9 +13,11 @@ grepom scan -p /path/to/repo    # 临时路径，不需要配置
 grepom scan --gitleaks-config rules.toml   # 项目级 allowlist
 ```
 
-`grepom push` **不需要**配置文件，任意 git 仓库都能用。默认：先 scan，干净才 push。
+`grepom push` **不需要**配置文件，任意 git 仓库都能用。默认：先 scan，干净才 push。单仓提交后的安全推送、密钥命中核验与豁免规则以 `commit-push` 为单一事实源；本节仅列 `grepom` 扫描与透传命令。
 
 ## MR / PR / Pipeline
+
+创建 MR/PR 属于远端写操作：执行 `grepom mr` / `glab mr create` 前先向用户确认源/目标分支、标题与推送状态。
 
 ```bash
 # MR/PR — 从 HEAD 自动推断 branch、target、title
@@ -36,6 +38,8 @@ grepom watch web-app --id 1234         # 指定仓 + pipeline
 需要 `--squash-before-merge`、`--label`、`--assignee`、`--reviewer`、`--remove-source-branch`、`--milestone` 时，回退到 `glab mr create`。
 
 ## Release tag
+
+打 tag 与 `grepom tag -p` 推送到全部 remote 均先跑 `grepom tag --dry-run` 预览，经用户明确确认目标 tag 与远端后再执行。
 
 ```bash
 grepom tag                       # v0.1.5 → v0.1.6（lightweight）

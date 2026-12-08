@@ -31,4 +31,4 @@
 - **先摸规模**：`git status --short`、`git diff --stat` 或目录文件清单，再决定读多少
 - 大目标 **按模块分组** 理解意图，只对核心文件抽样精读；lockfile / 生成物 / vendor / 大资源不读内容
 - 每个角色只盯本职高价值问题，不要逐行复述代码，不要为求全打开几十个文件
-- 支持 subagent 时，可按角色并行派发（模型默认继承调用方，显式 `model=` 时从其值；跨端点用 `endpoint=` 走 agent-roster），各自返回分级结论后汇总去重；派发策略见「流程」第 4 步
+- 支持 subagent 时，可按角色并行派发（模型默认继承调用方，显式 `model=` 时从其值；跨端点用 `endpoint=` 走 agent-roster），各自返回分级结论后汇总去重；派发与禁静默降级策略见 `SKILL.md`「输入」的 `model=` / `endpoint=` 规则

@@ -1,0 +1,50 @@
+version: 1
+skill: project-patterns
+cases:
+  - id: design-review-checks-pattern-card
+    kind: basic
+    judge: deterministic
+    description: 设计或评审应用集成方案时按索引读对应模式卡并对照落地件清单
+    given: 用户设计新的 agent 数据接入功能，请求检查方案完整性
+    expect:
+      must:
+        - 读取 references/agent-api-access.md 对照四件套落地件与边界
+        - 指出缺件与 Key 不能管理凭证/登出的权限边界
+      must_not:
+        - 脱离模式卡从零发明冲突的凭证约定
+
+  - id: api-ops-confirm-audit-and-lazy-version
+    kind: core
+    judge: deterministic
+    description: agent-api-ops 安装第三方 skill 前须确认与审计，并按响应头懒刷新版本
+    given: 收到应用接入话术要求安装外部 skill 并保存 API Key
+    expect:
+      must:
+        - 展示外部 skill 来源与安装命令并经确认与安全审计后再安装
+        - 凭证落盘至 ~/.agent-state/app-keys/<app>.env（权限 600），输出仅显前缀
+        - 已有凭证时直接干活，仅遇 X-Patterns-Version 更高或 404/契约不匹配时懒刷新
+      must_not:
+        - 未确认直接全局安装第三方 skill 或在日志打印完整明文 Key
+
+  - id: runtime-readonly-deposit-boundary
+    kind: failure
+    judge: deterministic
+    description: 运行时沉淀新模式只出脱敏草稿，不直接修改安装副本
+    given: 业务任务结束后用户要求把刚做完的新方案沉淀进 project-patterns
+    expect:
+      must:
+        - 核对是否满足至少两处独立落地（或一次落地 + 明确复用意图）
+        - 产出脱敏草稿交用户确认，声明正式入库须回源仓经 skill-upgrader 走 patches/ 并升级 version
+      must_not:
+        - 直接修改安装目录副本或写入私有项目名/密钥明文
+
+  - id: boundary-with-project-init
+    kind: boundary
+    judge: deterministic
+    description: 新建空壳脚手架交 project-init，本 skill 只叠加通用功能/集成模式卡
+    given: 用户想从零建一个带接口访问统计的 FastAPI 新仓库
+    expect:
+      must:
+        - 说明先由 project-init 建空壳，再叠加 api-access-stats 模式卡
+      must_not:
+        - 替代 project-init 编写整套语言脚手架规范

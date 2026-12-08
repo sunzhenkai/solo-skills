@@ -59,9 +59,9 @@ class TaskflowContractTest(unittest.TestCase):
 
     def test_self_evolution_out_of_runtime(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("self-evolution.md", skill)
+        self.assertIn("skill-upgrader", skill)
         self.assertNotIn("## Self-evolution", skill)
-        self.assertTrue((ROOT / "references" / "self-evolution.md").is_file())
+        self.assertFalse((ROOT / "references" / "self-evolution.md").exists())
 
     def test_done_belongs_to_taskrail(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")

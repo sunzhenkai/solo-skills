@@ -38,7 +38,7 @@ make install-acpx   # acpx 缺失提示（二进制，需按上游方式手动�
 - `SKILL.md`：正文，YAML frontmatter（`id` / `name` / `description`，可选 `version`）。description 是常驻上下文的触发指针，只写正向的 WHAT + WHEN：关键词前置，每个真分支一个触发词，不写「何时不用」；与相邻 skill 的边界放正文一句。`version`（semver，起 `1.0.0`）为按需字段：存在外部消费方按版本校验契约时声明（如 `project-patterns`），行为或契约变化 bump minor，纯文字修正 bump patch。
 - 仅高误触代价且用户习惯显式点名、没有其他 skill 自动调用的，frontmatter 设 `disable-model-invocation: true`，description 改成给人读的一行摘要；依赖自然语言自动发现的 skill（如 `session-wrap`、`project-init`、`skills-store`）不设该标志。
 - SKILL.md 只从正文一层直链 `references/` 等文件，不经中间文件再跳。
-- `references/`：按需加载的细则。`scripts/`：**只依赖 Python 3 标准库**，不引第三方包。
+- `references/`：按需加载的细则。`scripts/`：Python 脚本**只依赖 Python 3 标准库**，不引第三方包；Shell 脚本须声明外部二进制依赖并在缺失时显式报错退出（fail-closed）。
 - `agents/`：部分 skill 携带的第三方 agent 配置（如 `openai.yaml`），可选。
 - `tests/`：stdlib unittest 写的**文本契约测试**——校验 SKILL.md 与 references 里的阶段门禁、落点、硬闸等文本约束，不模拟执行；断言优先锚定正向行为句，而非「不要 / 禁止」字面。改正文后必须过测试。
 - `evals/`：声明式案例（`cases.yaml`），无自动 runner，供人工 / agent 评审。
@@ -48,7 +48,7 @@ make install-acpx   # acpx 缺失提示（二进制，需按上游方式手动�
 
 - 结构缺失（无 `examples/` / `evals/` / `experience/`）先走 **skill-upgrader** 一次性升级结构。
 - 基于真实执行经验改正文走 **skill-upgrader 的 `evolve` 模式**（原 skill-evolver）：仅显式触发，**禁止自动进化**（一次失败 / 一次用户纠正都不足以改 skill）；先展示 Evolution Proposal，用户确认后才写 `evolutions/<date-slug>/`（proposal.yaml + decision.md + eval.md + 候选稿）。
-- 变更留审计痕迹：每次改某个 skill 的正文或配套，就在该 skill 下新建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md + change.patch + result.md），或走 `evolutions/`。`patches/` 有变更即补：skill 第一次被改时随该次变更创建，不预建空目录。
+- 变更留审计痕迹：每次改某个 skill 的正文或配套，就在该 skill 下新建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md + change.patch + result.md），或走 `evolutions/`；仓外受管快照型 skill 按 `skill-upgrader/references/vault-protocol.md` 执行。`patches/` 有变更即补：skill 第一次被改时随该次变更创建，不预建空目录。
 - 跨 skill 引用要登记：skill 改名、合并或删除被其他 skill 引用的概念时，在 `archive/README.md`「改名、合并与删除的概念」加一行；新增指向其他 skill 文件的相对链接时，在 README「依赖组」登记。`tests/test_cross_skill_refs.py` 据此检查所有调用方。
 
 ## 外部依赖（不在本仓）

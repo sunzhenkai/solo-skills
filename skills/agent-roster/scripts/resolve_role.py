@@ -66,12 +66,32 @@ def upsert(text: str, role: str, endpoint: str) -> str:
     return body
 
 
-def probe_failed(text: str) -> bool:
+STAMP_RE = re.compile(r"^-\s*(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?)")
+
+
+def latest_probe_bullet(text: str) -> str | None:
     bullets = [ln.strip() for ln in section(text, "探测状态").splitlines() if ln.strip().startswith("-")]
     if not bullets:
+        return None
+    # probe_endpoints --write 把最新 L1/L2 探测行置顶、L3 冒烟记录固定置底；
+    # 优先取非 L3 探测行中时间戳最新的一条（时间戳相同或无时间戳时取靠前一条）。
+    non_l3 = [b for b in bullets if "L3" not in b]
+    pool = non_l3 or bullets
+    stamped = []
+    for idx, b in enumerate(pool):
+        m = STAMP_RE.match(b)
+        if m:
+            stamped.append((m.group(1), -idx, b))
+    if stamped:
+        return max(stamped)[2]
+    return pool[0]
+
+
+def probe_failed(text: str) -> bool:
+    latest = latest_probe_bullet(text)
+    if not latest:
         return False
-    last = bullets[-1]
-    return "❌" in last or "⚠" in last
+    return "❌" in latest or "⚠" in latest
 
 
 def decide(binding: str | None, profile_exists: bool, profile_text: str) -> tuple[str, str | None]:

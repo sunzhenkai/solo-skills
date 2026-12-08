@@ -45,7 +45,7 @@ archify 类型拿不准时，运行 `node <archify>/bin/archify.mjs guide "<场�
 | archify 单图 | visual-explainer 单图页（One diagram 形态）→ `pretty-ui` page 模式手画图解 → Mermaid 源码 |
 | visual-explainer 讲解页 | `pretty-ui` page 模式（阅读页 + 图解，结构图仍可由 archify 出）→ Markdown + Mermaid |
 
-- 降级到 `pretty-ui` 时，页面以文字为主、图解为辅，在「读法」里写明。落到阅读页或 Mermaid 之前，按 SKILL.md 第 3 步先问用户。
+- 降级到 `pretty-ui` 时，页面以文字为主、图解为辅，直接输出到本 skill 指定的 `<输出目录>/<slug>.html` 单文件（不额外建根 `index.html`），并在「读法」里写明。落到阅读页或 Mermaid 之前，按 SKILL.md 第 3 步先问用户。
 - 只剩 Mermaid 时，交付 `<slug>.mmd` 源码与渲染方式，核对行写「未渲染验证」。
 - 缺失的下游：在「读法」里说明用途和补齐方式，用户同意后走 `skills-store` 先审计再安装。archify 用 `npx skills add tt-a1i/archify -s archify`；visual-explainer 按其 README 把仓库的 `plugins/visual-explainer/` 复制到当前 agent 的 skill 目录。缺的是 Node.js 时，写明 archify 要 18 及以上、visual-explainer 渲染需要 Node.js，安装方式指向 nodejs.org。
 

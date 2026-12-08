@@ -87,6 +87,7 @@ human 进入 execute 前必须为 confirmed，goal 记 not-required。实施范�
 |---|---|---|
 | F-n | <尚不能准确提问的区域> | <相关 U-n 解决或新证据出现> |
 
+## 当前结论
 | 结论 | 状态 confirmed / assumed / refuted / superseded | 证据 | 失效条件 |
 |---|---|---|---|
 ```

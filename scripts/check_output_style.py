@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """面向人的输出风格检查（只依赖标准库）。
 
-1. SKILL.md 告警（指导线，不阻断）：
+1. SKILL.md 与目录卫生告警（指导线，不阻断）：
    - 超过 8192 字节；
    - description 超过 300 字符（常驻上下文，应只留 WHAT + WHEN 的真分支）；
    - description 含反向表述（「不走 / 不适用 / 何时不用」等），边界应写在正文一句；
+   - 独占手动/点名触发（无其他自然语言分支）却未设 disable-model-invocation: true；
    - 引用链超一层：SKILL.md 直链的文件再链到 SKILL.md 未直链的同 skill 文件；
-   - 禁令词密度高：「不要 / 禁止 / 不得 …」≥8 处且每 KB ≥2.5 处（应改正向表述，硬闸配正向句）。
+   - 孤岛 reference：references/**/*.md 未被 SKILL.md 或任一可达 reference 引用；
+   - 禁令词密度高（SKILL.md 与 references/*.md）：「不要 / 禁止 / 不得 / 不许 …」≥8 处且每 KB ≥2.5 处；
+   - 目录卫生：skills/ 下缺少 SKILL.md 的残留目录，或 skill 目录内残留 .pytest_cache。
 2. taskrail references/intent.md：
    - `intent.md` 模板的「覆盖清单」缺字段 → ERROR（落盘文件的结构约束）；
    - 「给用户的复述」示例出现标题 / 加粗标签 / 字段名开头 → 告警（应为自然口语）；
@@ -22,7 +25,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 8192
 DESC_LIMIT = 300
-BAN = re.compile(r"不要|禁止|不得|严禁|切勿|不准|\*\*不\*\*")
+BAN = re.compile(r"不要|禁止|不得|严禁|切勿|不准|不许|\*\*不\*\*")
+DMI_ONLY = re.compile(r"(?:仅|只)(?:在)?(?:手动|用户)?点名|(?:[。；]|^)用户点名[^，、；。]+时使用")
 DESC_NEG = re.compile(r"何时不用|不走|不适用|不触发|不要|不应|不用于")
 BAN_MIN, BAN_PER_KB = 8, 2.5
 LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
@@ -107,6 +111,38 @@ def check_skill_lint(skills: Path) -> list[str]:
                     deep.add(d2.relative_to(root).as_posix())
         if deep:
             warns.append(f"{rel}: 引用链超一层（SKILL.md 未直链）：{', '.join(sorted(deep)[:5])}")
+        if DMI_ONLY.search(desc) and "disable-model-invocation: true" not in front:
+            warns.append(f"{rel}: description 声明仅点名/手动触发，但未设 disable-model-invocation: true")
+        ref_dir = root / "references"
+        if ref_dir.is_dir():
+            refs = sorted(ref_dir.rglob("*.md"))
+            ref_texts = "\n".join(r.read_text(encoding="utf-8") for r in refs)
+            orphans = []
+            for r in refs:
+                r_rel = r.relative_to(root).as_posix()
+                r_body = r.read_text(encoding="utf-8")
+                rn = len(BAN.findall(r_body))
+                r_per_kb = rn * 1024 / max(len(r_body.encode()), 1)
+                if rn >= BAN_MIN and r_per_kb >= BAN_PER_KB:
+                    warns.append(
+                        f"{r.relative_to(skills.parent)}: 禁令词 {rn} 处（{r_per_kb:.1f}/KB），改正向表述，硬闸配正向句"
+                    )
+                if r.resolve() in direct or r.name in text or r_rel in text:
+                    continue
+                if r.parent.name == "roles" and "references/roles/<role>.md" in text:
+                    continue
+                if r.name in ref_texts and r_rel not in ref_texts:
+                    continue
+                orphans.append(r_rel)
+            if orphans:
+                warns.append(f"{rel}: 孤岛 reference（未被引用）：{', '.join(orphans[:5])}")
+    for child in sorted(skills.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if not (child / "SKILL.md").is_file():
+            warns.append(f"{child.relative_to(skills.parent)}: 目录缺少 SKILL.md（疑似残留旧目录）")
+        if (child / ".pytest_cache").exists():
+            warns.append(f"{child.relative_to(skills.parent)}/.pytest_cache: 残留测试缓存目录")
     return warns
 
 

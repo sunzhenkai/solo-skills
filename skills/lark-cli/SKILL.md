@@ -20,8 +20,8 @@ disable-model-invocation: true
 3. **门 3 · 按需加载**（用 Shell 跑 CLI 读取正文）：
    - 认证/配置/登录/权限 → 只 `lark-cli skills read lark-shared`
    - 业务操作 → 先 `lark-cli skills read lark-shared`，再 `lark-cli skills read <id>`
-   - **禁止**一次读多个业务 skill；上游 `references/` 仅在其正文要求时再 `lark-cli skills read <id>/<path>`
-   - 任务结束即弃，不要把整份上游 skill 留在后续推理里
+   - 一次只加载当前子步骤对应的一个业务 skill（禁止一次读多个业务 skill）；跨业务域复合任务分阶段串行推进——完成当前域查询拿到必要 ID/内容后，再按需读下一阶段业务 skill；上游 `references/` 仅在其正文要求时再 `lark-cli skills read <id>/<path>`
+   - 不把上游 skill 全文复制到面向用户的回复或工作区文件中
 
 ## 加载上游 skill
 
@@ -41,7 +41,7 @@ lark-cli skills list lark-im/references
 lark-cli skills read lark-im/references/<file>
 ```
 
-CLI 不存在 → `npm install -g @larksuite/cli`（dotf 环境可用 `dotf lark-cli -i`，等效）。**禁止**再跑：
+CLI 不存在时停下告知用户并给出安装命令 `npm install -g @larksuite/cli`，经用户明确确认后再执行安装（或由用户自行安装）。**禁止**再跑：
 
 - `npx @larksuite/cli@latest install`（会把 20+ 个 skill 写入 `~/.agents/skills`，所有 agent 都会扫到）
 - `npx skills add larksuite/cli -g`（同上）
@@ -50,11 +50,11 @@ CLI 不存在 → `npm install -g @larksuite/cli`（dotf 环境可用 `dotf lark
 
 ## 执行流程
 
-1. 过门禁；查 [catalog](references/catalog.md) 选定 skill id。表与 CLI 不一致时以 `lark-cli skills list` 为准。
-2. 预检：`command -v lark-cli`；未配置则按 `lark-shared` 做 `config init` / `auth login`（后台跑，提取链接/二维码给用户）。
-3. `skills read lark-shared`（业务任务必做）+ 目标 skill；严格按其指引调用 `lark-cli`。
-4. 写操作先 `--dry-run`（若命令支持）；默认 `--as user`，除非上游 skill 要求 bot 身份延续。
-5. 成功/失败用 CLI JSON 的 `ok` 或退出码判断；缺 scope 时回到 `lark-shared` 补权，不要换 skill 硬试。
+1. 过门 1 并预检 `command -v lark-cli`（缺失时按上节提示用户确认安装）。
+2. `lark-cli skills read lark-shared` 并检查配置与登录状态；未配置/未登录则按 `lark-shared` 引导 `config init` / `auth login`（提取链接/二维码给用户），待授权完成并复检登录成功再继续。
+3. 对照 [catalog](references/catalog.md)（表与 CLI 不一致时以 `lark-cli skills list` 为准）选定当前阶段目标 skill id，执行 `lark-cli skills read <id>`。
+4. 只读操作直接执行；**写操作确认门禁（强制）**：所有对外发送、创建、修改、删除或改权限操作，均先展示目标对象（群/人/文档/表）、操作类型、内容摘要与执行身份（默认 `--as user`，除非上游要求 bot 延续；支持 `--dry-run` 时先预演并附结果），取得用户明确确认后再执行真实写入；批处理或跨对象写操作逐类/逐目标隔离确认。
+5. 用 CLI JSON 的 `ok` 或退出码验收，面向用户简短汇报结果对象/链接与后续动作；缺 scope 仅回 `lark-shared` 补权，不换 skill 硬试。
 
 ## 不做什么
 

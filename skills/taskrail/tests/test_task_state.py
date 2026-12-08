@@ -365,5 +365,51 @@ class TaskStateTest(unittest.TestCase):
         self.assertIn(f"criterion: {json.dumps(text, ensure_ascii=False)}", task_text)
 
 
+    def test_grill_design_doc_and_not_required_exempt_execute_gate(self) -> None:
+        self.init("grill-only")
+        root = self.workspace / "tasks" / "ongoing" / "grill-only"
+        self.confirm_intent(root)
+        self.confirm_plan(root)
+        (root / "design").mkdir()
+        (root / "design" / "grill.md").write_text("# grill notes\n", encoding="utf-8")
+        ok_grill = self.run_state("update", str(self.workspace), "grill-only", "--current-ref", "execute")
+        self.assertEqual(ok_grill.returncode, 0, ok_grill.stdout)
+
+        self.init("light-design")
+        root2 = self.workspace / "tasks" / "ongoing" / "light-design"
+        self.confirm_intent(root2)
+        (root2 / "PLAN.md").write_text(
+            "# plan\n\n## 实施确认\n- 状态：confirmed\n- 批准：not-required: 局部内部可逆调整\n",
+            encoding="utf-8",
+        )
+        (root2 / "design").mkdir()
+        (root2 / "design" / "notes.md").write_text("# local note\n", encoding="utf-8")
+        ok_exempt = self.run_state("update", str(self.workspace), "light-design", "--current-ref", "execute")
+        self.assertEqual(ok_exempt.returncode, 0, ok_exempt.stdout)
+
+    def test_archive_and_reopen_subcommands_and_index_archive_date(self) -> None:
+        self.init("ship-it")
+        root = self.workspace / "tasks" / "ongoing" / "ship-it"
+        (root / "SUMMARY.md").write_text(
+            "# 交付总结\n\n## 结果与验证\n- pytest pass\n\n## 知识收口\n- 无新增知识\n",
+            encoding="utf-8",
+        )
+        arch = self.run_state("archive", str(self.workspace), "ship-it", "--date", "2026-11-30")
+        self.assertEqual(arch.returncode, 0, arch.stdout)
+        archived_md = self.workspace / "tasks" / "archive" / "2026-11-30" / "ship-it" / "TASK.md"
+        self.assertTrue(archived_md.is_file())
+        self.assertIn('archived: "2026-11-30"', archived_md.read_text(encoding="utf-8"))
+        index_text = (self.workspace / "tasks" / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("| ship-it | 2026-11-30 |", index_text)
+
+        reop = self.run_state("reopen", str(self.workspace), "ship-it", "--reason", "发现边界回归")
+        self.assertEqual(reop.returncode, 0, reop.stdout)
+        reopened_md = self.workspace / "tasks" / "ongoing" / "ship-it" / "TASK.md"
+        self.assertTrue(reopened_md.is_file())
+        txt = reopened_md.read_text(encoding="utf-8")
+        self.assertIn("status: active", txt)
+        self.assertIn('reopen_reason: "发现边界回归"', txt)
+
+
 if __name__ == "__main__":
     unittest.main()

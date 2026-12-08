@@ -1,0 +1,47 @@
+diff --git a/skills/trouble-grill/SKILL.md b/skills/trouble-grill/SKILL.md
+index 56afba7..7f5cfa7 100644
+--- a/skills/trouble-grill/SKILL.md
++++ b/skills/trouble-grill/SKILL.md
+@@ -67,7 +67,7 @@ description: 根因排查时持续拷问 agent 自己：立可证伪锚点、给
+ 
+ ### Gate 3 因果 vs 相关
+ 
+-是因果，还是只有相关？判据用反事实：固定其他变量、只改疑似原因，看问题是否随之变化。
++排查默认只读。是因果，还是只有相关？判据分两档：隔离可逆环境做干预反事实——固定其他变量、只改疑似原因看问题是否随之变化（达 `fact`；共享或线上环境必须先获用户确认）；只读或不可干预生产环境通过自然对照、时间窗比对或排除混淆变量建立因果（达 `strong`，收口须注明「未做干预验证」盲区）。
+ 
+ - 例：「字段 X 缺失」和「报错多」相关，但 X 不是必填、缺失一直存在 → 没建立因果，只是线索。
+ 
+@@ -118,8 +118,8 @@ description: 根因排查时持续拷问 agent 自己：立可证伪锚点、给
+ 推荐保存位置（按优先级）：
+ 
+ - 在 taskrail 任务里 → 任务目录（`tasks/ongoing/<task-id>/`，子任务为 `tasks/ongoing/<parent>/subtasks/<child>/`）的 `evidence/diagnose.md` 追加每轮记录；坐实或推翻的结论连同回退条件写入 `context/current.md` 的结论表。`TASK.md` 只保留热状态，由 taskrail 维护；
+-- 无任务台账 → 工作区已有存档约定（如 `archives/sessions/{date}/{slug}.md`）则循之；没有该约定时，落盘前先问用户放哪，不要在任意 cwd 造目录；
+-- 跨会话的偏好 / 已坐实结论 → 有持久记忆工具（如 MCP 记忆服务）则同步，没有则写回台账文件。
++- 无任务台账 → 首次落盘前先向用户确认是否持久化及位置（工作区已有如 `archives/sessions/{date}/{slug}.md` 约定时作为默认选项），不静默在任意 cwd 造目录；
++- 跨会话的偏好 / 已坐实结论 → 同步到外部持久记忆工具（如 MCP 记忆服务）前须经用户要求或明确确认；未确认则仅留在当前台账或对话中。
+ 
+ 用户明确要求把排查结果沉淀到知识库时，将上述持久化记录交既有知识库归档：保留锚点、证据等级、用户输入、路径（含 `dead-end`）、验证盲区与回退条件；只有 `confirmed` 可作为根因归档。未提出归档或无既有知识库时，仍按上述位置落盘，排查流程不变。排查若绕过弯路（有 `dead-end` 或方向被纠正），会话收尾可交 `session-wrap` 基于本记录做弯路复盘。
+ 
+diff --git a/skills/trouble-grill/tests/test_trouble_grill_contract.py b/skills/trouble-grill/tests/test_trouble_grill_contract.py
+index 7348c47..1ee6ddc 100644
+--- a/skills/trouble-grill/tests/test_trouble_grill_contract.py
++++ b/skills/trouble-grill/tests/test_trouble_grill_contract.py
+@@ -45,5 +45,18 @@ class WikiDataHandoffContract(unittest.TestCase):
+         self.assertNotIn("不走本流程", head)
+ 
+ 
++
++class CoreGrillGatesContract(unittest.TestCase):
++    def test_four_gates_and_evidence_levels_present(self) -> None:
++        for marker in ("Gate 1", "Gate 2", "Gate 3", "Gate 4", "fact", "strong", "weak", "guess"):
++            self.assertIn(marker, SKILL)
++
++    def test_gate3_readonly_safety_and_mcp_confirm(self) -> None:
++        self.assertIn("排查默认只读", SKILL)
++        self.assertIn("隔离可逆环境做干预反事实", SKILL)
++        self.assertIn("只读或不可干预生产环境", SKILL)
++        self.assertIn("同步到外部持久记忆工具（如 MCP 记忆服务）前须经用户要求或明确确认", SKILL)
++
++
+ if __name__ == "__main__":
+     unittest.main()

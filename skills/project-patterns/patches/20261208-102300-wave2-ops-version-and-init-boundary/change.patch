@@ -1,0 +1,26 @@
+diff --git a/skills/project-patterns/SKILL.md b/skills/project-patterns/SKILL.md
+index 65026c6..45330cf 100644
+--- a/skills/project-patterns/SKILL.md
++++ b/skills/project-patterns/SKILL.md
+@@ -9,7 +9,7 @@ version: 1.6.0
+ 
+ 面向用户的输出默认使用简体中文。命令名、路径、代码、状态值与既成术语保持原文。
+ 
+-把跨项目重复出现的方案固化为**模式卡**：设计或评审时先查这里，按卡上的落地件清单对照现状，不从零推导；任务收口时把新验证的方案沉淀成新卡登记进来。模式卡只描述「什么方案、由什么组成、边界在哪」；可执行的操作规范放本 skill 的 `references/`，卡里按名指向。
++把跨项目重复出现的方案固化为**模式卡**：设计或评审时先查这里，按卡上的落地件清单对照现状，不从零推导；任务收口时把新验证的方案沉淀成新卡登记进来。模式卡只描述「什么方案、由什么组成、边界在哪」；可执行的操作规范放本 skill 的 `references/`，卡里按名指向。与 `project-init` 的边界：`project-init` 负责新项目空壳脚手架与架构对齐；本 skill 负责跨项目通用的功能/集成模式卡，可在脚手架就绪后按需叠加。
+ 
+ ## 使用方式
+ 
+diff --git a/skills/project-patterns/references/agent-api-access.md b/skills/project-patterns/references/agent-api-access.md
+index 449ef62..d2a9814 100644
+--- a/skills/project-patterns/references/agent-api-access.md
++++ b/skills/project-patterns/references/agent-api-access.md
+@@ -28,7 +28,7 @@
+ 
+ - 操作规范见同 skill 的 [agent-api-ops.md](agent-api-ops.md)（原独立 skill `agent-api-ops`，原 `app-api-ops`），不绑定具体应用；应用话术安装整个 `project-patterns`：`npx skills add sunzhenkai/solo-skills -s project-patterns -g -y`。
+ - 内容：解析话术 → 凭证落盘（`~/.agent-state/app-keys/<app>.env`，600）→ Bearer 认证 → API 详情获取策略 → 操作纪律（先读后写、删改确认、401/403/429 语义）。
+-- **版本化**：`project-patterns` 的 SKILL.md frontmatter 带 `version`（规范或契约变化即 bump）；应用 skill 接口头部声明 `skill: project-patterns@X.Y.Z`，agent 会话首次操作前比对，本地低于声明版本则用安装命令覆盖升级（检查与升级尽量交给 subagent，主会话只收结论）。应用版本与模式库解耦演进，安装单元只有一个。
++- **版本化与懒刷新**：`project-patterns` 的 SKILL.md frontmatter 带 `version`（规范或契约变化即 bump）；应用服务端在响应头返回 `X-Patterns-Version` 并在 `/skill.md` 头部声明 `skill: project-patterns@X.Y.Z`。仅首次新接入、响应头高于本机版本或遇到 404/契约不匹配时才拉取 `/skill.md` 比对，并经用户确认后执行升级（细节以 [agent-api-ops.md](agent-api-ops.md) 为准）。应用版本与模式库解耦演进，安装单元只有一个。
+ - 应用话术直接引用安装；应用自身可另备专属 skill（端点细节、字段说明），两者并行。
+ 
+ ## 变体：API 详情的获取通道

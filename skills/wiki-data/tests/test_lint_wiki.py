@@ -412,5 +412,54 @@ class LintWikiTest(unittest.TestCase):
         self.assertEqual(out.count("kind_invalid"), 2)
 
 
+    def test_template_placeholders_and_code_blocks_do_not_trigger_dead_link(self) -> None:
+        write(
+            self.wiki / "templates" / "entity.md",
+            "---\ntitle: 示例实体\ntype: entity\ndate: YYYY-MM-DD\nconfidence: medium\n"
+            "description: 一句话索引摘要\nsources: []\ntags: []\n---\n\n"
+            "- [[相关概念]]\n- [[来源页面]]\n",
+        )
+        write(
+            self.wiki / "entities" / "demo.md",
+            "---\ntitle: Demo\ntype: entity\ndate: 2026-09-15\nconfidence: medium\n"
+            "description: 示例\nsources: [original.txt]\n---\n\n"
+            "行内代码 `[[假链接]]` 与 `[假外链](missing.md)` 不应报错。\n\n"
+            "```markdown\n[[围栏内链接]]\n[围栏内](nope.md)\n```\n",
+        )
+        write(
+            self.wiki / "concepts" / "guide.md",
+            "---\ntitle: Guide\ntype: concept\ndate: 2026-09-15\nconfidence: medium\n"
+            "description: 指南\nsources: [original.txt]\n---\n\n"
+            "链接 [带标题](../entities/demo.md \"Demo Title\")。\n",
+        )
+        code, out = self.run_lint("--write-index")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("dead_link", out)
+
+    def test_experience_status_and_log_date_validation(self) -> None:
+        write(
+            self.wiki / "experiences" / "bad-status.md",
+            "---\ntitle: Bad Status\ntype: experience\ndate: 2026-09-15\nconfidence: low\n"
+            "description: 示例\nstatus: active\nsources: [original.txt]\n---\n",
+        )
+        write(
+            self.wiki / "log.md",
+            "# Log\n\n## 2026-09-15 ingest | no bracket\n## [2026-99-99] ingest | bad date\n",
+        )
+        code, out = self.run_lint()
+        self.assertEqual(code, 1)
+        self.assertIn("status_invalid", out)
+        self.assertEqual(out.count("log_format_invalid"), 2, out)
+
+    def test_inline_list_unescapes_quotes_and_non_utf8_reports_error(self) -> None:
+        self.assertEqual(lint_wiki.parse_inline_list('["a \\"b\\""]'), ['a "b"'])
+        bad_file = self.wiki / "entities" / "bad-enc.md"
+        bad_file.parent.mkdir(parents=True, exist_ok=True)
+        bad_file.write_bytes(b"\xff\xfe\x00")
+        code, out = self.run_lint()
+        self.assertEqual(code, 1)
+        self.assertIn("frontmatter_invalid", out)
+
+
 if __name__ == "__main__":
     unittest.main()

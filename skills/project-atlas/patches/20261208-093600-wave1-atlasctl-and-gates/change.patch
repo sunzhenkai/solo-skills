@@ -1,0 +1,321 @@
+diff --git a/skills/project-atlas/scripts/atlasctl.py b/skills/project-atlas/scripts/atlasctl.py
+index 11e5c80..aa28ba1 100644
+--- a/skills/project-atlas/scripts/atlasctl.py
++++ b/skills/project-atlas/scripts/atlasctl.py
+@@ -89,33 +89,53 @@ def parse_scalar(value: str) -> object:
+     return value.strip("'\"")
+ 
+ 
++LIST_KEYS = {"sources"}
++FENCE_RE = re.compile(r"^\s*(```|~~~)")
++INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
++
++
++def strip_code(body: str) -> str:
++    out: list[str] = []
++    fenced = False
++    for line in body.splitlines():
++        if FENCE_RE.match(line):
++            fenced = not fenced
++            continue
++        if not fenced:
++            out.append(INLINE_CODE_RE.sub("", line))
++    return "\n".join(out)
++
++
+ def parse_page(path: Path, root: Path) -> Page:
+     text = path.read_text(encoding="utf-8")
+     rel = path.relative_to(root).as_posix()
+-    if not text.startswith("---\n"):
++    lines = text.splitlines()
++    if not lines or lines[0].strip() != "---":
+         return Page(path, rel, {}, text, text)
+-    end = text.find("\n---\n", 4)
+-    if end < 0:
++    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1)
++    if end_idx < 0:
+         return Page(path, rel, {}, text, text)
+     meta: dict[str, object] = {}
+     active_list: str | None = None
+-    for line in text[4:end].splitlines():
++    for line in lines[1:end_idx]:
+         if not line.strip() or line.lstrip().startswith("#"):
+             continue
+-        if line.startswith("  - ") and active_list:
++        item_match = re.match(r"^\s*-\s+(.*)$", line)
++        if item_match and active_list:
+             value = meta.get(active_list)
+             if not isinstance(value, list):
+                 value = []
+                 meta[active_list] = value
+-            value.append(line[4:].strip().strip("'\""))
++            value.append(item_match.group(1).strip().strip("'\""))
+             continue
+         match = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:\s*(.*))?$", line)
+         if not match:
+             continue
+-        key, raw = match.group(1), match.group(2) or ""
+-        meta[key] = parse_scalar(raw)
++        key, raw = match.group(1), (match.group(2) or "").strip()
++        meta[key] = [] if raw == "" and key in LIST_KEYS else parse_scalar(raw)
+         active_list = key if raw == "" else None
+-    return Page(path, rel, meta, text[end + 5 :], text)
++    body = "\n".join(lines[end_idx + 1 :])
++    return Page(path, rel, meta, body, text)
+ 
+ 
+ def load_pages(root: Path) -> tuple[list[Page], list[str]]:
+@@ -151,7 +171,7 @@ def expected_level(page: Page) -> int | None:
+     return None
+ 
+ 
+-def validate_structure(pages: list[Page], load_errors: list[str]) -> tuple[list[str], list[str]]:
++def validate_structure(pages: list[Page], load_errors: list[str], root: Path | None = None) -> tuple[list[str], list[str]]:
+     errors = list(load_errors)
+     warnings = []
+     by_rel = {page.rel: page for page in pages}
+@@ -176,7 +196,8 @@ def validate_structure(pages: list[Page], load_errors: list[str]) -> tuple[list[
+             errors.append(f"sources_invalid:{page.rel}")
+         elif level > 0 and status == "verified" and not sources:
+             errors.append(f"sources_missing:{page.rel}")
+-    adjacency = markdown_adjacency(pages, root=pages[0].path.parent if pages else Path("."))
++    inferred_root = root if root is not None else (pages[0].path.parent if pages else Path("."))
++    adjacency = markdown_adjacency(pages, root=inferred_root)
+     root_links = adjacency.get("index.md", set())
+     for page in pages:
+         level = expected_level(page)
+@@ -213,7 +234,7 @@ def markdown_adjacency(pages: list[Page], root: Path) -> dict[str, set[str]]:
+     adjacency: dict[str, set[str]] = {}
+     for page in pages:
+         linked = set()
+-        for raw_url in LINK_RE.findall(page.body):
++        for raw_url in LINK_RE.findall(strip_code(page.body)):
+             try:
+                 target, _ = local_target(page.path.parent, raw_url, root)
+             except AtlasError:
+@@ -237,7 +258,7 @@ def validate_links(pages: list[Page], root: Path) -> list[str]:
+     errors = []
+     sources: list[tuple[Path, str, str]] = []
+     for page in pages:
+-        sources.extend((page.path, raw_url, page.rel) for raw_url in LINK_RE.findall(page.body))
++        sources.extend((page.path, raw_url, page.rel) for raw_url in LINK_RE.findall(strip_code(page.body)))
+     for path in iter_static_html(root):
+         text = path.read_text(encoding="utf-8")
+         rel = path.relative_to(root).as_posix()
+@@ -256,7 +277,7 @@ def validate_links(pages: list[Page], root: Path) -> list[str]:
+ def linked_archify_diagrams(page: Page, root: Path) -> list[Path]:
+     diagrams = []
+     diagram_root = (root / "diagrams").resolve()
+-    for raw_url in LINK_RE.findall(page.body):
++    for raw_url in LINK_RE.findall(strip_code(page.body)):
+         try:
+             target, _ = local_target(page.path.parent, raw_url, root)
+         except AtlasError:
+@@ -426,7 +447,9 @@ def freshness(pages: list[Page], source: Path, atlas: Path) -> list[dict[str, ob
+             sources = []
+         digest, missing, files = source_snapshot(page, source, atlas)
+         recorded = str(page.meta.get("source_digest", ""))
+-        stale = bool(sources) and digest != recorded
++        status = page.meta.get("status", "invalid")
++        # draft 页面尚未核全，不计入 stale 阻断 check（保留防虚构门禁）
++        stale = status == "verified" and bool(sources) and digest != recorded
+         result.append(
+             {
+                 "page": page.rel,
+@@ -542,6 +565,11 @@ def command_status(args: argparse.Namespace) -> int:
+             "source": str(source),
+             "stale_pages": [item["page"] for item in states if item["stale"]],
+             "affected_diagrams": affected_archify_diagrams(pages, states, root),
++            "missing_sources": [
++                f"{item['page']}:{missing}"
++                for item in states
++                for missing in item["missing_sources"]
++            ],
+             "draft_pages": [item["page"] for item in states if item["status"] == "draft"],
+             "pages": states,
+             "errors": load_errors,
+@@ -786,12 +814,14 @@ def build_static_assets(root: Path, site: Path) -> int:
+     return count
+ 
+ 
+-def build_archify_diagrams(root: Path, site: Path) -> int:
+-    diagrams = root / "diagrams"
++def build_archify_diagrams(pages: list[Page], root: Path, site: Path) -> int:
+     count = 0
+-    if not diagrams.is_dir():
+-        return count
+-    for path in sorted(diagrams.rglob("*.html")):
++    linked: set[Path] = set()
++    for page in pages:
++        linked.update(linked_archify_diagrams(page, root))
++    for path in sorted(linked):
++        if not path.is_file():
++            continue
+         rel = path.relative_to(root)
+         target = site / rel
+         target.parent.mkdir(parents=True, exist_ok=True)
+@@ -809,7 +839,7 @@ def command_build(args: argparse.Namespace) -> int:
+     root = Path(args.root).resolve()
+     source = source_root(root)
+     pages, load_errors = load_pages(root)
+-    errors, warnings = validate_structure(pages, load_errors)
++    errors, warnings = validate_structure(pages, load_errors, root=root)
+     errors.extend(validate_links(pages, root))
+     errors.extend(validate_archify_diagrams(pages, root))
+     if errors:
+@@ -824,7 +854,7 @@ def command_build(args: argparse.Namespace) -> int:
+         target.parent.mkdir(parents=True, exist_ok=True)
+         target.write_text(render_page(page, bool(states[page.rel]["stale"])), encoding="utf-8")
+     assets = build_static_assets(root, site)
+-    diagrams = build_archify_diagrams(root, site)
++    diagrams = build_archify_diagrams(pages, root, site)
+     stale = [rel for rel, state in states.items() if state["stale"]]
+     return emit({"ok": True, "site": str(site), "pages": len(pages), "assets": assets, "diagrams": diagrams, "stale_pages": stale, "warnings": warnings})
+ 
+@@ -833,7 +863,7 @@ def command_check(args: argparse.Namespace) -> int:
+     root = Path(args.root).resolve()
+     source = source_root(root)
+     pages, load_errors = load_pages(root)
+-    errors, warnings = validate_structure(pages, load_errors)
++    errors, warnings = validate_structure(pages, load_errors, root=root)
+     errors.extend(validate_links(pages, root))
+     errors.extend(validate_archify_diagrams(pages, root))
+     states = freshness(pages, source, root)
+diff --git a/skills/project-atlas/SKILL.md b/skills/project-atlas/SKILL.md
+index a038b85..86226c3 100644
+--- a/skills/project-atlas/SKILL.md
++++ b/skills/project-atlas/SKILL.md
+@@ -41,18 +41,18 @@ compatibility: Requires Python 3.9+; Git is optional for recording the reviewed
+ 
+ ```bash
+ ATLASCTL="python3 <this-skill>/scripts/atlasctl.py"
+-$ATLASCTL init --source <project> --confirm
+-$ATLASCTL status
+-$ATLASCTL verify --page <page> [page...]
+-$ATLASCTL build
+-$ATLASCTL check
++$ATLASCTL init --source <project>                   # 首次先预览 prompt，获确认后再带 --confirm
++$ATLASCTL status --root <atlas>                     # 从项目根运行时可省 --root（默认 docs/atlas）
++$ATLASCTL verify --root <atlas> --page <atlas-relative-page> [...]
++$ATLASCTL build --root <atlas>
++$ATLASCTL check --root <atlas>
+ ```
+ 
+ stdout 为 JSON。退出码：0 成功，1 校验或执行失败，2 等待确认。`init` 首次先不带 `--confirm`，向用户展示 `prompt` 后再按 `confirm_args` 执行；已有 Atlas 直接进入 `status`。
+ 
+ ## 建立与渐进扩充
+ 
+-1. 用 `status` 或目录列表识别已有内容；没有 Atlas 时走 `init`，然后继续建立首批真实页面，空骨架不是完成。
++1. 写页面前先读 [references/layout.md](references/layout.md) 核对 frontmatter 与双向链接约定；用 `status` 或目录列表识别已有内容，没有 Atlas 时走 `init`（先不带 `--confirm`），然后继续建立首批真实页面，空骨架不是完成。
+ 2. 先读入口、配置、核心模块和已有文档，写 L0：系统服务的角色、外部边界、业务闭环和按读者目标组织的阅读路径。
+ 3. 复杂系统优先选择一条跨领域主链路写入 `flows/`，从触发走到业务结果，并链接每一步所属领域；再用 `architecture/` 和 `data/` 解释该链路的运行时协作与关键状态，全局机制按需放入 `cross-cutting/`。
+ 4. 建立主链路涉及的 L1，复杂内部流程再建 L2。优先覆盖主业务链路，覆盖不全时保留 `draft`，不虚构完整性。
+@@ -64,7 +64,7 @@ stdout 为 JSON。退出码：0 成功，1 校验或执行失败，2 等待确
+ 
+ `status` 比较每页记录的 `source_digest` 与当前源码内容，输出 `stale_pages`、`affected_diagrams` 和 `missing_sources`。它不依赖 Git，也能发现未提交变更；`verified_commit` 仅用于追溯。
+ 
+-1. 对每个过期页重新阅读其 `sources` 与相关调用链，判断业务语义、架构边界和图是否变化。
++1. 先按 [references/maintenance.md](references/maintenance.md) 确认变更路由；对每个过期页重新阅读其 `sources` 与相关调用链，判断业务语义、架构边界和图是否变化。
+ 2. 只改受影响页面及其上级导航；源码路径变化时同步修正 `sources`。更新图源后必须重新运行 Archify `finalize`，交付回执会绑定 JSON 与 HTML；内容未变也要明确核对后再 `verify`，刷新摘要不能替代语义复核。
+ 3. 新代码尚未覆盖时，把它并入现有主题或新增最小页面；未覆盖区域保持可见的草稿状态，随主链路优先级渐进补齐。
+ 4. 重新 `build` + `check`，以 `stale_pages` 清空、断链和图交付错误为零作为本轮收口。
+diff --git a/skills/project-atlas/references/diagrams.md b/skills/project-atlas/references/diagrams.md
+index f15a7ca..e0f11a5 100644
+--- a/skills/project-atlas/references/diagrams.md
++++ b/skills/project-atlas/references/diagrams.md
+@@ -37,7 +37,7 @@ node <archify-skill>/bin/archify.mjs finalize <type> \
+ 
+ 仓库证据图必须带 `--repo-root <project>`；描述性图可省略。首次和每次修复都直接运行完整 `finalize`，沿用 Archify 的诊断与修复上限。同一图持续复用原 JSON，保持节点 ID 稳定，避免已有 `#focus=`、`#route=` 等深链失效。
+ 
+-修复轮按 Archify 要求使用 `--out-dir <review-dir>` 时，finalize 摘要会写入该 review 目录。成功后把 `<review-dir>/<slug>.finalize-summary.json` 原样复制为 `diagrams/<slug>.finalize-summary.json`，作为 Atlas 的规范摘要；保留摘要字节与证据路径，不修改回执内容。
++修复轮按 Archify 要求使用 `--out-dir <review-dir>` 时（`<review-dir>` 置于 `diagrams/` 之外，如 `.tmp/archify-review/`），finalize 摘要会写入该 review 目录；切目录运行 `atlasctl` 时显式传 `--root .` 或切回项目根。成功后把 `<review-dir>/<slug>.finalize-summary.json` 原样复制为 `diagrams/<slug>.finalize-summary.json`，作为 Atlas 的规范摘要；保留摘要字节与证据路径，不修改回执内容。
+ 
+ ## 页面链接
+ 
+@@ -47,7 +47,7 @@ node <archify-skill>/bin/archify.mjs finalize <type> \
+ [打开订单处理时序图](../diagrams/order-submit.html)
+ ```
+ 
+-首版不嵌 `iframe`，也不把 Archify 回执或 JSON 发布到 `_site/`。简单静态图仍可放 `assets/`，无需伪造 Archify 回执。
++以独立页面链接打开交互图，不嵌 `iframe`，也不把 Archify 回执或 JSON 发布到 `_site/`。简单静态图仍可放 `assets/`，无需伪造 Archify 回执。
+ 
+ ## 交付门禁
+ 
+diff --git a/skills/project-atlas/tests/test_atlasctl.py b/skills/project-atlas/tests/test_atlasctl.py
+index 8ed787f..107cf5f 100644
+--- a/skills/project-atlas/tests/test_atlasctl.py
++++ b/skills/project-atlas/tests/test_atlasctl.py
+@@ -357,5 +357,73 @@ verified_commit:
+         self.assertEqual(code, 0, result)
+ 
+ 
++    def test_draft_page_with_sources_does_not_fail_check(self) -> None:
++        self.make_main_flow()
++        self.verify_all()
++        self.write_page(
++            "domains/trade/refund.md",
++            "---\n"
++            "title: 退款\n"
++            "level: 2\n"
++            "status: draft\n"
++            "sources:\n"
++            "  - src/orders.py\n"
++            "source_digest:\n"
++            "verified_commit:\n"
++            "---\n"
++            "# 退款\n\n[返回交易](index.md)\n",
++        )
++        trade_idx = self.atlas / "domains/trade/index.md"
++        trade_idx.write_text(trade_idx.read_text(encoding="utf-8") + "\n- [退款](refund.md)\n", encoding="utf-8")
++        code, result = self.run_cli("check", "--root", str(self.atlas))
++        self.assertEqual(code, 0, result)
++        self.assertIn("draft:domains/trade/refund.md", result["warnings"])
++        self.assertNotIn("domains/trade/refund.md", result["stale_pages"])
++
++    def test_crlf_zero_indent_sources_and_code_block_links(self) -> None:
++        self.make_main_flow()
++        self.write_page(
++            "domains/trade/submit.md",
++            "---\r\n"
++            "title: 下单\r\n"
++            "level: 2\r\n"
++            "status: draft\r\n"
++            "sources:\r\n"
++            "- src/orders.py\r\n"
++            "source_digest:\r\n"
++            "verified_commit:\r\n"
++            "---\r\n"
++            "# 下单\r\n\r\n"
++            "示例 `[[bad]]` 与 `[fake](nope.md)`：\r\n"
++            "```md\r\n[in-fence](not-a-real-file.md)\r\n```\r\n\r\n"
++            "[返回交易](index.md)\r\n",
++        )
++        self.verify_all()
++        code, result = self.run_cli("check", "--root", str(self.atlas))
++        self.assertEqual(code, 0, result)
++
++    def test_missing_index_does_not_misinfer_root_and_status_aggregates_missing_sources(self) -> None:
++        self.make_main_flow()
++        self.verify_all()
++        (self.project / "src" / "orders.py").unlink()
++        code, status = self.run_cli("status", "--root", str(self.atlas))
++        self.assertEqual(code, 0, status)
++        self.assertTrue(any("src/orders.py" in item for item in status["missing_sources"]), status)
++        (self.atlas / "index.md").unlink()
++        code, check_res = self.run_cli("check", "--root", str(self.atlas))
++        self.assertEqual(code, 1)
++        self.assertIn("missing:index.md", check_res["errors"])
++        self.assertFalse(any("link_escapes_atlas" in err for err in check_res["errors"]), check_res)
++
++    def test_unlinked_diagram_html_is_not_published(self) -> None:
++        self.make_main_flow()
++        self.verify_all()
++        stray = self.atlas / "diagrams" / "unlinked-draft.html"
++        stray.write_text("<html><body>draft</body></html>", encoding="utf-8")
++        code, result = self.run_cli("build", "--root", str(self.atlas))
++        self.assertEqual(code, 0, result)
++        self.assertFalse((self.atlas / "_site" / "diagrams" / "unlinked-draft.html").exists())
++
++
+ if __name__ == "__main__":
+     unittest.main()

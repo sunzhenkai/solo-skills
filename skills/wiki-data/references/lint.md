@@ -3,8 +3,7 @@
 确定性检查由 `scripts/lint_wiki.py` 执行。默认只读出报告并给出修复清单；经用户确认或明确要求修复后，再按下方顺序改盘，不未经确认直接写文件。
 
 ```bash
-python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}"
-python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --check-index
+python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}"             # 默认即只读校验索引（同 --check-index）
 python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --write-index
 python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --json
 ```
@@ -25,6 +24,7 @@ python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --json
 | `verification_missing` | error | high 缺 last_verified，或 validated 经验缺 last_verified / review_after |
 | `date_invalid` | error | date / created / last_verified / review_after / archived_at / captured_at 不是有效的 YYYY-MM-DD |
 | `archive_metadata_invalid` | error | 已归档页缺 archive_reason，或 archive_reason / superseded_by 在没有 archived_at 时单独出现 |
+| `status_invalid` | error | `experience.status` 不是 draft / validated / deprecated |
 | `kind_invalid` | error | `kind` 用在非 experience 页，或取值不是 practice / pitfall / pattern |
 | `symptoms_missing` | warning | 活跃的 pitfall / pattern 经验缺少现象检索词 `symptoms` |
 | `pattern_instances_insufficient` | warning | 活跃 pattern 的 `related` 链接的活跃 pitfall 实例少于 2 个 |

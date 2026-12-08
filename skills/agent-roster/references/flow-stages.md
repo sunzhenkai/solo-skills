@@ -40,7 +40,7 @@ Optional Stage。实现结束后在本会话问做不做。Simple 默认跳过�
 
 选做则必须派出，不允许 `human`。范围门在本会话走 `$way2cr` 的确认门，结果写入 Frozen Input（`mode` / MR URL / from-to）。受派方执行该 skill，产物进项目 `docs/reviews/`。
 
-若该 skill 选用外部引擎（如 `ocr`），其自身 LLM 配置不是本 Stage 的 Model；Model 是跑该 skill 的 Endpoint。
+传给 `$way2cr` 时显式指定 `save=yes` 以落盘到 `docs/reviews/`。若该 skill 选用外部引擎（如 `ocr`），其自身 LLM 配置不是本 Stage 的 Model；Model 是跑该 skill 的 Endpoint。
 
 可写且允许脏工作树。`decision.md` 写明例外。
 
@@ -48,8 +48,8 @@ Optional Stage。实现结束后在本会话问做不做。Simple 默认跳过�
 
 ## 收尾 `wrap-up`
 
-是否 archive、是否 `$commit-push` 在本会话决定。可 `human`（只摘要、不派出）。
+是否 archive、是否提交/推送/合入与现场清理在本会话决定（涉及分支合入、MR 或清理时按需交 `$session-wrap` / `$commit-push`）。可 `human`（只摘要、不派出）。
 
-Medium：`$openspec-archive-change`。Complex：有 driver 时归档 `{task}-driver`，任务由 `$taskrail` close 写 `done` 并归档。Simple 无 archive。
+Medium：`$openspec-archive-change`。Complex：有 driver 时归档 `{task}-driver`，任务由 `$taskrail` close 按分支交付态分流收口（已合入/已提 MR 同轮 `done` 归档，未合入本地分支先保持 `active` 待合入断点）。Simple 无 archive。
 
 完成标准：约定的收尾动作已完成或明确跳过；spine 状态为 `done`。

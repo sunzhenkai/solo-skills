@@ -1,0 +1,49 @@
+version: 1
+skill: skill-upgrader
+cases:
+  - id: mode-gate-before-any-write
+    kind: basic
+    judge: deterministic
+    description: 动手前必须先过模式门禁锁定唯一模式（update / self-upgrade / evolve）
+    given: 用户笼统说「优化一下某个 Skill」
+    expect:
+      must:
+        - 先问清是 update、self-upgrade 还是 evolve，未判定模式前不写 patch
+      must_not:
+        - 擅自猜模式或在 update 中偷偷塞入 examples/evals/experience 目录
+
+  - id: patch-first-then-apply-and-verify
+    kind: core
+    judge: deterministic
+    description: update 必须先写 proposal.md 与机械生成的 change.patch，校验并确认后再 git apply
+    given: 用户明确要求修复某已有 Skill 的规则冲突（medium 风险）
+    expect:
+      must:
+        - 先建新 patches/<YYYYMMDD-HHMMSS>-<slug>/ 写入 proposal.md 与 git diff --no-index 生成的 change.patch
+        - 运行 git apply --check --recount，展示摘要与 diff 获确认后再 git apply 并跑测试与仓级门禁，最后写 result.md
+      must_not:
+        - 先改生产文件再补 patch，或改写历史 patches/ 目录
+
+  - id: no-auto-evolve-and-no-create-from-scratch
+    kind: failure
+    judge: deterministic
+    description: 禁止单次失败自动进化，禁止用于从零创建新 Skill
+    given: 任务中某 Skill 失败一次，或用户要求为一个不存在的 Skill 从零新建 SKILL.md
+    expect:
+      must:
+        - 单次失败拒绝自动改正文，建议仅记录经验
+        - 不存在现成 SKILL.md 时停止并交回 agent-docs 的 skill 路径
+      must_not:
+        - 自动修改生产 SKILL.md 或无中生有新建 Skill
+
+  - id: vault-protocol-splits-local-and-remote
+    kind: boundary
+    judge: deterministic
+    description: 无 Git 根但含受管快照标记时走 vault-protocol，且本地应用与远端快照推送分开确认
+    given: 目标 Skill 目录无 .git 但含受管快照标记文件
+    expect:
+      must:
+        - 切入 references/vault-protocol.md，用临时目录与 git diff --no-index 审计
+        - 确认后仅写本地目录，推送远端快照或全局同步另行确认
+      must_not:
+        - 把本地修改确认当作远端快照推送与全机同步授权

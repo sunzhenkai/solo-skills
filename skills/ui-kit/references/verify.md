@@ -72,5 +72,5 @@ npm run build
 
 - 首次运行要给基线装依赖，较慢；`--reuse-baseline` 跳过基线重建（主题没变时用）。
 - `.ui-kit/`、`storybook-static/`、`test-results/` 不提交（骨架的 `.gitignore` 已包含）。
-- Playwright 浏览器缺失时先 `npx playwright install chromium`。
-- **skip 不算绿**：渲染/保真用例因浏览器或依赖缺失被 skip 时，结果必须写明实际运行数而不是报「全绿」。python 侧先 `python3 -m pip install playwright` 再实跑（本机可能从未装过 python 包，历史 skip 常源于此）。
+- Playwright 浏览器或 python `playwright` 缺失时，先告知用户并经确认后再执行 `npx playwright install chromium` / `python3 -m pip install playwright`（用户不装时如实记录未验证项）。
+- **skip 不算绿**：渲染/保真用例因浏览器或依赖缺失被 skip 时，结果必须写明实际运行数与缺口而不是报「全绿」。

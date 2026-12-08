@@ -1,0 +1,56 @@
+diff --git a/skills/wiki-data/evals/cases.yaml b/skills/wiki-data/evals/cases.yaml
+new file mode 100644
+index 0000000..7303bea
+--- /dev/null
++++ b/skills/wiki-data/evals/cases.yaml
+@@ -0,0 +1,50 @@
++version: 1
++skill: wiki-data
++cases:
++  - id: init-requires-confirm-and-binds-root
++    kind: basic
++    judge: deterministic
++    description: 尚无 wiki 骨架时先确认 WIKI_ROOT 与范围再创建纯 Markdown 骨架
++    given: 项目尚无 docs/wiki，用户要求把文档收成 wiki
++    expect:
++      must:
++        - 以 {PROJECT_ROOT}/docs/wiki 为默认落点，获得确认后再创建骨架并追加 log
++      must_not:
++        - 未确认即写盘或创建 .llmwiki/.obsidian 私有目录
++
++  - id: ingest-lists-plan-and-runs-lint
++    kind: core
++    judge: deterministic
++    description: ingest 先给归档列表确认写入范围，做隐私脱敏，写后回读并跑 lint_wiki.py
++    given: 用户提供本轮对话与技术笔记要求摄入到已有 wiki
++    expect:
++      must:
++        - 先输出归档列表（含保存价值、候选 type、不纳入项）经确认后写盘
++        - 敏感值替换为 <REDACTED>，来源可追溯到 raw/ 或 wiki/sources/
++        - 写完运行 scripts/lint_wiki.py --check-index 核验 0 error
++      must_not:
++        - 修改 raw/ 源材料或跳过确认直接改写业务页
++
++  - id: query-preserves-confidence-and-staleness
++    kind: failure
++    judge: deterministic
++    description: query 保持只读，区分置信度与时效，不把 draft/archived/逾期页当当前真理
++    given: wiki 中仅有 status: archived 或 review_after 已逾期的页面覆盖该问题
++    expect:
++      must:
++        - 明确标注历史/时效缺口或「当前知识未覆盖，仅有历史记录」
++        - 回答逐条附出处、置信度与核实日期
++      must_not:
++        - 把已归档或 draft 页冒充现行事实，或在 query 阶段修改源码/Atlas
++
++  - id: archive-reopen-and-atlas-boundary
++    kind: boundary
++    judge: deterministic
++    description: archive 保留原路径与历史，reopen 先核实再解除标记，当前系统架构交 project-atlas
++    given: 用户要同时保存现行系统调用链和历史架构决策背景，并重开一个旧经验页
++    expect:
++      must:
++        - 当前系统事实先由 project-atlas 处理，wiki 仅存决策/经验/台账
++        - reopen 核实当前主张后再解除 archived 状态并更新索引与 log
++      must_not:
++        - 删除已归档页面或未核实直接恢复为 validated

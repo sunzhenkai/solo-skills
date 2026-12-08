@@ -49,8 +49,11 @@ class StructureContract(unittest.TestCase):
         self.assertIn("明文", PATTERN)
 
     def test_deposit_rule(self) -> None:
-        """沉淀门槛：至少两处独立落地或一次落地 + 一次明确复用意图。"""
+        """沉淀门槛与运行时只读：正式入库须回源仓走 skill-upgrader。"""
         self.assertIn("至少两处独立落地", SKILL)
+        self.assertIn("运行时只读", SKILL)
+        self.assertIn("skill-upgrader", SKILL)
+        self.assertNotIn("hela", PATTERN.lower())
 
     def test_model_provider_pattern_registered(self) -> None:
         """模型供应商管理模式卡与实现 prompt 均已直链登记，且含标准章节与联动约束。"""

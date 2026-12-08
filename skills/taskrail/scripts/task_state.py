@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 
@@ -235,9 +236,12 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
             if key == "execution" and item not in EXECUTIONS | {"null"}:
                 raise StateError(f"invalid execution: {item}")
             if key == "driver" and item not in {"null", "None", ""}:
-                expected = f"{Path(value).name}-driver"
-                if not DRIVER.fullmatch(item) or item != expected:
-                    raise StateError(f"driver must be {expected!r} or null")
+                _, parent_slug, child_slug = split_task_path(value)
+                allowed_drivers = {f"{child_slug}-driver"}
+                if parent_slug:
+                    allowed_drivers.add(f"{parent_slug}--{child_slug}-driver")
+                if not DRIVER.fullmatch(item) or item not in allowed_drivers:
+                    raise StateError(f"driver must be one of {sorted(allowed_drivers)!r} or null")
             meta[key] = item
         target_ref = normalized_changes.get("current_ref")
         if target_ref in {"plan", "execute"}:
@@ -335,7 +339,11 @@ def row_for(tasks_root: Path, path: Path, archived: bool) -> str:
     relative = path.parent.relative_to(tasks_root).as_posix()
     title = path.read_text(encoding="utf-8").split("# ", 1)[1].split("\n", 1)[0] if "# " in path.read_text(encoding="utf-8") else meta.get("slug", "?")
     if archived:
-        return f"| {meta.get('slug', '?')} | {meta.get('updated', '')} | {title} | {meta.get('status', '')} | {relative} |"
+        archived_day = meta.get("archived", "")
+        if not archived_day and len(path.parent.parents) >= 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", path.parent.parent.name):
+            archived_day = path.parent.parent.name
+        archived_day = archived_day or meta.get("updated", "")
+        return f"| {meta.get('slug', '?')} | {archived_day} | {title} | {meta.get('status', '')} | {relative} |"
     return f"| {meta.get('slug', '?')} | {title} | {meta.get('updated', '')} | {meta.get('status', '')} / {meta.get('current_ref', '')} | {relative} |"
 
 
@@ -355,17 +363,103 @@ def rebuild_index(workspace: Path) -> Path:
     return index
 
 
+NON_APPROVAL_DESIGN_DOCS = {"grill.md"}
+
+
 def has_design_docs(task_root: Path) -> bool:
     design_dir = task_root / "design"
-    return design_dir.is_dir() and any(design_dir.glob("*.md"))
+    if not design_dir.is_dir():
+        return False
+    return any(p.name not in NON_APPROVAL_DESIGN_DOCS for p in design_dir.glob("*.md"))
+
+
+def approval_not_required(task_root: Path) -> bool:
+    for fname in ("TASK.md", "PLAN.md"):
+        fpath = task_root / fname
+        if not fpath.is_file():
+            continue
+        text = fpath.read_text(encoding="utf-8")
+        m = re.search(r"(?m)^-\s*批准\s*[：:]\s*not-required\s*[：:]\s*(.+)$", text)
+        if m and m.group(1).strip():
+            return True
+    return False
 
 
 def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
+    if approval_not_required(task_root):
+        return True
     candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
     if parent and parent not in {"", "null", "None"}:
         parent_root = workspace / "tasks" / "ongoing" / parent
         candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
     return any(path.is_file() and bool(path.read_text(encoding="utf-8").strip()) for path in candidates)
+
+
+def archive_task(workspace: Path, value: str, archive_date: str | None = None) -> Path:
+    _, parent, slug = split_task_path(value)
+    if parent is not None:
+        raise StateError("archive operates on top-level task trees; close child tasks then archive parent")
+    src_dir = workspace / "tasks" / "ongoing" / slug
+    task_md = src_dir / "TASK.md"
+    if not task_md.is_file():
+        raise StateError(f"task does not exist: {task_md}")
+    day = archive_date or date.today().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise StateError(f"invalid archive date: {day}")
+    with state_lock(workspace):
+        meta, text = parse_task(task_md)
+        if not has_valid_summary(src_dir):
+            raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
+        children = child_tasks(task_md)
+        if any(parse_task(path)[0].get("status") != "done" for path in children):
+            raise StateError("archive requires every child task to be done")
+        dst_dir = workspace / "tasks" / "archive" / day / slug
+        if dst_dir.exists():
+            raise StateError(f"archive destination already exists: {dst_dir}")
+        meta["status"] = "done"
+        meta["archived"] = day
+        meta["updated"] = day
+        body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
+        atomic_write(task_md, render(meta, body))
+        dst_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src_dir), str(dst_dir))
+        rebuild_index(workspace)
+    return dst_dir / "TASK.md"
+
+
+def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | None = None) -> Path:
+    _, parent, slug = split_task_path(value)
+    if parent is not None:
+        raise StateError("reopen operates on archived top-level task trees")
+    if not reason.strip():
+        raise StateError("reopen requires a non-empty --reason")
+    archive_root = workspace / "tasks" / "archive"
+    if archive_date:
+        candidates = [archive_root / archive_date / slug]
+    else:
+        candidates = sorted(archive_root.glob(f"*/{slug}"), reverse=True) if archive_root.is_dir() else []
+    src_dir = next((c for c in candidates if (c / "TASK.md").is_file()), None)
+    if src_dir is None:
+        raise StateError(f"archived task not found: {slug}")
+    dst_dir = workspace / "tasks" / "ongoing" / slug
+    with state_lock(workspace):
+        if dst_dir.exists():
+            raise StateError(f"ongoing task already exists: {dst_dir}")
+        task_md = src_dir / "TASK.md"
+        meta, text = parse_task(task_md)
+        today = date.today().isoformat()
+        meta["status"] = "active"
+        meta["current_ref"] = "plan"
+        meta["reopened"] = today
+        meta["reopen_reason"] = reason.strip()
+        meta.pop("archived", None)
+        meta["updated"] = today
+        body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
+        atomic_write(task_md, render(meta, body))
+        dst_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src_dir), str(dst_dir))
+        rebuild_index(workspace)
+    return dst_dir / "TASK.md"
 
 
 def has_valid_summary(task_root: Path) -> bool:
@@ -477,6 +571,15 @@ def main(argv: list[str] | None = None) -> int:
     release.add_argument("task_path")
     release.add_argument("--owner")
     release.add_argument("--force", action="store_true")
+    arch = sub.add_parser("archive")
+    arch.add_argument("workspace")
+    arch.add_argument("task_path")
+    arch.add_argument("--date", default=None)
+    reop = sub.add_parser("reopen")
+    reop.add_argument("workspace")
+    reop.add_argument("task_path")
+    reop.add_argument("--reason", required=True)
+    reop.add_argument("--archive-date", default=None)
     rebuild = sub.add_parser("rebuild-index")
     rebuild.add_argument("workspace")
     rec = sub.add_parser("reconcile")
@@ -499,6 +602,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "release":
             released = release_task(workspace, args.task_path, args.owner, args.force)
             result = {"ok": True, "task": str(released), "claimed_by": "null"}
+        elif args.command == "archive":
+            archived_md = archive_task(workspace, args.task_path, args.date)
+            result = {"ok": True, "task": str(archived_md)}
+        elif args.command == "reopen":
+            reopened_md = reopen_task(workspace, args.task_path, args.reason, args.archive_date)
+            result = {"ok": True, "task": str(reopened_md)}
         elif args.command == "rebuild-index":
             with state_lock(workspace):
                 result = {"ok": True, "index": str(rebuild_index(workspace))}

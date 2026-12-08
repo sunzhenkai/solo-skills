@@ -67,6 +67,9 @@ class PaletteTest(unittest.TestCase):
 
     def test_bad_color_exit_2(self) -> None:
         self.assertEqual(run("palette.py", "--base", "nope").returncode, 2)
+        self.assertEqual(run("palette.py", "--base", "hsl(10, 50%, 50%)garbage").returncode, 2)
+        self.assertEqual(run("palette.py", "--base", "hsl(10, 150%, 50%)").returncode, 2)
+        self.assertEqual(run("palette.py", "--base", "#0f7b6c", "--grey").returncode, 2)
 
 
 class ContrastTest(unittest.TestCase):
@@ -103,6 +106,15 @@ class ContrastTest(unittest.TestCase):
         self.assertEqual(run("contrast.py", "--pair", "rgba(0,0,0,0.5)", "#ffffff", "--size", "large").returncode, 0)
         self.assertEqual(run("contrast.py", "--pair", "#000000", "rgba(255,255,255,0.5)").returncode, 2)
         self.assertEqual(run("contrast.py", "--pair", "rgb(300, 0, 0)", "#ffffff").returncode, 2)
+
+    def test_matrix_rejects_invalid_size_and_non_dict_items(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            bad_size = Path(d) / "bad_size.json"
+            bad_size.write_text(json.dumps({"pairs": [{"name": "x", "fg": "#111", "bg": "#fff", "size": "xl"}]}), encoding="utf-8")
+            self.assertEqual(run("contrast.py", "--matrix", str(bad_size)).returncode, 2)
+            bad_item = Path(d) / "bad_item.json"
+            bad_item.write_text(json.dumps({"pairs": ["not-a-dict"]}), encoding="utf-8")
+            self.assertEqual(run("contrast.py", "--matrix", str(bad_item)).returncode, 2)
 
 
 class CheckPageTest(unittest.TestCase):
@@ -186,6 +198,21 @@ class CheckPageTest(unittest.TestCase):
             self.assertIn("[G-L5] 对 ::-webkit-scrollbar-thumb 直接写 transition", r.stdout)
             self.assertIn("[G-L5] 检测到 :hover 切换 overflow", r.stdout)
             self.assertIn("[C9] 定义了暗色模式", r.stdout)
+
+    def test_f7_per_selector_and_hover_overflow_not_exempted_by_unrelated_gutter(self) -> None:
+        html = GOOD_PAGE.replace(
+            "</style>",
+            "a:focus-visible { outline: 2px solid var(--text); } "
+            "button { outline: none; } "
+            ".other { scrollbar-gutter: stable; } "
+            ".pane:hover { overflow-y: auto; }</style>",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            r = run("check_page.py", str(self.site(d, index=html)))
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("[F7]", r.stdout)
+            self.assertIn("button", r.stdout)
+            self.assertIn("[G-L5] 检测到 :hover 切换 overflow", r.stdout)
 
 
 class TemplateTest(unittest.TestCase):

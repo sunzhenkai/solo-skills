@@ -1,7 +1,7 @@
 ---
 id: taskflow
 name: taskflow
-description: "代码执行与隔离：在 workspace 为每个修改仓准备 git worktree，按 taskrail 路由选择 direct 或 OpenSpec；支持多仓、滚动切片、提交与验证。taskrail execute 委派、用户点名 taskflow / taskflow-new / 某个 driver，或需要隔离代码修改时使用。"
+description: "代码执行与 worktree 隔离：按 taskrail 路由在 workspace 准备 git worktree 并以 direct 或 OpenSpec 滚动实施验证。taskrail execute 委派，或点名 taskflow / taskflow-new / driver 时使用。"
 ---
 
 # taskflow
@@ -36,9 +36,9 @@ exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并
 python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
 ```
 
-用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
+用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
 
-1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`。
+1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`（子任务优先用 `<parent>--<child>-driver` 避免跨父任务撞车）。
 2. `.openspec.yaml` 补 `skip_specs: true`，按 [references/driver-template.md](references/driver-template.md) 写 proposal 的 Driver 协议；tasks.md 留给 propose。详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的一行指针。
 3. stock `openspec-*` 始终在 workspace 运行并显式给 change name；实现者 cwd 是对应 worktree。缺 skill / CLI 时说明安装，不发明等价命令。
 
@@ -52,4 +52,4 @@ OpenSpec 切片按依赖滚动展开，每片提交一次，片间检查点只�
 
 默认串行；同任务同仓写操作串行，不同子任务或不同仓库才可并行，细则 [references/multi-worker.md](references/multi-worker.md)。worker 只收本人范围、criterion、契约、worktree 绝对路径和证据要求，返回摘要与路径，不回灌完整日志。
 
-完成验收与知识收口统一走 taskrail [done.md](../taskrail/references/done.md) / close，不在 taskflow 自行判 done。经验记录和进化只按 [self-evolution.md](references/self-evolution.md) 在运行闭环外执行。
+完成验收与知识收口统一走 taskrail [done.md](../taskrail/references/done.md) / close，不在 taskflow 自行判 done。经验沉淀与正文演进走 `skill-upgrader`（单次失败不直接改本文件）。

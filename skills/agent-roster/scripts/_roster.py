@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -31,3 +32,48 @@ def agents_dir() -> Path:
 
 def traces_dir() -> Path:
     return agents_dir() / "traces"
+
+
+# Agent Kind 唯一事实源：供 list_assignments / retry_check 等共享
+KIND_CLI_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "claude": ("claude",),
+    "codex": ("codex",),
+    "gemini": ("gemini",),
+    "cursor": ("cursor-agent",),
+    "opencode": ("opencode",),
+    "qwen": ("qwen",),
+    "qoder": ("qodercn", "qoder"),
+    "kiro": ("kiro-cli-chat", "kiro-cli"),
+    "copilot": ("copilot",),
+    "pi": ("pi",),
+}
+
+ADAPTER_MARKERS: dict[str, list[str]] = {
+    "claude": ["claude-agent-acp"],
+    "codex": ["codex-acp"],
+    "opencode": ["opencode"],
+    "qwen": ["qwen", "--acp"],
+    "qoder": ["qodercn", "--acp"],
+    "pi": ["pi-acp"],
+    "cursor": ["cursor-agent"],
+    "kiro": ["kiro-cli-chat"],
+    "gemini": ["gemini", "--acp"],
+    "copilot": ["copilot", "--acp"],
+}
+
+
+def load_run_status(run_dir: Path) -> dict | None:
+    """安全读取 run_dir/status.json；缺失或损坏时向 stderr 报清晰错误并返回 None。"""
+    status_path = run_dir / "status.json"
+    if not status_path.is_file():
+        print(f"error: 缺少 {status_path}（run 可能未完成启动）", file=sys.stderr)
+        return None
+    try:
+        data = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"error: 无法解析 {status_path}: {exc}", file=sys.stderr)
+        return None
+    if not isinstance(data, dict):
+        print(f"error: {status_path} 不是 JSON 对象", file=sys.stderr)
+        return None
+    return data

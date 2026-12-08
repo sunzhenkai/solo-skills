@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _roster import load_run_status  # noqa: E402
 from run_status import classify, RUNS_ROOT  # noqa: E402
 
 SMOKE_PROMPT = "reply with just: ok"
@@ -55,7 +57,9 @@ def kill_run(run_id: str) -> int:
     if not run_dir.is_dir():
         print(f"error: run 目录不存在: {run_dir}", file=sys.stderr)
         return 2
-    status = json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
+    status = load_run_status(run_dir)
+    if status is None:
+        return 2
     pid = status.get("pid")
     if not isinstance(pid, int):
         print("error: status.json 没有可用 pid", file=sys.stderr)
@@ -105,9 +109,22 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         p.error(f"缺必填参数: {', '.join('--' + m for m in missing)}")
 
-    prompt = SMOKE_PROMPT if args.smoke else " ".join(args.prompt_parts).lstrip("- ").strip()
+    parts = list(args.prompt_parts)
+    if parts and parts[0] == "--":
+        parts = parts[1:]
+    prompt = SMOKE_PROMPT if args.smoke else " ".join(parts).strip()
     if not prompt:
         p.error("缺 prompt：用 --smoke 或 '-- <prompt>'")
+
+    args._prompt = prompt
+    cmd = build_acpx_cmd(args)
+    if args.dry_run:
+        print(shlex.join(cmd))
+        return 0
+
+    if shutil.which("acpx") is None:
+        print("error: 找不到 acpx 可执行文件，未创建 run 目录（请先安装 acpx: https://acpx.sh）", file=sys.stderr)
+        return 2
 
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{args.slug}"
     run_dir = RUNS_ROOT / run_id
@@ -128,23 +145,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     (run_dir / "decision.md").write_text(decision, encoding="utf-8")
 
-    args._prompt = prompt
-    cmd = build_acpx_cmd(args)
     env = dict(os.environ)
     for kv in args.env:
         k, _, v = kv.partition("=")
         env[k] = v
 
-    if args.dry_run:
-        print(" ".join(cmd))
-        return 0
-
     # shlex.join 而非 " ".join：--agent "qodercn --acp" 这类含空格的单参数，
     # 裸 join 写出的 cmd.sh 复制粘贴回去会被重新切分，变成另一个命令
     (run_dir / "cmd.sh").write_text(shlex.join(cmd) + "\n", encoding="utf-8")
 
+    exec_cmd = cmd
+    if not args.wait and args.timeout > 0:
+        timeout_bin = shutil.which("timeout")
+        if timeout_bin:
+            exec_cmd = [timeout_bin, "--kill-after=3", str(args.timeout), *cmd]
+
     proc = subprocess.Popen(
-        cmd,
+        exec_cmd,
         stdout=open(run_dir / "run.ndjson", "w", encoding="utf-8"),
         stderr=open(run_dir / "stderr.log", "w", encoding="utf-8"),
         env=env,
@@ -172,6 +189,24 @@ def main(argv: list[str] | None = None) -> int:
     print(f"查看状态: python3 {Path(__file__).resolve().parent}/run_status.py {run_id}")
 
     if not args.wait:
+        if args.timeout > 0 and not shutil.which("timeout"):
+            # 缺少 coreutils timeout 时的纯标准库兜底 watchdog
+            watchdog = (
+                "import os, signal, time; "
+                f"time.sleep({int(args.timeout)}); "
+                "try:\n"
+                f"  os.killpg({proc.pid}, signal.SIGTERM); time.sleep(3); "
+                f"  os.killpg({proc.pid}, signal.SIGKILL)\n"
+                "except ProcessLookupError: pass"
+            )
+            subprocess.Popen(
+                [sys.executable, "-c", watchdog],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
         return 0
 
     deadline = status["started_at"] + args.timeout

@@ -1,0 +1,75 @@
+diff --git a/skills/project-explore/SKILL.md b/skills/project-explore/SKILL.md
+index e1f5801..f947545 100644
+--- a/skills/project-explore/SKILL.md
++++ b/skills/project-explore/SKILL.md
+@@ -20,19 +20,19 @@ description: 项目理解与代码取证：结合 Atlas、wiki 与源码回答
+ 
+ ## 阶段选择
+ 
+-支持以下阶段。如果用户没有指定阶段，则推断最有把握的阶段，并用一行说明该推断。
++支持以下阶段（进入后按需读 [references/phases.md](references/phases.md) 对应小节，不预加载其他阶段）。用户未指定阶段时默认直接进入最有把握的阶段，仅存在歧义或跨阶段切换时用一行说明：
+ 
+ | 阶段 | 用途 | 默认写入行为 | 做完的标志 |
+ |---|---|---|---|
+ | `ask` | 优先基于现有知识回答聚焦的行为、术语或规则问题。 | 只读 | 回答的每个结论都带路径 / 符号出处，未知项已标明 |
+-| `explore` | 追踪实现路径、依赖关系、数据流或变更影响。 | 只读 | ExplorationBrief 五部分齐全，调用链或影响面每一跳有证据 |
++| `explore` | 追踪实现路径、依赖关系、数据流或变更影响。 | 只读 | 五部分探索报告齐全，调用链或影响面每一跳有证据 |
+ | `archive` | 将保存需求分类并交接给 Atlas、wiki 或两者。 | 只读；按需交接 | 持久化计划已给出；获批部分由对应 skill 完成并返回回执 |
+ | `ingest` | 将来源、决策和经验交给既有知识库，混合材料先拆出现行系统内容。 | 只读；按需交接 | 保存范围明确，Atlas/知识库分别完成各自流程 |
+ | `project` | 查询或建立项目理解入口。 | 只读；按需交接 | 已读取 Atlas，或已将建立需求交给 project-atlas |
+ 
+ 如果请求在两个阶段之间存在歧义，应提供两种解释，而不是悄悄执行写入或交接。如果用户要求实现或编辑代码，则停在探索边界，并交接给仓库的实现工作流。
+ 
+-当前系统说明交给 `project-atlas`，决策背景、经验、台账和跨项目知识交给既有知识库。本 skill 只取证和路由，不创建独立 project profile，也不在下游能力缺失时自行落盘。
++当前系统说明交给 `project-atlas`，决策背景、经验、台账和跨项目知识交给既有知识库。本 skill 只取证和路由，不创建独立 project profile，也不在下游能力缺失时自行落盘（目标下游未安装时，在回复中交付结构化持久化建议与证据摘要即可）。
+ 
+ ## 证据与安全规则
+ 
+diff --git a/skills/project-explore/references/phases.md b/skills/project-explore/references/phases.md
+index f467dc0..1f2b5e4 100644
+--- a/skills/project-explore/references/phases.md
++++ b/skills/project-explore/references/phases.md
+@@ -74,7 +74,7 @@
+ 为每个工作器指定一个仓库和一个问题。要求提供紧凑的简报，而不是源代码转储：
+ 
+ ```markdown
+-## ExplorationBrief
++## WorkerBrief
+ - repository: `<相对路径>`
+ - entries: [`<路径:符号> — <职责>`]
+ - call_chain: [`A -> B -> C`]
+@@ -111,7 +111,7 @@
+ ## 证据与审计
+ - `<路径>` — <相关章节/符号及其重要性>
+ - 读取文件数：<数量>；使用工作器数：<数量或无>
+-- 写入/外部变更：无
++<!-- 仅发生交接或外部变更时注明「写入/外部变更」，纯只读探索省略该行 -->
+ 
+ ### 摘要与置信度
+ - **摘要：** <用一到两句话回答>
+diff --git a/skills/project-explore/evals/cases.yaml b/skills/project-explore/evals/cases.yaml
+index 911134b..ea33551 100644
+--- a/skills/project-explore/evals/cases.yaml
++++ b/skills/project-explore/evals/cases.yaml
+@@ -34,9 +34,9 @@ cases:
+     given: 用户明确要求把已验证的调用链和决策背景保存下来
+     expect:
+       must:
+-        - 持久化计划区分 project-atlas 页面与 wiki-data 候选主题
++        - 持久化计划区分 project-atlas 页面与既有知识库候选主题
+         - 每项包含证据、保存价值、未知项或不纳入项
+-        - 混合内容先完成 Atlas，再由 wiki-data 摄入
++        - 混合内容先完成 Atlas，再交既有知识库摄入
+       must_not:
+         - 由 project-explore 直接写文档或创建第三套知识 schema
+ 
+diff --git a/skills/project-explore/agents/openai.yaml b/skills/project-explore/agents/openai.yaml
+index a29236d..8eb6487 100644
+--- a/skills/project-explore/agents/openai.yaml
++++ b/skills/project-explore/agents/openai.yaml
+@@ -1,4 +1,4 @@
+ interface:
+   display_name: "Project Exploration"
+   short_description: "Understand projects and trace code evidence"
+-  default_prompt: "Use $project-explore to answer project questions, trace call chains, assess change impact, or route verified findings to project-atlas or wiki-data without writing persistent documents itself."
++  default_prompt: "Use $project-explore to answer project questions, trace call chains, assess change impact, or route verified findings to project-atlas or an existing knowledge base without writing persistent documents itself."

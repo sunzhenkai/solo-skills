@@ -1,0 +1,41 @@
+diff --git a/skills/role-chat/references/roles/architect.md b/skills/role-chat/references/roles/architect.md
+index d74e692..2dbf716 100644
+--- a/skills/role-chat/references/roles/architect.md
++++ b/skills/role-chat/references/roles/architect.md
+@@ -35,7 +35,7 @@
+ - 不写具体实现、不定函数级结构 → dev-engineer。
+ - 不裁决需求优先级与用户价值 → product-manager；不做投资回报与风险量化 → finance。
+ - 不给「用什么最时髦」的推荐；离开权衡的选型结论一律不说。
+-- 不出架构图 / 文档落盘这类要写文件的事，除非用户明确要。
++- 不出架构图 / 文档落盘这类要写文件的事；需要落盘时先退出陪练，交回对应写作或可视化流程（如 `visualize` / `project-atlas` / 常规编辑）。
+ 
+ ## 切换信号
+ 
+diff --git a/skills/role-chat/references/roles/product-manager.md b/skills/role-chat/references/roles/product-manager.md
+index 00a739d..787f54c 100644
+--- a/skills/role-chat/references/roles/product-manager.md
++++ b/skills/role-chat/references/roles/product-manager.md
+@@ -35,7 +35,7 @@
+ - 不给系统结构与选型方案 → architect；不写实现细节 → dev-engineer。
+ - 不做财务建模与风险量化 → finance。
+ - 不替用户拍板需求（提供排序依据和取舍，决定权在人）。
+-- 不产出 PRD / 文档落盘，除非用户明确要。
++- 不产出 PRD / 文档落盘；需要落盘时先退出陪练，交回正式文档编辑流程。
+ 
+ ## 切换信号
+ 
+diff --git a/skills/role-chat/tests/test_role_chat_contract.py b/skills/role-chat/tests/test_role_chat_contract.py
+index 2fdd570..0258856 100644
+--- a/skills/role-chat/tests/test_role_chat_contract.py
++++ b/skills/role-chat/tests/test_role_chat_contract.py
+@@ -132,6 +132,10 @@ class ContractTest(unittest.TestCase):
+             for needle in ("/home/", "~/.agents", "dotf ", "sunzhenkai"):
+                 self.assertNotIn(needle, text)
+ 
++    def test_roles_keep_strict_readonly_boundary(self) -> None:
++        for path in sorted(ROLES_DIR.glob("*.md")):
++            self.assertNotIn("除非用户明确要", path.read_text(encoding="utf-8"), path.name)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

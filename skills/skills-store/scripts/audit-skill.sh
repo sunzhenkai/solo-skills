@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 # 第三方 Agent Skill 安全审计（安装前使用）
 # 用法: audit-skill.sh <skill-dir> [--json]
-# 退出码: 0=通过 | 1=仅有警告（需用户确认） | 2=存在阻断项（禁止安装）
+# 退出码: 0=通过 | 1=仅有警告（需用户确认） | 2=存在阻断项（禁止安装） | 3=参数或环境依赖错误
 set -euo pipefail
 
-SKILL_DIR="${1:-}"
+SKILL_DIR=""
 JSON=0
-[[ "${2:-}" == "--json" ]] && JSON=1
+for arg in "$@"; do
+  case "$arg" in
+    --json) JSON=1 ;;
+    -*) echo "error: 未知参数 $arg；用法: $0 <skill-dir> [--json]" >&2; exit 3 ;;
+    *)
+      if [[ -n "$SKILL_DIR" ]]; then
+        echo "error: 多余参数 $arg；用法: $0 <skill-dir> [--json]" >&2
+        exit 3
+      fi
+      SKILL_DIR="$arg"
+      ;;
+  esac
+done
 
 if [[ -z "$SKILL_DIR" || ! -d "$SKILL_DIR" ]]; then
   echo "用法: $0 <skill-dir> [--json]" >&2
-  exit 2
+  exit 3
 fi
 
 SKILL_DIR="$(cd "$SKILL_DIR" && pwd)"
@@ -19,7 +31,12 @@ SKILL_DIR="$(cd "$SKILL_DIR" && pwd)"
 # 零命中、以「通过」收场——fail-open 方向是放行，必须显式失败。
 if ! printf 'ab' | grep -qP 'a(?=b)' 2>/dev/null; then
   echo "error: 当前 grep 不支持 -P（PCRE），安全审计无法执行，拒绝给出结论。" >&2
-  exit 2
+  exit 3
+fi
+
+if ! command -v file >/dev/null 2>&1; then
+  echo "error: 缺少 file 命令，无法可靠识别二进制文件，拒绝给出结论。" >&2
+  exit 3
 fi
 
 # name|severity(critical|warn)|regex
@@ -113,11 +130,21 @@ is_allowed() {
   return 1
 }
 
+mask_secret_snippet() {
+  local text="$1"
+  printf '%s' "$text" | sed -E \
+    -e "s/(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd])[[:space:]]*[:=][[:space:]]*['\"]?)([A-Za-z0-9_.-]{4})[A-Za-z0-9_.-]{16,}/\1\3***REDACTED***/g" \
+    -e "s/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)([A-Za-z0-9_.~+\/-]{4})[A-Za-z0-9_.~+\/-]{16,}=*/\1\2***REDACTED***/g"
+}
+
 add_finding() {
   local sev="$1" name="$2" file="$3" line="$4" snippet="$5"
   if is_allowed "$name" "$file" "$snippet"; then
     EXEMPT=$((EXEMPT + 1))
     return
+  fi
+  if [[ "$name" == "hardcoded_secret" || "$name" == "bearer_literal" ]]; then
+    snippet="$(mask_secret_snippet "$snippet")"
   fi
   FINDINGS+=("$sev|$name|$file|$line|$snippet")
   [[ "$sev" == "critical" ]] && CRITICAL=$((CRITICAL + 1)) || WARN=$((WARN + 1))
@@ -131,10 +158,11 @@ scan_text_file() {
     [[ "$entry" == *"__BINARY__"* ]] && continue
     local name="${entry%%|*}"
     local rest="${entry#*|}"
-    local sev="${rest%%|*}"
+    local base_sev="${rest%%|*}"
     local regex="${rest#*|}"
     local line_num line
     while IFS= read -r line; do
+      local sev="$base_sev"
       line_num="${line%%:*}"
       line="${line#*:}"
       case "$name" in
@@ -195,6 +223,7 @@ scan_binaries() {
   done < <(
     find "$SKILL_DIR" -type f \
       ! -path '*/.git/*' ! -path '*/node_modules/*' ! -path '*/vendor/*' \
+      ! -path '*/.pytest_cache/*' ! -path '*/__pycache__/*' \
       ! -path '*/patches/*' ! -path '*/evals/*' ! -path '*/experience/*' ! -path '*/evolutions/*' \
       -print0 2>/dev/null
   )
@@ -225,6 +254,7 @@ scan_tree() {
   done < <(
     find "$SKILL_DIR" -type f \
       ! -path '*/.git/*' ! -path '*/node_modules/*' ! -path '*/vendor/*' \
+      ! -path '*/.pytest_cache/*' ! -path '*/__pycache__/*' \
       ! -path '*/patches/*' ! -path '*/evals/*' ! -path '*/experience/*' ! -path '*/evolutions/*' \
       -print0 2>/dev/null
   )
@@ -243,18 +273,18 @@ if [[ "$JSON" -eq 1 ]]; then
   # printf %q 是 shell 引用不是 JSON 转义，snippet 含空格/中文时输出非法 JSON；
   # 改走 python3（标准库）序列化。FINDINGS 段内用 | 分隔，snippet 取余下全部。
   {
-    printf 'META\t%s\t%s\t%s\n' "$SKILL_DIR" "$CRITICAL" "$WARN"
+    printf 'META\t%s\t%s\t%s\t%s\n' "$SKILL_DIR" "$CRITICAL" "$WARN" "$EXEMPT"
     for f in "${FINDINGS[@]:-}"; do
       [[ -n "$f" ]] && printf 'F\t%s\n' "$f"
     done
   } | python3 -c '
 import json, sys
-meta = {"skill_dir": "", "critical": 0, "warn": 0, "findings": []}
+meta = {"skill_dir": "", "critical": 0, "warn": 0, "exempt": 0, "findings": []}
 for raw in sys.stdin.read().splitlines():
     tag, _, rest = raw.partition("\t")
     if tag == "META":
         d = rest.split("\t")
-        meta = {"skill_dir": d[0], "critical": int(d[1]), "warn": int(d[2]), "findings": []}
+        meta = {"skill_dir": d[0], "critical": int(d[1]), "warn": int(d[2]), "exempt": int(d[3]), "findings": []}
     elif tag == "F":
         sev, name, file, line, snippet = rest.split("|", 4)
         meta["findings"].append(

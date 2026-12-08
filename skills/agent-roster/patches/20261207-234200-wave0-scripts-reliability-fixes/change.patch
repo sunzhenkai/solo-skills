@@ -1,0 +1,558 @@
+diff --git a/skills/agent-roster/scripts/_roster.py b/skills/agent-roster/scripts/_roster.py
+index 71fd5fa..b351137 100644
+--- a/skills/agent-roster/scripts/_roster.py
++++ b/skills/agent-roster/scripts/_roster.py
+@@ -5,6 +5,7 @@
+ """
+ from __future__ import annotations
+ 
++import json
+ import os
+ import re
+ import sys
+@@ -31,3 +32,48 @@ def agents_dir() -> Path:
+ 
+ def traces_dir() -> Path:
+     return agents_dir() / "traces"
++
++
++# Agent Kind 唯一事实源：供 list_assignments / retry_check 等共享
++KIND_CLI_CANDIDATES: dict[str, tuple[str, ...]] = {
++    "claude": ("claude",),
++    "codex": ("codex",),
++    "gemini": ("gemini",),
++    "cursor": ("cursor-agent",),
++    "opencode": ("opencode",),
++    "qwen": ("qwen",),
++    "qoder": ("qodercn", "qoder"),
++    "kiro": ("kiro-cli-chat", "kiro-cli"),
++    "copilot": ("copilot",),
++    "pi": ("pi",),
++}
++
++ADAPTER_MARKERS: dict[str, list[str]] = {
++    "claude": ["claude-agent-acp"],
++    "codex": ["codex-acp"],
++    "opencode": ["opencode"],
++    "qwen": ["qwen", "--acp"],
++    "qoder": ["qodercn", "--acp"],
++    "pi": ["pi-acp"],
++    "cursor": ["cursor-agent"],
++    "kiro": ["kiro-cli-chat"],
++    "gemini": ["gemini", "--acp"],
++    "copilot": ["copilot", "--acp"],
++}
++
++
++def load_run_status(run_dir: Path) -> dict | None:
++    """安全读取 run_dir/status.json；缺失或损坏时向 stderr 报清晰错误并返回 None。"""
++    status_path = run_dir / "status.json"
++    if not status_path.is_file():
++        print(f"error: 缺少 {status_path}（run 可能未完成启动）", file=sys.stderr)
++        return None
++    try:
++        data = json.loads(status_path.read_text(encoding="utf-8"))
++    except (OSError, json.JSONDecodeError) as exc:
++        print(f"error: 无法解析 {status_path}: {exc}", file=sys.stderr)
++        return None
++    if not isinstance(data, dict):
++        print(f"error: {status_path} 不是 JSON 对象", file=sys.stderr)
++        return None
++    return data
+diff --git a/skills/agent-roster/scripts/probe_endpoints.py b/skills/agent-roster/scripts/probe_endpoints.py
+index cc65672..606323e 100644
+--- a/skills/agent-roster/scripts/probe_endpoints.py
++++ b/skills/agent-roster/scripts/probe_endpoints.py
+@@ -326,6 +326,8 @@ def status_bullets(results: list[dict]) -> dict[str, str]:
+             state = f"L1 ✅ {item.get('version') or '版本未知'}"
+         elif item["l2"] == "ok":
+             state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ✅ ACP 握手通过"
++        elif item["l2"] == "skipped":
++            state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ⏭ {item.get('detail', '')}"
+         else:
+             state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ❌ {item['l2']}: {item.get('detail', '')}"
+         if item.get("argv_gap"):
+diff --git a/skills/agent-roster/scripts/resolve_role.py b/skills/agent-roster/scripts/resolve_role.py
+index 06e2399..609838e 100644
+--- a/skills/agent-roster/scripts/resolve_role.py
++++ b/skills/agent-roster/scripts/resolve_role.py
+@@ -66,12 +66,32 @@ def upsert(text: str, role: str, endpoint: str) -> str:
+     return body
+ 
+ 
+-def probe_failed(text: str) -> bool:
++STAMP_RE = re.compile(r"^-\s*(\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?)")
++
++
++def latest_probe_bullet(text: str) -> str | None:
+     bullets = [ln.strip() for ln in section(text, "探测状态").splitlines() if ln.strip().startswith("-")]
+     if not bullets:
++        return None
++    # probe_endpoints --write 把最新 L1/L2 探测行置顶、L3 冒烟记录固定置底；
++    # 优先取非 L3 探测行中时间戳最新的一条（时间戳相同或无时间戳时取靠前一条）。
++    non_l3 = [b for b in bullets if "L3" not in b]
++    pool = non_l3 or bullets
++    stamped = []
++    for idx, b in enumerate(pool):
++        m = STAMP_RE.match(b)
++        if m:
++            stamped.append((m.group(1), -idx, b))
++    if stamped:
++        return max(stamped)[2]
++    return pool[0]
++
++
++def probe_failed(text: str) -> bool:
++    latest = latest_probe_bullet(text)
++    if not latest:
+         return False
+-    last = bullets[-1]
+-    return "❌" in last or "⚠" in last
++    return "❌" in latest or "⚠" in latest
+ 
+ 
+ def decide(binding: str | None, profile_exists: bool, profile_text: str) -> tuple[str, str | None]:
+diff --git a/skills/agent-roster/scripts/smoke_gate.py b/skills/agent-roster/scripts/smoke_gate.py
+index d3f05bc..b09d969 100644
+--- a/skills/agent-roster/scripts/smoke_gate.py
++++ b/skills/agent-roster/scripts/smoke_gate.py
+@@ -45,14 +45,19 @@ def profile_l3_hits(profile: Path, model: str | None) -> list[str]:
+     return hits
+ 
+ 
+-def trace_hits(kind: str, model: str | None) -> list[str]:
++def endpoint_mentioned_as_target(text: str, endpoint: str) -> bool:
++    pat = rf"(?m)^(?:-\s*)?(?:\*\*)?Endpoint(?:\*\*)?\s*[:：]\s*`?{re.escape(endpoint)}`?(?:\s|$)"
++    return re.search(pat, text) is not None
++
++
++def trace_hits(endpoint: str, model: str | None) -> list[str]:
+     td = traces_dir()
+     if not td.is_dir():
+         return []
+     out = []
+     for f in sorted(td.glob("*.md")):
+         t = f.read_text(encoding="utf-8", errors="replace")
+-        if kind not in t:
++        if not endpoint_mentioned_as_target(t, endpoint):
+             continue
+         if model and not model_mentioned(t, model):
+             continue
+@@ -76,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
+ 
+     profile = agents_dir() / host / f"{kind}.md"
+     phits = profile_l3_hits(profile, args.model)
+-    thits = trace_hits(kind, args.model)
++    thits = trace_hits(args.endpoint, args.model)
+ 
+     if phits or thits:
+         print("verdict: skip")
+diff --git a/skills/agent-roster/scripts/retry_check.py b/skills/agent-roster/scripts/retry_check.py
+index 89b1b9e..cc5f473 100644
+--- a/skills/agent-roster/scripts/retry_check.py
++++ b/skills/agent-roster/scripts/retry_check.py
+@@ -20,21 +20,9 @@ import time
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
++from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
+ from run_status import RUNS_ROOT, classify  # noqa: E402
+ 
+-# kind -> 适配器进程特征串（出现在 /proc/*/cmdline 里即视为残留）
+-ADAPTER_MARKERS: dict[str, list[str]] = {
+-    "claude": ["claude-agent-acp"],
+-    "codex": ["codex-acp"],
+-    "opencode": ["opencode"],
+-    "qwen": ["qwen", "--acp"],
+-    "pi": ["pi-acp"],
+-    "cursor": ["cursor-agent"],
+-    "kiro": ["kiro-cli-chat"],
+-    "gemini": ["gemini", "--acp"],
+-    "copilot": ["copilot", "--acp"],
+-}
+-
+ FAILED_STATES = {"stuck", "truncated", "timed-out", "cancelled"}
+ 
+ 
+@@ -77,7 +65,7 @@ def residual_adapters(kind: str) -> list[str]:
+             cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+         except (FileNotFoundError, PermissionError):
+             continue
+-        if markers and all(m in cmdline for m in markers[:1]) and any(m in cmdline for m in markers):
++        if markers and all(m in cmdline for m in markers):
+             found.append(f"pid={entry.name} cmd={cmdline.strip()[:100]}")
+     return found
+ 
+@@ -94,7 +82,9 @@ def main(argv: list[str] | None = None) -> int:
+         print(f"error: run 目录不存在: {run_dir}", file=sys.stderr)
+         return 2
+ 
+-    status = json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
++    status = load_run_status(run_dir)
++    if status is None:
++        return 2
+     kind = status.get("kind", "")
+     pid = status.get("pid")
+     ndjson = run_dir / "run.ndjson"
+diff --git a/skills/agent-roster/scripts/list_assignments.py b/skills/agent-roster/scripts/list_assignments.py
+index 6027c0f..9301ba3 100644
+--- a/skills/agent-roster/scripts/list_assignments.py
++++ b/skills/agent-roster/scripts/list_assignments.py
+@@ -16,17 +16,10 @@ import socket
+ import sys
+ from pathlib import Path
+ 
+-KIND_CLI = {
+-    "claude": "claude",
+-    "codex": "codex",
+-    "gemini": "gemini",
+-    "cursor": "cursor-agent",
+-    "opencode": "opencode",
+-    "qwen": "qwen",
+-    "kiro": "kiro-cli-chat",
+-    "copilot": "copilot",
+-    "pi": "pi",
+-}
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from _roster import KIND_CLI_CANDIDATES  # noqa: E402
++
++KIND_CLI = {k: v[0] for k, v in KIND_CLI_CANDIDATES.items()}
+ 
+ HUMAN_STAGES = frozenset({"plan-review", "wrap-up"})
+ STAGE_IDS = (
+@@ -117,10 +110,10 @@ def merge_models(default: str | None, catalog: list[str]) -> list[str]:
+ 
+ 
+ def probe_available(kind: str) -> bool | None:
+-    cli = KIND_CLI.get(kind)
+-    if not cli:
++    candidates = KIND_CLI_CANDIDATES.get(kind)
++    if not candidates:
+         return None
+-    return shutil.which(cli) is not None
++    return any(shutil.which(cli) is not None for cli in candidates)
+ 
+ 
+ def iter_endpoint_files(data_root: Path) -> list[Path]:
+diff --git a/skills/agent-roster/scripts/delegate.py b/skills/agent-roster/scripts/delegate.py
+index da0eb55..74648c9 100644
+--- a/skills/agent-roster/scripts/delegate.py
++++ b/skills/agent-roster/scripts/delegate.py
+@@ -21,6 +21,7 @@ import argparse
+ import json
+ import os
+ import shlex
++import shutil
+ import signal
+ import subprocess
+ import sys
+@@ -29,6 +30,7 @@ from datetime import datetime
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
++from _roster import load_run_status  # noqa: E402
+ from run_status import classify, RUNS_ROOT  # noqa: E402
+ 
+ SMOKE_PROMPT = "reply with just: ok"
+@@ -55,7 +57,9 @@ def kill_run(run_id: str) -> int:
+     if not run_dir.is_dir():
+         print(f"error: run 目录不存在: {run_dir}", file=sys.stderr)
+         return 2
+-    status = json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
++    status = load_run_status(run_dir)
++    if status is None:
++        return 2
+     pid = status.get("pid")
+     if not isinstance(pid, int):
+         print("error: status.json 没有可用 pid", file=sys.stderr)
+@@ -105,10 +109,23 @@ def main(argv: list[str] | None = None) -> int:
+     if missing:
+         p.error(f"缺必填参数: {', '.join('--' + m for m in missing)}")
+ 
+-    prompt = SMOKE_PROMPT if args.smoke else " ".join(args.prompt_parts).lstrip("- ").strip()
++    parts = list(args.prompt_parts)
++    if parts and parts[0] == "--":
++        parts = parts[1:]
++    prompt = SMOKE_PROMPT if args.smoke else " ".join(parts).strip()
+     if not prompt:
+         p.error("缺 prompt：用 --smoke 或 '-- <prompt>'")
+ 
++    args._prompt = prompt
++    cmd = build_acpx_cmd(args)
++    if args.dry_run:
++        print(shlex.join(cmd))
++        return 0
++
++    if shutil.which("acpx") is None:
++        print("error: 找不到 acpx 可执行文件，未创建 run 目录（请先安装 acpx: https://acpx.sh）", file=sys.stderr)
++        return 2
++
+     run_id = f"{datetime.now():%Y%m%d-%H%M%S}-{args.slug}"
+     run_dir = RUNS_ROOT / run_id
+     if run_dir.exists() and any(run_dir.iterdir()):
+@@ -128,23 +145,23 @@ def main(argv: list[str] | None = None) -> int:
+     )
+     (run_dir / "decision.md").write_text(decision, encoding="utf-8")
+ 
+-    args._prompt = prompt
+-    cmd = build_acpx_cmd(args)
+     env = dict(os.environ)
+     for kv in args.env:
+         k, _, v = kv.partition("=")
+         env[k] = v
+ 
+-    if args.dry_run:
+-        print(" ".join(cmd))
+-        return 0
+-
+     # shlex.join 而非 " ".join：--agent "qodercn --acp" 这类含空格的单参数，
+     # 裸 join 写出的 cmd.sh 复制粘贴回去会被重新切分，变成另一个命令
+     (run_dir / "cmd.sh").write_text(shlex.join(cmd) + "\n", encoding="utf-8")
+ 
++    exec_cmd = cmd
++    if not args.wait and args.timeout > 0:
++        timeout_bin = shutil.which("timeout")
++        if timeout_bin:
++            exec_cmd = [timeout_bin, "--kill-after=3", str(args.timeout), *cmd]
++
+     proc = subprocess.Popen(
+-        cmd,
++        exec_cmd,
+         stdout=open(run_dir / "run.ndjson", "w", encoding="utf-8"),
+         stderr=open(run_dir / "stderr.log", "w", encoding="utf-8"),
+         env=env,
+@@ -172,6 +189,24 @@ def main(argv: list[str] | None = None) -> int:
+     print(f"查看状态: python3 {Path(__file__).resolve().parent}/run_status.py {run_id}")
+ 
+     if not args.wait:
++        if args.timeout > 0 and not shutil.which("timeout"):
++            # 缺少 coreutils timeout 时的纯标准库兜底 watchdog
++            watchdog = (
++                "import os, signal, time; "
++                f"time.sleep({int(args.timeout)}); "
++                "try:\n"
++                f"  os.killpg({proc.pid}, signal.SIGTERM); time.sleep(3); "
++                f"  os.killpg({proc.pid}, signal.SIGKILL)\n"
++                "except ProcessLookupError: pass"
++            )
++            subprocess.Popen(
++                [sys.executable, "-c", watchdog],
++                stdin=subprocess.DEVNULL,
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++                start_new_session=True,
++                close_fds=True,
++            )
+         return 0
+ 
+     deadline = status["started_at"] + args.timeout
+diff --git a/skills/agent-roster/scripts/collect_handoff.py b/skills/agent-roster/scripts/collect_handoff.py
+index 6df54f6..f4cd971 100644
+--- a/skills/agent-roster/scripts/collect_handoff.py
++++ b/skills/agent-roster/scripts/collect_handoff.py
+@@ -15,6 +15,7 @@ import sys
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
++from _roster import load_run_status  # noqa: E402
+ from run_status import RUNS_ROOT, classify  # noqa: E402
+ 
+ MIN_EXPECTED_CHARS = 200  # 低于此长度的「完成」值得人工复核
+@@ -80,7 +81,9 @@ def main(argv: list[str] | None = None) -> int:
+     out.write_text(text + "\n", encoding="utf-8")
+ 
+     status_path = run_dir / "status.json"
+-    status = json.loads(status_path.read_text(encoding="utf-8"))
++    status = load_run_status(run_dir)
++    if status is None:
++        return 2
+     paths = status.get("handoff_paths") or []
+     if str(out) not in paths:
+         paths.append(str(out))
+diff --git a/skills/agent-roster/references/roles.md b/skills/agent-roster/references/roles.md
+index 766816a..e48efa2 100644
+--- a/skills/agent-roster/references/roles.md
++++ b/skills/agent-roster/references/roles.md
+@@ -20,10 +20,10 @@
+ 
+ `scripts/resolve_role.py <role-id>` 的判定：
+ 
+-- 右侧有 Endpoint，`<data_root>/agents/<host>/<kind>.md` 存在，且该画像「探测状态」最后一条不含 `❌` 或 `⚠` → `verdict: use`（exit 0）
++- 右侧有 Endpoint，`<data_root>/agents/<host>/<kind>.md` 存在，且该画像「探测状态」最新一条探测记录不含 `❌` 或 `⚠` → `verdict: use`（exit 0）
+ - 没配、没有这个 id、或文件不存在 → `verdict: ask`，`reason: unbound`（exit 1）
+ - Endpoint 写了，但名册里没有这份画像 → `verdict: ask`，`reason: missing`（exit 1）
+-- 画像在，但探测状态最后一条含 `❌` 或 `⚠` → `verdict: ask`，`reason: down`（exit 1）
++- 画像在，但探测状态最新一条探测记录含 `❌` 或 `⚠` → `verdict: ask`，`reason: down`（exit 1）
+ 
+ exit 1 是「要问人」，不是脚本故障。exit 2 才是对照表或参数坏了。
+ 
+diff --git a/b/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+new file mode 100644
+index 0000000..064f136
+--- /dev/null
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -0,0 +1,164 @@
++"""agent-roster 脚本可靠性回归测试（纯标准库，不调用外部 CLI）。"""
++
++from __future__ import annotations
++
++import io
++import os
++import sys
++import tempfile
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from pathlib import Path
++from unittest import mock
++
++SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
++sys.path.insert(0, str(SCRIPTS_DIR))
++
++import _roster  # noqa: E402
++import collect_handoff  # noqa: E402
++import delegate  # noqa: E402
++import list_assignments  # noqa: E402
++import probe_endpoints  # noqa: E402
++import resolve_role  # noqa: E402
++import retry_check  # noqa: E402
++import smoke_gate  # noqa: E402
++
++
++class ProbeAndResolveAlignmentTest(unittest.TestCase):
++    def test_status_bullets_handles_l2_skipped(self) -> None:
++        bullets = probe_endpoints.status_bullets([
++            {"kind": "codex", "l1": "ok", "version": "1.0", "l2": "skipped", "detail": "无 acpx"},
++        ])
++        self.assertIn("L2 ⏭ 无 acpx", bullets["codex"])
++        self.assertNotIn("❌", bullets["codex"])
++
++    def test_backfill_then_resolve_role_detects_latest_down_despite_l3_tail(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            agents = Path(tmp) / "agents"
++            host_dir = agents / "host-a"
++            host_dir.mkdir(parents=True)
++            profile = host_dir / "codex.md"
++            profile.write_text(
++                "# host-a/codex\n\n## 探测状态\n\n"
++                "- 2026-01-01 10:00 —— L3 ✅ gpt-5 冒烟通过\n",
++                encoding="utf-8",
++            )
++            with mock.patch.object(probe_endpoints, "agents_dir", return_value=agents):
++                probe_endpoints.backfill("host-a", [{"kind": "codex", "l1": "missing"}])
++            updated = profile.read_text(encoding="utf-8")
++            self.assertEqual(resolve_role.decide("host-a/codex", True, updated), ("ask", "down"))
++
++            # When latest probe recovers, resolve_role returns use despite older failure below
++            with mock.patch.object(probe_endpoints, "agents_dir", return_value=agents):
++                probe_endpoints.backfill(
++                    "host-a",
++                    [{"kind": "codex", "l1": "ok", "version": "1.2", "l2": "ok"}],
++                )
++            recovered = profile.read_text(encoding="utf-8")
++            self.assertEqual(resolve_role.decide("host-a/codex", True, recovered), ("use", None))
++
++    def test_resolve_role_self_check_passes(self) -> None:
++        resolve_role.self_check()
++
++
++class SmokeGatePrecisionTest(unittest.TestCase):
++    def test_cross_host_and_candidate_mentions_do_not_bypass_smoke_gate(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            traces = Path(tmp) / "traces"
++            traces.mkdir()
++            # Trace for host-a/codex should NOT clear host-b/codex
++            (traces / "t1.md").write_text(
++                "# trace\n- Endpoint: host-a/codex\n- Model: gpt-5\n- Outcome: completed\nL3 ✅\n",
++                encoding="utf-8",
++            )
++            # Trace mentioning host-b/codex only as a candidate should NOT clear host-b/codex
++            (traces / "t2.md").write_text(
++                "# trace\n- 候选: host-b/codex, host-b/claude\n- Endpoint: host-b/claude\n"
++                "- Model: gpt-5\n- Outcome: completed\nL3 ✅\n",
++                encoding="utf-8",
++            )
++            with mock.patch.object(smoke_gate, "traces_dir", return_value=traces):
++                self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-5"), ["t1.md"])
++                self.assertEqual(smoke_gate.trace_hits("host-b/codex", "gpt-5"), [])
++
++
++class RetryAndKindRegistryTest(unittest.TestCase):
++    def test_qoder_registered_in_shared_roster_maps(self) -> None:
++        self.assertIn("qoder", _roster.KIND_CLI_CANDIDATES)
++        self.assertIn("qoder", _roster.ADAPTER_MARKERS)
++        self.assertIn("qoder", list_assignments.KIND_CLI)
++        with mock.patch.object(list_assignments.shutil, "which", side_effect=lambda c: "/bin/qodercn" if c == "qodercn" else None):
++            self.assertTrue(list_assignments.probe_available("qoder"))
++
++    def test_retry_check_requires_all_markers_and_handles_missing_status(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            run_dir = Path(tmp) / "run1"
++            run_dir.mkdir()
++            err = io.StringIO()
++            with redirect_stderr(err):
++                rc = retry_check.main([str(run_dir)])
++            self.assertEqual(rc, 2)
++            self.assertIn("status.json", err.getvalue())
++
++        # Ensure markers list requires EVERY marker (e.g., qwen + --acp), not just first
++        markers = retry_check.ADAPTER_MARKERS["qwen"]
++        self.assertEqual(markers, ["qwen", "--acp"])
++        self.assertFalse(all(m in "qwen chat" for m in markers))
++        self.assertTrue(all(m in "qwen --acp" for m in markers))
++
++
++class DelegateBoundariesTest(unittest.TestCase):
++    def test_missing_acpx_exits_2_without_creating_run_dir(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            runs_root = Path(tmp) / "runs"
++            err = io.StringIO()
++            with mock.patch.object(delegate, "RUNS_ROOT", runs_root),                  mock.patch.object(delegate.shutil, "which", return_value=None),                  redirect_stderr(err):
++                rc = delegate.main([
++                    "--endpoint", "host/codex",
++                    "--kind", "codex",
++                    "--cwd", tmp,
++                    "--timeout", "30",
++                    "--slug", "no-acpx",
++                    "--reason", "test",
++                    "--smoke",
++                ])
++            self.assertEqual(rc, 2)
++            self.assertIn("acpx", err.getvalue())
++            self.assertFalse(runs_root.exists())
++
++    def test_dry_run_preserves_markdown_dash_prompt_after_separator(self) -> None:
++        out = io.StringIO()
++        with redirect_stdout(out):
++            rc = delegate.main([
++                "--endpoint", "host/codex",
++                "--kind", "codex",
++                "--cwd", "/tmp",
++                "--timeout", "30",
++                "--slug", "md-prompt",
++                "--reason", "test",
++                "--dry-run",
++                "--",
++                "- item one",
++            ])
++        self.assertEqual(rc, 0)
++        self.assertIn("- item one", out.getvalue())
++
++    def test_kill_and_collect_handle_missing_status_gracefully(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            runs_root = Path(tmp) / "runs"
++            run_dir = runs_root / "r1"
++            run_dir.mkdir(parents=True)
++            err = io.StringIO()
++            with mock.patch.object(delegate, "RUNS_ROOT", runs_root), redirect_stderr(err):
++                self.assertEqual(delegate.kill_run("r1"), 2)
++            self.assertIn("status.json", err.getvalue())
++
++            # collect_handoff should gracefully report missing status.json if state somehow passed
++            err2 = io.StringIO()
++            with mock.patch.object(collect_handoff, "classify", return_value={"state": "done"}),                  mock.patch.object(collect_handoff, "final_text", return_value="ok"),                  redirect_stderr(err2):
++                self.assertEqual(collect_handoff.main([str(run_dir)]), 2)
++            self.assertIn("status.json", err2.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

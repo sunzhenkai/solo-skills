@@ -3,7 +3,7 @@ skill: agent-docs
 cases:
   - id: create-skill-from-real-workflow
     kind: core
-    judge: qualitative
+    judge: llm
     description: 从真实工作流提炼可复用 Skill，而不是生成通用模板
     given: 用户刚完成一次多步任务，对话中有有效步骤、纠正和最终产物，要求沉淀成新 Skill
     expect:
@@ -67,7 +67,7 @@ cases:
 
   - id: review-finds-behavioral-defects
     kind: core
-    judge: qualitative
+    judge: llm
     description: 只读评审定位触发、完成条件和弱指针问题
     given: 用户要求评审一个 description 过宽、步骤没有完成条件且只写“详见 references”的已有文档
     expect:

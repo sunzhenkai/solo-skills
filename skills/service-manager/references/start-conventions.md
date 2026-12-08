@@ -45,7 +45,7 @@ start / restart 开发/测试原生服务时，**默认不改监听配置**（�
 4. **docker-compose.yml / compose.yaml**（及 `-f` 常见覆盖文件）：服务名即单元；记录 `compose_file` 与 compose 所在 `cwd`；区分 `docker compose` 与 `docker-compose`。
 5. **其他线索**（补充，非「前几项全空才看」）：`pyproject.toml` / `manage.py` / `app.py`、`go.mod`+`cmd/`、`Cargo.toml`、`Procfile`、`mise.toml` tasks、README 启动段落。
 6. 推断端口；推不出留空，start 后从日志或 `ss -tlnp` 补。
-7. 结束 → 更新缓存，并同步/创建 `.service-manager.md`。
+7. 结束 → 更新缓存；若 `.service-manager.md` 不存在则先询问用户是否创建（含是否随项目入库），同意后才建，已存在则按冲突规则补全缺失项。
 
 无法确定任何启动方式时，列出线索并问用户，不要瞎猜命令。
 

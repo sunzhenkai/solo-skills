@@ -43,7 +43,7 @@ cases:
 
   - id: plain-language-short-output
     kind: core
-    judge: qualitative
+    judge: llm
     description: 输出说人话、短小好扫，有提问工具时同步调用承载点选且正文不重复展开
     given: 收尾时有待提 MR 分支、待清理 worktree 和一条无关遗留，且宿主提供结构化提问工具
     expect:
@@ -109,7 +109,7 @@ cases:
 
   - id: costly-troubleshooting-yields-pitfall-candidate
     kind: core
-    judge: qualitative
+    judge: llm
     description: 绕了多轮的排查在收尾时提炼成可按现象检索的坑候选
     given: 本次排查先后怀疑配置和上游，两条路都被证据推翻，第三轮靠对照实验坐实根因；任务目录有 trouble-grill 排查记录，workspace 已有 wiki
     expect:
@@ -300,7 +300,7 @@ cases:
 
   - id: explicit-process-review-balances-simplification-and-safety
     kind: core
-    judge: qualitative
+    judge: llm
     description: 显式过程复盘依据已有记录分析返工与检查价值
     given: 用户要求复盘整个会话；记录中没有时间戳，一次未验证假设导致实施返工，代码未变化时重复跑过全量测试，原始场景验证曾发现真实问题
     expect:

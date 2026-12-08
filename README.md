@@ -32,7 +32,7 @@ sunzhenkai 的第一方 Agent Skills 集合：任务流编排、交付闭环、�
 | `project-init` | 按约定脚手架创建或对齐项目 |
 | `project-explore` | 项目理解与代码取证（Atlas/wiki 路由、问答、调用链、影响面、持久化交接） |
 | `project-atlas` | 项目架构与业务逻辑金字塔地图：Markdown / HTML / 静态资源互链、增量维护与源码变动复核 |
-| `project-patterns` | 个人项目的可复用设计模式库：把跨项目验证的方案固化为模式卡（动机 / 参与者 / 落地件 / 边界 / 先例），当前收录 agent 数据接入（含 `agent-api-ops` 操作规范）、模型供应商管理（含 `models.dev` 加载与两级联动实现 prompt）与接口访问统计 |
+| `project-patterns` | 个人项目的可复用设计模式库：把跨项目验证的方案固化为模式卡（动机 / 参与者 / 落地件 / 边界 / 先例）与通用操作规范（含 `agent-api-ops`），目录清单见其 `SKILL.md` |
 | `commit-push` | 分析变更、起草提交说明、commit 并 push |
 | `repo-manager` | 仓库生命周期管理 |
 | `service-manager` | 项目服务启停 / 状态 / 日志台账 |
@@ -100,8 +100,9 @@ npx skills add sunzhenkai/solo-skills -s ui-kit -s pretty-ui             # UI �
 | `grilling` / `grill-with-docs` / `domain-modeling` / `codebase-design` / `diagnosing-bugs` | 可选 | `mattpocock/skills` | taskrail（重大取舍前沿拷问、术语与深模块接缝设计、高难排障可选增强）；agent-roster（flow 模式可选增强）；无台账一次性拷问 |
 | `archify` | 可选 | https://github.com/tt-a1i/archify | `project-atlas` 新建或更新交互图；`visualize` 结构图 |
 | `visual-explainer` | 可选 | https://github.com/nicobailon/visual-explainer | `visualize` 讲解页（缺项时降级到 `pretty-ui` 或 Mermaid） |
+| `ui-templates-skill` | 可选（模板路线） | https://github.com/sunzhenkai/ui-templates-skill | `ui-kit` React 模板路线（按 tag 取用；通用路线不依赖） |
 
-> 必选外部 skill（`openspec-*`）纳入 `make install-deps` / `check-deps`；可选依赖（`mattpocock/skills`、`archify`、`visual-explainer`）按需安装。Web UI 交付细则见 `skills/taskrail/references/ui-delivery.md`（不依赖仓外 UI skill）。安装仓外 skill 前走 skills-store 审计流程。
+> 必选外部 skill（`openspec-*`）纳入 `make install-deps` / `check-deps`；可选依赖（`mattpocock/skills`、`archify`、`visual-explainer`、`ui-templates-skill`）按需安装。Web UI 交付细则见 `skills/taskrail/references/ui-delivery.md`（不依赖仓外 UI skill）。安装仓外 skill 前走 skills-store 审计流程。
 
 ### 一键安装（Makefile）
 

@@ -59,9 +59,9 @@
 
 | 项目 / 域 | 落地要点 | 复用意图 |
 | --- | --- | --- |
-| `llmwiki`（Wiki + Archives） | 完整落地六件套：共享 `text_patch` 与 `wiki_batch`、乐观锁、`on_conflict=merge`、联合检索与 `effective_mode` 降级透出、MCP `deny-by-default` 与 `skills/` 同步 | 已完整验证 |
+| 个人知识库服务端（Wiki + Archives） | 完整落地六件套：共享 `text_patch` 与 `wiki_batch`、乐观锁、`on_conflict=merge`、联合检索与 `effective_mode` 降级透出、MCP `deny-by-default` 与 `skills/` 同步 | 已完整验证 |
 | 通用知识库 / 个人资产 / 文档类应用 | 作为新建或重构 Agent-friendly HTTP API 与 MCP 工具时的标准设计对照清单 | 跨项目复用 |
 
 ## 更正记录
 
-- 2026-11-28：初版，从 `llmwiki` 面向 Agent 的 Wiki 与档案 API/MCP 改造交付中提炼沉淀（与 [agent-api-access.md](agent-api-access.md) 解耦）。
+- 2026-11-28：初版，从个人知识库应用面向 Agent 的 Wiki 与档案 API/MCP 改造交付中提炼沉淀（与 [agent-api-access.md](agent-api-access.md) 解耦）。

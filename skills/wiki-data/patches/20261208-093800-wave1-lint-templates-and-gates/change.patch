@@ -1,0 +1,294 @@
+diff --git a/skills/wiki-data/scripts/lint_wiki.py b/skills/wiki-data/scripts/lint_wiki.py
+index d1e2a6b..d5da210 100755
+--- a/skills/wiki-data/scripts/lint_wiki.py
++++ b/skills/wiki-data/scripts/lint_wiki.py
+@@ -139,7 +139,10 @@ def parse_inline_list(value: str) -> list[str] | None:
+         if item[0] in {'"', "'"}:
+             if len(item) < 2 or item[-1] != item[0]:
+                 return None
++            quote_ch = item[0]
+             item = item[1:-1]
++            if quote_ch == '"':
++                item = item.replace('\\"', '"').replace('\\\\', '\\')
+         parsed.append(item)
+     return parsed
+ 
+@@ -216,12 +219,34 @@ def classify(rel: str) -> str:
+     return "misplaced"
+ 
+ 
++FENCE_RE = re.compile(r"^\s*(```|~~~)")
++INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
++EXPERIENCE_STATUSES = {"draft", "validated", "deprecated"}
++
++
++def strip_code_and_frontmatter(text: str) -> str:
++    body = FRONTMATTER_RE.sub("", text, count=1)
++    out: list[str] = []
++    fenced = False
++    for line in body.splitlines():
++        if FENCE_RE.match(line):
++            fenced = not fenced
++            continue
++        if not fenced:
++            out.append(INLINE_CODE_RE.sub("", line))
++    return "\n".join(out)
++
++
+ def load_pages(wiki_dir: Path) -> list[dict]:
+     pages = []
+     for path in iter_wiki_pages(wiki_dir):
+         rel = rel_wiki(path, wiki_dir)
+-        text = path.read_text(encoding="utf-8")
+-        fm, lists, fm_errors = parse_frontmatter(text)
++        try:
++            text = path.read_text(encoding="utf-8")
++            fm, lists, fm_errors = parse_frontmatter(text)
++        except UnicodeDecodeError as exc:
++            text = ""
++            fm, lists, fm_errors = {}, {}, [f"文件不是有效 UTF-8 编码: {exc}"]
+         stem = path.stem
+         title = fm.get("title") or title_from_filename(stem)
+         kind = classify(rel)
+@@ -313,7 +338,14 @@ def resolve_md_link(source_rel: str, target: str, wiki_dir: Path) -> Path | None
+     href = target.strip()
+     if not href or href.startswith(("#", "http://", "https://", "mailto:")):
+         return None
+-    href = href.split("#", 1)[0]
++    if href.startswith("<") and ">" in href:
++        href = href[1 : href.index(">")]
++    else:
++        # 剥离可选 Markdown 链接 title（如 path "title"）
++        title_m = re.match(r'^(\S+)\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\))$', href)
++        if title_m:
++            href = title_m.group(1)
++    href = href.split("#", 1)[0].split("?", 1)[0].strip()
+     if not href:
+         return None
+     base = (wiki_dir / source_rel).parent
+@@ -503,6 +535,16 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
+             if not archived and not fm.get("description"):
+                 add("description_missing", "warning", rel, "活跃业务页缺少 description")
+ 
++            if page_type == "experience":
++                exp_status = fm.get("status", "")
++                if exp_status and exp_status not in EXPERIENCE_STATUSES:
++                    add(
++                        "status_invalid",
++                        "error",
++                        rel,
++                        f"experience.status 必须是 draft / validated / deprecated，当前为 {exp_status!r}",
++                    )
++
+             confidence = fm.get("confidence", "")
+             if confidence and confidence not in {"high", "medium", "low"}:
+                 add(
+@@ -639,8 +681,12 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
+                     )
+                     break
+ 
++        if kind == "template":
++            continue
++
++        scan_body = strip_code_and_frontmatter(page["text"])
+         archived_refs: set[str] = set()
+-        for match in WIKILINK_RE.finditer(page["text"]):
++        for match in WIKILINK_RE.finditer(scan_body):
+             target = split_wikilink(match.group(1))
+             if is_ambiguous_wikilink(target, ambiguous):
+                 add("ambiguous_link", "error", rel, f"链接有歧义 [[{target}]]，请使用路径限定")
+@@ -661,7 +707,7 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
+                 add("archived_reference", "warning", rel, f"活跃页引用了归档页 [[{target}]]")
+                 archived_refs.add(resolved)
+ 
+-        for match in MDLINK_RE.finditer(page["text"]):
++        for match in MDLINK_RE.finditer(scan_body):
+             href = match.group(2).strip()
+             dest = resolve_md_link(rel, href, wiki_dir)
+             if dest is None:
+@@ -737,7 +783,7 @@ def lint_log(text: str) -> list[dict]:
+     issues: list[dict] = []
+     dates: list[str] = []
+     for line in text.splitlines():
+-        if not line.startswith("## ["):
++        if not line.startswith("## "):
+             continue
+         match = LOG_RE.match(line)
+         if not match:
+@@ -750,7 +796,22 @@ def lint_log(text: str) -> list[dict]:
+                 }
+             )
+             continue
+-        dates.append(match.group(1))
++        day = match.group(1)
++        try:
++            parsed = date.fromisoformat(day)
++            if parsed.isoformat() != day:
++                raise ValueError(day)
++        except ValueError:
++            issues.append(
++                {
++                    "code": "log_format_invalid",
++                    "severity": "error",
++                    "path": "wiki/log.md",
++                    "message": f"日志日期无效: {line}",
++                }
++            )
++            continue
++        dates.append(day)
+     for prev, curr in zip(dates, dates[1:]):
+         if curr < prev:
+             issues.append(
+diff --git a/skills/wiki-data/references/page-types.md b/skills/wiki-data/references/page-types.md
+index 93ef4aa..559e44d 100644
+--- a/skills/wiki-data/references/page-types.md
++++ b/skills/wiki-data/references/page-types.md
+@@ -112,6 +112,8 @@ title: 示例实体
+ type: entity
+ date: YYYY-MM-DD
+ confidence: medium
++description: 一句话索引摘要
++sources: []
+ tags: []
+ ---
+ 
+@@ -138,6 +140,8 @@ title: 示例概念
+ type: concept
+ date: YYYY-MM-DD
+ confidence: medium
++description: 一句话索引摘要
++sources: []
+ tags: []
+ ---
+ 
+@@ -190,6 +194,7 @@ title: 示例经验
+ type: experience
+ date: YYYY-MM-DD
+ confidence: low
++description: 一句话索引摘要
+ status: draft
+ tags: []
+ sources: []
+@@ -223,6 +228,7 @@ type: experience
+ kind: pitfall
+ date: YYYY-MM-DD
+ confidence: low
++description: 一句话索引摘要
+ status: draft
+ symptoms: []
+ tags: []
+@@ -265,6 +271,7 @@ title: 示例业务对象
+ type: ledger
+ date: YYYY-MM-DD
+ confidence: medium
++description: 一句话索引摘要
+ status: active
+ tags: []
+ sources: []
+diff --git a/skills/wiki-data/references/lint.md b/skills/wiki-data/references/lint.md
+index 7c118ca..7e1c12e 100644
+--- a/skills/wiki-data/references/lint.md
++++ b/skills/wiki-data/references/lint.md
+@@ -3,8 +3,7 @@
+ 确定性检查由 `scripts/lint_wiki.py` 执行。默认只读出报告并给出修复清单；经用户确认或明确要求修复后，再按下方顺序改盘，不未经确认直接写文件。
+ 
+ ```bash
+-python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}"
+-python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --check-index
++python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}"             # 默认即只读校验索引（同 --check-index）
+ python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --write-index
+ python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --json
+ ```
+@@ -25,6 +24,7 @@ python3 <this-skill>/scripts/lint_wiki.py "{WIKI_ROOT}" --json
+ | `verification_missing` | error | high 缺 last_verified，或 validated 经验缺 last_verified / review_after |
+ | `date_invalid` | error | date / created / last_verified / review_after / archived_at / captured_at 不是有效的 YYYY-MM-DD |
+ | `archive_metadata_invalid` | error | 已归档页缺 archive_reason，或 archive_reason / superseded_by 在没有 archived_at 时单独出现 |
++| `status_invalid` | error | `experience.status` 不是 draft / validated / deprecated |
+ | `kind_invalid` | error | `kind` 用在非 experience 页，或取值不是 practice / pitfall / pattern |
+ | `symptoms_missing` | warning | 活跃的 pitfall / pattern 经验缺少现象检索词 `symptoms` |
+ | `pattern_instances_insufficient` | warning | 活跃 pattern 的 `related` 链接的活跃 pitfall 实例少于 2 个 |
+diff --git a/skills/wiki-data/references/ingest.md b/skills/wiki-data/references/ingest.md
+index d8f1026..94979aa 100644
+--- a/skills/wiki-data/references/ingest.md
++++ b/skills/wiki-data/references/ingest.md
+@@ -56,7 +56,7 @@
+ 1. **读材料**，列出候选实体、概念、经验、台账、关系与主张，并标出应交给 Atlas 的现行系统内容；从上下文摄入时按「上下文自动提取」覆盖全部候选类别。
+ 2. **范围与隐私**：超出 `purpose.md` 先告诉用户。发现凭据、个人隐私、内部主机名则停止写入明文，改用 `<REDACTED>` 或拒绝该段。
+ 3. **搜索已有页**：对每个候选名跑 `rg`（含 `aliases`、缩写、中英变体），同时发现活跃页与归档页。读命中页，避免重复建页；命中归档页时，在计划中说明是新建替代页、重开旧页还是仅追加历史来源，不直接把新事实合入归档页。
+-4. **归档列表**（对用户可见，写盘前完成；复杂时先确认再写）：
++4. **归档列表**（对用户可见、写盘前完成；展示并取得确认后再写盘，仅当用户在请求中已明确指定精确写入页与范围时按指定范围执行）：
+    - 每项的摘要、候选 `type` 与上下文证据
+    - 每项的 `confidence`、证据日期、`last_verified` 与易变内容的 `review_after`
+    - 新建哪些 typed 页
+diff --git a/skills/wiki-data/references/archive-reopen.md b/skills/wiki-data/references/archive-reopen.md
+index 46f1796..4bcd08c 100644
+--- a/skills/wiki-data/references/archive-reopen.md
++++ b/skills/wiki-data/references/archive-reopen.md
+@@ -30,7 +30,7 @@
+ 
+ 1. 用户明确要求恢复后，读归档页全文、归档记录、替代页与相关入链，说明重开原因。
+ 2. 重新核实拟恢复的主张、来源和适用范围，按当前证据更新 `confidence`、`last_verified` 与必要的 `review_after`；未核实主张保持低置信度，不因重开自动成为当前事实。
+-3. 先处理原替代页关系：合并两页、写清各自适用范围，或归档其中一页；不能留下两个回答同一当前问题却关系不明的活跃页。
++3. 先处理原替代页关系：合并两页、写清各自适用范围，或归档其中一页；不能留下两个回答同一当前问题却关系不明的活跃页。涉及修改、合并或归档原替代页时，先列出变更计划并获用户确认再落盘。
+ 4. 在「归档与重开记录」追加重开日期、原因、核实结果和替代页处理；移除 frontmatter 的 `archived_at`、`archive_reason`、`superseded_by`，更新 `date`。历史记录继续保留。
+ 5. 回读页面，运行 `lint_wiki.py --write-index`，追加 `## [YYYY-MM-DD] reopen | <页面与原因>`。
+ 
+diff --git a/skills/wiki-data/tests/test_lint_wiki.py b/skills/wiki-data/tests/test_lint_wiki.py
+index 6ec92af..4e07a0a 100644
+--- a/skills/wiki-data/tests/test_lint_wiki.py
++++ b/skills/wiki-data/tests/test_lint_wiki.py
+@@ -412,5 +412,54 @@ class LintWikiTest(unittest.TestCase):
+         self.assertEqual(out.count("kind_invalid"), 2)
+ 
+ 
++    def test_template_placeholders_and_code_blocks_do_not_trigger_dead_link(self) -> None:
++        write(
++            self.wiki / "templates" / "entity.md",
++            "---\ntitle: 示例实体\ntype: entity\ndate: YYYY-MM-DD\nconfidence: medium\n"
++            "description: 一句话索引摘要\nsources: []\ntags: []\n---\n\n"
++            "- [[相关概念]]\n- [[来源页面]]\n",
++        )
++        write(
++            self.wiki / "entities" / "demo.md",
++            "---\ntitle: Demo\ntype: entity\ndate: 2026-09-15\nconfidence: medium\n"
++            "description: 示例\nsources: [original.txt]\n---\n\n"
++            "行内代码 `[[假链接]]` 与 `[假外链](missing.md)` 不应报错。\n\n"
++            "```markdown\n[[围栏内链接]]\n[围栏内](nope.md)\n```\n",
++        )
++        write(
++            self.wiki / "concepts" / "guide.md",
++            "---\ntitle: Guide\ntype: concept\ndate: 2026-09-15\nconfidence: medium\n"
++            "description: 指南\nsources: [original.txt]\n---\n\n"
++            "链接 [带标题](../entities/demo.md \"Demo Title\")。\n",
++        )
++        code, out = self.run_lint("--write-index")
++        self.assertEqual(code, 0, out)
++        self.assertNotIn("dead_link", out)
++
++    def test_experience_status_and_log_date_validation(self) -> None:
++        write(
++            self.wiki / "experiences" / "bad-status.md",
++            "---\ntitle: Bad Status\ntype: experience\ndate: 2026-09-15\nconfidence: low\n"
++            "description: 示例\nstatus: active\nsources: [original.txt]\n---\n",
++        )
++        write(
++            self.wiki / "log.md",
++            "# Log\n\n## 2026-09-15 ingest | no bracket\n## [2026-99-99] ingest | bad date\n",
++        )
++        code, out = self.run_lint()
++        self.assertEqual(code, 1)
++        self.assertIn("status_invalid", out)
++        self.assertEqual(out.count("log_format_invalid"), 2, out)
++
++    def test_inline_list_unescapes_quotes_and_non_utf8_reports_error(self) -> None:
++        self.assertEqual(lint_wiki.parse_inline_list('["a \\"b\\""]'), ['a "b"'])
++        bad_file = self.wiki / "entities" / "bad-enc.md"
++        bad_file.parent.mkdir(parents=True, exist_ok=True)
++        bad_file.write_bytes(b"\xff\xfe\x00")
++        code, out = self.run_lint()
++        self.assertEqual(code, 1)
++        self.assertIn("frontmatter_invalid", out)
++
++
+ if __name__ == "__main__":
+     unittest.main()

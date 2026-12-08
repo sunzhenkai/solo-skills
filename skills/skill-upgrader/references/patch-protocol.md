@@ -57,9 +57,10 @@ diff --git a/skills/example/SKILL.md b/skills/example/SKILL.md
 index 1111111..2222222 100644
 --- a/skills/example/SKILL.md
 +++ b/skills/example/SKILL.md
-@@ -10,3 +10,4 @@
+@@ -10,2 +10,3 @@
  Existing instruction.
 +New general instruction.
+ Following context line.
 ```
 
 要求：

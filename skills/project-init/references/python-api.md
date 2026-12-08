@@ -2,7 +2,7 @@
 
 本 reference 只在栈为 `python-api` 时读取，是 Python 分层与落地的唯一出处。先选层并得到用户确认的最终方案，再执行**与所选 Web Framework 匹配**的那一条路径，只装所选层（不要把所有备选都装上）。
 
-**工具命令优先**：项目骨架用 `uv init`、`uv add`、`django-admin startproject` 等官方命令生成。官方 CLI 可用时不要从零手搓 `pyproject.toml` 与完整目录树。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
+**工具命令优先**：项目骨架用 `uv init`、`uv add`、`django-admin startproject` 等官方命令生成，由官方 CLI 产出 `pyproject.toml` 与初始目录树。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
 
 ## 分层
 
@@ -47,18 +47,18 @@
 | 要 Django Admin、MTV、Django 生态插件或传统全栈 Django | Django |
 | 其余纯 HTTP API，或需求未区分框架 | FastAPI |
 | 非 Django 的 API / Validation | Pydantic + OpenAPI（FastAPI / Litestar 原生导出；Flask 用 Pydantic 模型并显式提供 OpenAPI 或等价 schema） |
-| Django 路径的 API | django-rest-framework；不要为了「看起来像 FastAPI」再叠一套 Pydantic 除非用户点名 |
+| Django 路径的 API | django-rest-framework（保持单一序列化体系，仅在用户点名时另加 Pydantic） |
 | ORM（非 Django） | SQLAlchemy |
 | ORM（Django） | Django ORM |
-| 要模型类与 Pydantic schema 同一套，或点名 SQLModel | SQLModel（不要与手写 SQLAlchemy 模型双轨） |
-| 点名 Tortoise ORM | Tortoise（不要与 SQLAlchemy 双轨） |
+| 要模型类与 Pydantic schema 同一套，或点名 SQLModel | SQLModel（单一 ORM 轨道，替代手写 SQLAlchemy 模型） |
+| 点名 Tortoise ORM | Tortoise（单一 ORM 轨道，替代 SQLAlchemy） |
 | 要后台任务 | **只选一个**：Celery（多 worker / Beat / 已有该生态）、Dramatiq（更简单 broker 模型）、ARQ（已是 asyncio + Redis） |
-| 同时提到多种 jobs 且未选 | 问一句，不要三个都装 |
+| 同时提到多种 jobs 且未选 | 先问一句定单一队列库再装 |
 | 测试 | pytest + httpx 必选 |
 | 要浏览器 E2E | Playwright；API-only 不预装 |
 | Tooling | uv 默认；Ruff 与 pyright（或用户指定的 mypy）推荐装入 |
 
-Async / Runtime：FastAPI / Litestar 用 asyncio + uvicorn；anyio 随框架传递，不要单独钉版本。Django 用其官方 ASGI/WSGI，不要无故改成 uvicorn 优先。
+Async / Runtime：FastAPI / Litestar 用 asyncio + uvicorn（anyio 随框架传递依赖）；Django 沿用其官方 ASGI/WSGI 配置。
 
 ## 共用（所有 python-api 路径）
 
@@ -82,17 +82,17 @@ uv add --dev pytest httpx ruff pyright
 
 `.gitignore` 至少覆盖：`.venv/`、`__pycache__/`、`*.py[cod]`、`.env`、`.ruff_cache/`、`.pytest_cache/`、`.mypy_cache/`。Django 路径另加 `db.sqlite3`、`staticfiles/`；SQLAlchemy 路径另加 `*.db`。
 
-README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装）。不要写虚构的部署/公司环境。
+README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装），只写当前仓库真实存在的内容。
 
 ## FastAPI（默认）
 
-优先 `uv init` + `uv add`。FastAPI 无独立 create 模板时，用上述工具命令生成项目后再写入本约定的最小包结构，不要从零手搓依赖清单。不要手搓与 FastAPI 文档漂移的大型目录（无 `services/` 领域分层，除非用户要求）。
+优先 `uv init` + `uv add`。FastAPI 无独立 create 模板时，先由工具命令生成依赖清单再写入本约定的最小包结构，保持扁平（无 `services/` 领域分层，除非用户要求）。
 
 ```bash
 uv add "fastapi[standard]" sqlalchemy pydantic-settings
 ```
 
-`fastapi[standard]` 含 uvicorn；不要再重复加一份冲突的 ASGI 服务器，除非用户点名。
+`fastapi[standard]` 已内置 uvicorn，保持单一 ASGI 服务器（用户另点名除外）。
 
 ### 目录约定
 
@@ -121,21 +121,21 @@ uv add "fastapi[standard]" sqlalchemy pydantic-settings
     test_health.py
 ```
 
-`app/main.py` 必须能被 OpenAPI 发现（默认 `/docs`、`/openapi.json`）。不要关 OpenAPI。不要加用户系统、鉴权或示例 CRUD。
+`app/main.py` 必须保留默认 OpenAPI 端点（`/docs`、`/openapi.json`），保持空壳状态，把用户系统、鉴权与业务 CRUD 留给后续开发。
 
 `config.py`：`SECRET_KEY` / `DEBUG` / `DATABASE_URL` 从环境变量读取；本地缺省仅用于开发，注释标明不可用于生产。
 
 `.env.example`：
 
 ```text
-APP_SECRET_KEY=dev-only-change-me
-APP_DEBUG=true
+SECRET_KEY=dev-only-change-me
+DEBUG=true
 DATABASE_URL=sqlite:///./app.db
 ```
 
-仅当本次同时初始化会跨域访问本 API 的前端时，才配置 CORS；API-only 不要默认加 CORS。
+仅当本次同时初始化会跨域访问本 API 的前端时，才配置 CORS；纯 API 项目省略 CORS 中间件。
 
-不要默认装 Alembic；有真实迁移需求再加。不要默认装 SQLModel、Tortoise、Celery、Dramatiq、ARQ、Playwright。
+Alembic、SQLModel、Tortoise、Celery、Dramatiq、ARQ 与 Playwright 均按真实需求显式选装，默认留空。
 
 ### 冒烟（init 必做）
 
@@ -187,11 +187,11 @@ uv run django-admin startproject config .
     test_health.py
 ```
 
-后续业务 app：`uv run python manage.py startapp <name> apps/<name>`，`INSTALLED_APPS` 登记 `apps.<name>`。init 阶段不要 `startapp` 业务应用。
+后续业务 app：`uv run python manage.py startapp <name> apps/<name>`，`INSTALLED_APPS` 登记 `apps.<name>`；init 阶段仅交付可跑通空壳，留待业务阶段再 `startapp`。
 
 ### 必须写入的配置
 
-在 `config/settings.py`（官方生成后再改，不要整文件替换掉未知项）：
+在 `config/settings.py`（基于官方生成文件做增量修改，保留其余默认配置）：
 
 - `INSTALLED_APPS` 加入 `rest_framework`。
 - `SECRET_KEY` / `DEBUG` / `ALLOWED_HOSTS` 从环境变量读取；本地缺省仅用于开发（与 `.env.example` 一致），注释标明不可用于生产。
@@ -208,9 +208,9 @@ REST_FRAMEWORK = {
 }
 ```
 
-- 仅当本次同时初始化会跨域访问本 API 的前端时，才添加 `django-cors-headers` 并配置 `CORS_ALLOWED_ORIGINS`；API-only 不要默认加 CORS。
+- 仅当本次同时初始化会跨域访问本 API 的前端时，才添加 `django-cors-headers` 并配置 `CORS_ALLOWED_ORIGINS`；纯 API 项目省略 CORS。
 
-`config/views.py` + `config/urls.py` 提供 `GET /api/health/`，JSON `{"status": "ok"}`。不要加 admin 定制、用户系统、鉴权或示例 CRUD。Admin 场景只保留 `startproject` 自带的 admin，不要在 init 里做定制站点。
+`config/views.py` + `config/urls.py` 提供 `GET /api/health/`，JSON `{"status": "ok"}`，保持空壳（把用户系统、鉴权与示例 CRUD 留给业务阶段）；Admin 场景仅保留 `startproject` 自带的默认 admin。
 
 开发依赖另加 `pytest-django`。在 `pyproject.toml` 或 `pytest.ini` 设置 `DJANGO_SETTINGS_MODULE=config.settings`。
 
@@ -261,8 +261,8 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
 
 | 层 | 落地 |
 |----|------|
-| SQLModel | 用 SQLModel 代替手写 `DeclarativeBase` 模型；Pydantic schema 与表定义合一。不要同时维护两套模型。 |
-| Tortoise ORM | 按官方 FastAPI/Litestar 集成初始化；不要与 SQLAlchemy 并存。 |
+| SQLModel | 用 SQLModel 代替手写 `DeclarativeBase` 模型；Pydantic schema 与表定义合一，保持单一模型轨道。 |
+| Tortoise ORM | 按官方 FastAPI/Litestar 集成初始化，作为单一 ORM 替代 SQLAlchemy。 |
 | Celery | 官方入口创建最小 `tasks` 模块 + 配置从环境变量读 broker；init 不写 docker-compose，不连真实 broker。 |
 | Dramatiq | 同上，只建最小 actor 模块。 |
 | ARQ | 仅 asyncio 路径；最小 worker 设置从环境变量读 Redis URL。 |
@@ -293,7 +293,7 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
 | `REST_FRAMEWORK` | 有显式配置（可与上表不同，但应存在） |
 | health | 有可访问的健康检查，或用户明确不要 |
 | 业务 app 位置 | 约定在 `apps/`；已有 app 在别处则**不要**搬家，只在摘要说明偏差 |
-| ORM | Django ORM；不要擅自换成 SQLAlchemy |
+| ORM | 沿用 Django ORM（保持既有生态） |
 | 密钥 | 无明文生产密钥入库 |
 | 测试 | pytest 可运行（pytest-django 或项目已有等价） |
 

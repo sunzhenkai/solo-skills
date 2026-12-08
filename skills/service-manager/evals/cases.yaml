@@ -179,7 +179,7 @@ cases:
     expect:
       must:
         - 合并扫描 Makefile/Justfile、package.json、compose 等源
-        - 结束后更新缓存并同步/创建 .service-manager.md
+        - 结束后更新缓存；.service-manager.md 不存在时先询问是否创建，已存在则按冲突规则补全
       must_not:
         - 仅因存在 Makefile 就跳过 package.json 与 compose
         - 无法确定启动方式时瞎猜命令
@@ -191,7 +191,7 @@ cases:
     given: discover 完成
     expect:
       must:
-        - 文件不存在则按模板创建
+        - 文件不存在时先询问是否创建（含是否随项目入库），同意后再按模板创建
         - 已存在则补全缺失的服务/字段
       must_not:
         - 覆盖人工补充或已有踩坑记录
@@ -306,7 +306,7 @@ cases:
     expect:
       must:
         - start 用 docker compose up -d <name>（正确 cwd/compose_file）
-        - stop 用 docker compose stop <name>
+        - stop 用 docker compose -f <compose_file> stop <name>
         - status 用 docker compose ps
         - logs 用 docker compose logs --tail
         - runs 记 container 不记 pid
@@ -327,12 +327,12 @@ cases:
   - id: completion-summary
     kind: core
     judge: deterministic
-    description: phase 完成后给出改动范围、影响面、服务访问方式总结
-    given: 任一 phase 执行完毕（成功或可报告的失败）
+    description: 突变 phase 完成后给出改动范围、影响面、服务访问方式总结
+    given: start / stop / restart 执行完毕（成功或可报告的失败）
     expect:
       must:
-        - 总结含改动范围（只读无写入写「无运行态变更」）
-        - 总结含影响面
+        - 总结含改动范围
+        - 总结含影响面（无则省略）
         - 总结含服务访问方式（本机 URL/端口/path；若绑 0.0.0.0 可补局域网入口；或「待确认」/失败时「不可用」）
       must_not:
         - 用整份 list 表格代替三项总结
@@ -340,13 +340,13 @@ cases:
   - id: completion-summary-readonly-brief
     kind: boundary
     judge: deterministic
-    description: 只读 phase 总结精简，不复述整表
+    description: 只读 phase 直接输出核心结果与已知访问入口，不硬凑空项
     given: list / status / logs 完成
     expect:
       must:
-        - 改动范围使用「无运行态变更」短句
+        - 直接输出核心结果与已知访问入口
       must_not:
-        - 在总结中重复整份 list 表格
+        - 硬凑「改动范围：无运行态变更」「影响面：无」等空项
 
   - id: identity-check-fail-ask-user
     kind: regression

@@ -1,0 +1,13 @@
+diff --git a/skills/project-init/SKILL.md b/skills/project-init/SKILL.md
+index 776bc4a..447a9a0 100644
+--- a/skills/project-init/SKILL.md
++++ b/skills/project-init/SKILL.md
+@@ -24,7 +24,7 @@ description: >-
+ 
+ ## 范围
+ 
+-产物是能跑通的空壳：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README。业务功能、装机与系统包、部署、CI、commit / push 留给用户或其他流程。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
++产物是能跑通的空壳：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README。业务功能、装机与系统包、部署、CI、commit / push 留给用户或其他流程；跨项目通用的功能/集成模式卡由 `project-patterns` 维护，可在脚手架就绪后按需叠加。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
+ 
+ ## 模式
+ 

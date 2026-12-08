@@ -1,0 +1,65 @@
+diff --git a/skills/repo-manager/SKILL.md b/skills/repo-manager/SKILL.md
+index 20d9ccc..b2e1e30 100644
+--- a/skills/repo-manager/SKILL.md
++++ b/skills/repo-manager/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: repo-manager
+ name: repo-manager
+-description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理工作区多个 Git 仓库。用于跨多仓 clone / sync / status / pull / push（含 push 前扫密钥）；创建 MR/PR、看 CI pipeline、打 release tag；从远端 group/org 发现新仓或在工作区仓库间跳转。
++description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理工作区多个 Git 仓库。用于跨多仓 clone / sync / status / pull / 跨仓密钥扫描（scan）；创建 MR/PR、看 CI pipeline、打 release tag；从远端 group/org 发现新仓或在工作区仓库间跳转。
+ ---
+ 
+ # 仓库管理
+@@ -16,7 +16,7 @@ description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理
+ 
+ ## 台账（`.repo-manager.md`）
+ 
+-**创建门禁（强制）** 与模板：读写 `.repo-manager.md` 前先读 [references/ledger.md](references/ledger.md)。
++**执行前门禁**：每次执行任何 repo-manager 操作前，先检查 cwd 下是否存在 `./.repo-manager.md`——存在则先读、完成实质操作或踩坑后写回；不存在则照常执行并在结尾仅提示一次是否创建（绝不自动建）。**创建门禁（强制）** 与模板详见 [references/ledger.md](references/ledger.md)。
+ 
+ ## 工具选择
+ 
+@@ -126,6 +126,7 @@ grepom version                   # 已安装版本
+ - **token 来源**：YAML 里一律 `${ENV_VAR}` 占位；密钥经 1Password CLI / direnv / vault 导出，禁止明文。
+ - **先 commit 再 MR**：`grepom mr` 读 HEAD 消息，先写好 Conventional Commit 主题。
+ - **未经用户确认，禁止 `--force` push、`grepom prune --apply`（删除本地目录）与 `grepom pull --force`（覆盖本地改动）**。
++- **远端与破坏性动作先预览确认**：创建 MR/PR（展示源/目标分支、标题与推送状态）、打 tag 或 `grepom tag -p`（先 `grepom tag --dry-run` 预览）、`grepom dedup --apply`（先无参 dry-run）、`grepom prune --apply --force` 及 GitLab 转移/删除 API（`transfer`/`DELETE`/`really_destroy!`），均须先展示具体目标并取得用户明确确认；多项线上动作授权相互隔离。
+ - **过期配置**：`sync` 只追加；上游仓改名/删除时手动改配置，或用 `grepom init` + `grepom add group` 重建。
+ - **verbose**：命令异常时加 `-v` 看调试输出。
+ - **台账**：遵守 `.repo-manager.md` 创建门禁——禁止自动创建；仅文件已存在时自动更新（见「台账」节）。
+diff --git a/skills/repo-manager/references/git-ops.md b/skills/repo-manager/references/git-ops.md
+index f5813b7..555b70c 100644
+--- a/skills/repo-manager/references/git-ops.md
++++ b/skills/repo-manager/references/git-ops.md
+@@ -17,6 +17,8 @@ grepom scan --gitleaks-config rules.toml   # 项目级 allowlist
+ 
+ ## MR / PR / Pipeline
+ 
++创建 MR/PR 属于远端写操作：执行 `grepom mr` / `glab mr create` 前先向用户确认源/目标分支、标题与推送状态。
++
+ ```bash
+ # MR/PR — 从 HEAD 自动推断 branch、target、title
+ grepom mr
+@@ -37,6 +39,8 @@ grepom watch web-app --id 1234         # 指定仓 + pipeline
+ 
+ ## Release tag
+ 
++打 tag 与 `grepom tag -p` 推送到全部 remote 均先跑 `grepom tag --dry-run` 预览，经用户明确确认目标 tag 与远端后再执行。
++
+ ```bash
+ grepom tag                       # v0.1.5 → v0.1.6（lightweight）
+ grepom tag -m "release notes"    # annotated
+diff --git a/skills/repo-manager/references/pitfalls.md b/skills/repo-manager/references/pitfalls.md
+index 57fee65..4a8babe 100644
+--- a/skills/repo-manager/references/pitfalls.md
++++ b/skills/repo-manager/references/pitfalls.md
+@@ -14,6 +14,8 @@
+ 
+ ### GitLab REST API
+ 
++> 转移（`PUT /transfer`）与删除（`DELETE` / `really_destroy!`）属于高风险远端变更，执行前必须先展示目标项目 ID/路径并取得用户本会话明确确认。
++
+ - **GitLab 17.9+ transfer API 用 `PUT /projects/:id/transfer`**（不是 `POST`）。参数是 `namespace=<group_path>`，不是 `namespace_id=<id>`。
+   ```bash
+   glab api --hostname <host> -X PUT projects/<id>/transfer -f namespace=<group_path>

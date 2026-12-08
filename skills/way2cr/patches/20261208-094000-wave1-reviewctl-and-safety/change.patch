@@ -1,0 +1,191 @@
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index 2587c38..fbe3bec 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -1224,7 +1224,7 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
+         "## Meta",
+         "",
+         f"- 仓库：`{meta.get('repo', '')}`",
+-        f"- 范围：`{meta.get('mode', '')}` `{meta.get('from', '')}` → `{meta.get('to', '')}`",
++        f"- 范围：{_format_scope(meta)}",
+         f"- 分支：`{meta.get('branch', '')}`（默认 `{meta.get('default_branch', '')}`）",
+     ]
+     if meta.get("commit"):
+@@ -1282,6 +1282,18 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
+     return "\n".join(lines).rstrip() + "\n"
+ 
+ 
++def _format_scope(meta: dict[str, Any]) -> str:
++    mode = str(meta.get("mode", "") or "")
++    frm = str(meta.get("from", "") or "")
++    to = str(meta.get("to", "") or "")
++    commit = str(meta.get("commit", "") or "")
++    if frm or to:
++        return f"`{mode}` `{frm}` → `{to}`"
++    if commit:
++        return f"`{mode}` `{commit[:12]}`"
++    return f"`{mode}`"
++
++
+ def render_summary(
+     meta: dict[str, Any],
+     comments: list[dict[str, Any]],
+@@ -1294,7 +1306,7 @@ def render_summary(
+     lines = [
+         f"## Review 总结 · {meta.get('change_name', '')}",
+         "",
+-        f"范围：`{meta.get('repo', '')}` / `{meta.get('mode', '')}` `{meta.get('from', '')}` → `{meta.get('to', '')}`",
++        f"范围：`{meta.get('repo', '')}` / {_format_scope(meta)}",
+     ]
+     if engine or model or provider:
+         parts = [p for p in (engine, provider if provider != engine else "", model) if p]
+@@ -1305,6 +1317,13 @@ def render_summary(
+     lines.append("")
+     if not comments:
+         lines.append("No findings.")
++        verified = [
++            str(w).strip()
++            for w in ((result or {}).get("warnings") or [])
++            if "[verified]" in str(w)
++        ]
++        if verified:
++            lines += ["", "### 核验摘要", ""] + [f"- {w}" for w in verified]
+         return "\n".join(lines).rstrip() + "\n"
+     for pri in PRIORITY_ORDER:
+         group = [c for c in comments if c["priority"] == pri]
+@@ -1770,7 +1789,13 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
+ 
+ 
+ def _load_json(path: str) -> dict[str, Any]:
+-    return json.loads(Path(path).read_text(encoding="utf-8"))
++    try:
++        data = json.loads(Path(path).read_text(encoding="utf-8"))
++    except (OSError, json.JSONDecodeError) as exc:
++        raise ReviewError(f"failed to read JSON {path}: {exc}") from exc
++    if not isinstance(data, dict):
++        raise ReviewError(f"expected JSON object in {path}")
++    return data
+ 
+ 
+ def emit(payload: dict[str, Any], code: int = 0) -> int:
+@@ -1957,7 +1982,10 @@ def main(argv: list[str] | None = None) -> int:
+             extra = {"output_file": str(out_path)} if out_path is not None else {}
+             return emit({"ok": True, **res, **extra})
+         if args.cmd == "write":
+-            plan_text = Path(args.plan_md).read_text(encoding="utf-8") if args.plan_md else ""
++            try:
++                plan_text = Path(args.plan_md).read_text(encoding="utf-8") if args.plan_md else ""
++            except OSError as exc:
++                raise ReviewError(f"failed to read plan file {args.plan_md}: {exc}") from exc
+             result = write_review(root, _load_json(args.result_json), _load_json(args.meta_json), plan_text=plan_text)
+             return emit({"ok": True, **result})
+         if args.cmd == "test-mr":
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index f4d345d..b69f405 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -80,9 +80,9 @@ license: MIT
+        --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json [--plan-md /tmp/way2cr-plan.md]
+      ```
+      落盘到 `<workspace-root>/docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`、`review.md`、`summary.md`；提供 `--plan-md` 时附加 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+-   - 用户选择仅对话查看（`save=no`）时：调用 `reviewctl render --result-json ... --meta-json ... --format summary`，不在工作区写文件。
+-4. **MR/PR 评论确认门**：仅在 **MR/PR 模式** 下询问是否将完整报告发布为 `<MR/PR URL>` 评论并说明远程写操作；确认并核对 URL/IID 后用 `glab mr note create <iid> --repo <url> --resolvable=false < /tmp/way2cr-comment.md`（需阻断合并再切 `--resolvable=true`）或 `gh pr comment` 发布，仓库模式不发。环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据单独处理，严禁将 token 写入参数、日志或产物，严禁编造凭据。
+-5. **修复提示（可选）**：有 findings 时（优先标出 `P0` / `P1`），输出总结后提示可选修复（指定条目、仅修 `P0/P1` 或保持只读）；无 findings 时省略。用户明确确认修复范围后再改代码：单点明确缺陷最小修复并验证，复杂根因可衔接 `way2fix`。
++   - 未传 `save=` 且无 `persist_default` 时默认 `save=no`：调 `reviewctl render --result-json ... --meta-json ... --format summary`（字段见 `mr-mode.md`），不写盘。
++4. **MR/PR 评论确认门**：仅 **MR/PR 模式** 询问是否发评论；确认并核对 URL/IID 后先 `reviewctl render --format full --output /tmp/way2cr-comment.md`，再按 `mr-mode.md` 第 9 步用 `glab mr note create <iid> --repo https://<host>/<project> --resolvable=false < /tmp/way2cr-comment.md` 或 `gh pr comment` 发布。已注入 `GITLAB_TOKEN` 直接用 `glab`，严禁落盘/泄露 token，严禁编造凭据。
++5. **修复提示（可选）**：有 findings 时提示可选修复（指定条目、仅 `P0/P1` 或只读）；无 findings 时省略。用户明确确认修复范围后再改代码（仅本地改动与验证，git commit/push 另确认）；复杂根因衔接 `way2fix`。
+ 
+ ## 边界与自进化
+ 
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index 45bff44..5c80760 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -38,7 +38,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+      --repo <git_root_abs> --ref refs/code-review/mr-<iid> --base-ref origin/<target_branch> --format text
+    ```
+    - 在 `/tmp` 临时目录导出 ref（不动目标仓工作区），自动复用目标仓本地未被跟踪的 `go.sum`；
+-   - 完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；若传 `--base-ref`，自动区分新增失败与预存失败。
++   - 非 Go 仓库需显式传 `--cmd "<测试命令>"`（`test-mr` 仅自动推断 `go.mod`）。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；传 `--base-ref` 自动区分新增失败与预存失败。
+ 9. **发布评论细则**（经 `SKILL.md` 评论确认门并核对目标 URL/IID 后执行）：
+    - 先用纯 Markdown 模式生成评论文件（严禁重定向默认 JSON 输出）：
+      ```bash
+@@ -54,3 +54,8 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+      gh pr comment <iid> --repo <project> --body-file /tmp/way2cr-comment.md
+      ```
+    - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件。
++
++## 附录：`--meta-json` 字段与 `prefs set` 选项
++
++- `render` / `write` 必填的 `--meta-json` 常用字段：`repo`（仓库名）、`mode`（`uncommitted` / `default-branch` / `commit` / `range`）、`change_name`、`branch`、`default_branch`；按模式补 `from` / `to`、`commit`、`mr_url` / `mr_iid` / `title`、`engine` / `provider` / `model`、`guidelines[]`。
++- 偏好保存：`reviewctl prefs set --engine <claude|codex|ocr> --model <model> [--set-default-engine <engine>] [--persist-default yes|no]`。
+diff --git a/skills/way2cr/references/external-agents.md b/skills/way2cr/references/external-agents.md
+index 5257a5e..d43c4c3 100644
+--- a/skills/way2cr/references/external-agents.md
++++ b/skills/way2cr/references/external-agents.md
+@@ -25,7 +25,7 @@
+ 
+ ```bash
+ claude --model <model> -p "/code-review 仅做只读代码审查，不修改任何文件、不直接发布远程评论。审查范围：<range_desc>。" \
+-  --allowedTools "Read,Grep,Glob,Bash"
++  --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git log:*)"
+ ```
+ 
+ - **路径 B：通用无头结构化模式**（未装 `code-review` 插件，或审查特定 `commit` / `uncommitted` / MR `refs/code-review/*`）：
+@@ -33,7 +33,7 @@ claude --model <model> -p "/code-review 仅做只读代码审查，不修改任
+ ```bash
+ claude --model <model> -p "<审查 prompt>" \
+   --output-format json \
+-  --allowedTools "Read,Grep,Glob,Bash"
++  --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git log:*)"
+ ```
+ 
+ `<审查 prompt>` 须明确包含：
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index 6e171ba..5607450 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -619,5 +619,43 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         self.assertIn(res1["target"]["log_file"], text_out)
+ 
+ 
++    def test_render_omits_empty_arrow_and_keeps_verified_warnings_in_summary(self) -> None:
++        meta_uncommitted = {"repo": "group/svc", "mode": "uncommitted", "change_name": "chg", "engine": "builtin"}
++        res_empty = {
++            "engine": "builtin",
++            "status": "complete",
++            "comments": [],
++            "warnings": ["[verified] auth.go:10：已核验非空守卫", "plain warning"],
++        }
++        summary = rc.render_result(res_empty, meta_uncommitted, "summary")["output"]
++        full = rc.render_result(res_empty, meta_uncommitted, "full")["output"]
++        self.assertNotIn("→ ``", summary)
++        self.assertNotIn("→ ``", full)
++        self.assertIn("No findings.", summary)
++        self.assertIn("[verified] auth.go:10：已核验非空守卫", summary)
++        self.assertNotIn("plain warning", summary)
++
++    def test_missing_or_invalid_json_returns_structured_error_not_traceback(self) -> None:
++        proc = subprocess.run(
++            [
++                sys.executable,
++                str(SCRIPT),
++                "render",
++                "--result-json",
++                str(self.tmp / "missing-result.json"),
++                "--meta-json",
++                str(self.tmp / "missing-meta.json"),
++            ],
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(proc.returncode, 1)
++        self.assertNotIn("Traceback", proc.stderr)
++        payload = json.loads(proc.stdout)
++        self.assertFalse(payload["ok"])
++        self.assertIn("failed to read JSON", payload["error"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

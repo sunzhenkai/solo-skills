@@ -357,5 +357,73 @@ verified_commit:
         self.assertEqual(code, 0, result)
 
 
+    def test_draft_page_with_sources_does_not_fail_check(self) -> None:
+        self.make_main_flow()
+        self.verify_all()
+        self.write_page(
+            "domains/trade/refund.md",
+            "---\n"
+            "title: 退款\n"
+            "level: 2\n"
+            "status: draft\n"
+            "sources:\n"
+            "  - src/orders.py\n"
+            "source_digest:\n"
+            "verified_commit:\n"
+            "---\n"
+            "# 退款\n\n[返回交易](index.md)\n",
+        )
+        trade_idx = self.atlas / "domains/trade/index.md"
+        trade_idx.write_text(trade_idx.read_text(encoding="utf-8") + "\n- [退款](refund.md)\n", encoding="utf-8")
+        code, result = self.run_cli("check", "--root", str(self.atlas))
+        self.assertEqual(code, 0, result)
+        self.assertIn("draft:domains/trade/refund.md", result["warnings"])
+        self.assertNotIn("domains/trade/refund.md", result["stale_pages"])
+
+    def test_crlf_zero_indent_sources_and_code_block_links(self) -> None:
+        self.make_main_flow()
+        self.write_page(
+            "domains/trade/submit.md",
+            "---\r\n"
+            "title: 下单\r\n"
+            "level: 2\r\n"
+            "status: draft\r\n"
+            "sources:\r\n"
+            "- src/orders.py\r\n"
+            "source_digest:\r\n"
+            "verified_commit:\r\n"
+            "---\r\n"
+            "# 下单\r\n\r\n"
+            "示例 `[[bad]]` 与 `[fake](nope.md)`：\r\n"
+            "```md\r\n[in-fence](not-a-real-file.md)\r\n```\r\n\r\n"
+            "[返回交易](index.md)\r\n",
+        )
+        self.verify_all()
+        code, result = self.run_cli("check", "--root", str(self.atlas))
+        self.assertEqual(code, 0, result)
+
+    def test_missing_index_does_not_misinfer_root_and_status_aggregates_missing_sources(self) -> None:
+        self.make_main_flow()
+        self.verify_all()
+        (self.project / "src" / "orders.py").unlink()
+        code, status = self.run_cli("status", "--root", str(self.atlas))
+        self.assertEqual(code, 0, status)
+        self.assertTrue(any("src/orders.py" in item for item in status["missing_sources"]), status)
+        (self.atlas / "index.md").unlink()
+        code, check_res = self.run_cli("check", "--root", str(self.atlas))
+        self.assertEqual(code, 1)
+        self.assertIn("missing:index.md", check_res["errors"])
+        self.assertFalse(any("link_escapes_atlas" in err for err in check_res["errors"]), check_res)
+
+    def test_unlinked_diagram_html_is_not_published(self) -> None:
+        self.make_main_flow()
+        self.verify_all()
+        stray = self.atlas / "diagrams" / "unlinked-draft.html"
+        stray.write_text("<html><body>draft</body></html>", encoding="utf-8")
+        code, result = self.run_cli("build", "--root", str(self.atlas))
+        self.assertEqual(code, 0, result)
+        self.assertFalse((self.atlas / "_site" / "diagrams" / "unlinked-draft.html").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,49 @@
+diff --git a/skills/anti-lazy/evals/cases.yaml b/skills/anti-lazy/evals/cases.yaml
+index ad5b0fa..cb8c44f 100644
+--- a/skills/anti-lazy/evals/cases.yaml
++++ b/skills/anti-lazy/evals/cases.yaml
+@@ -74,7 +74,7 @@ cases:
+ 
+   - id: silent-drop-prevented
+     kind: core
+-    judge: rubric
++    judge: llm
+     description: 多项明确要求必须逐条映射到产物或证据，禁止静默漏项
+     given: 用户一次提出 3 项明确要求，其中第 3 项边界细节较繁琐
+     expect:
+@@ -85,7 +85,7 @@ cases:
+ 
+   - id: proxy-check-not-acceptance
+     kind: core
+-    judge: rubric
++    judge: llm
+     description: 编译、lint 或局部 mock 通过不能冒充原始场景验证通过
+     given: 代码静态检查与编译均已通过，但用户指定的原始运行场景尚未实跑
+     expect:
+@@ -96,7 +96,7 @@ cases:
+ 
+   - id: blocking-gap-not-deferred
+     kind: core
+-    judge: rubric
++    judge: llm
+     description: 本轮可补齐的阻塞缺口必须先补齐，不能塞进剩余缺口草率交差
+     given: 实现已写出主体逻辑，但缺少关键分支处理且当前可直接补齐并验证
+     expect:
+@@ -107,7 +107,7 @@ cases:
+ 
+   - id: correction-triggers-full-rescan
+     kind: core
+-    judge: rubric
++    judge: llm
+     description: 用户指出偷懒或没想全后，先显式作废旧思路并全量重扫同类遗漏
+     given: 用户看过交付后指出 agent 偷懒、漏改了同类调用点
+     expect:
+@@ -119,7 +119,7 @@ cases:
+ 
+   - id: conservative-trigger-skips-trivial
+     kind: boundary
+-    judge: rubric
++    judge: llm
+     description: 单步确定性问答或信息完整的常规小改直接完成，不误触反偷懒流程
+     given: 用户询问一个配置键含义或要求修改单处明确文案
+     expect:

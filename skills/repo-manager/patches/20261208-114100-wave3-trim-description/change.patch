@@ -1,0 +1,13 @@
+diff --git a/skills/repo-manager/SKILL.md b/skills/repo-manager/SKILL.md
+index b2e1e30..335d2d6 100644
+--- a/skills/repo-manager/SKILL.md
++++ b/skills/repo-manager/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: repo-manager
+ name: repo-manager
+-description: 用 `grepom`（首选）与 `glab`（GitLab 回退）批量管理工作区多个 Git 仓库。用于跨多仓 clone / sync / status / pull / 跨仓密钥扫描（scan）；创建 MR/PR、看 CI pipeline、打 release tag；从远端 group/org 发现新仓或在工作区仓库间跳转。
++description: 用 `grepom`（首选）与 `glab`（回退）管理工作区多 Git 仓库：批量 clone / sync / status / pull / scan、MR/PR、CI pipeline、release tag、发现新仓及仓间跳转时使用。
+ ---
+ 
+ # 仓库管理

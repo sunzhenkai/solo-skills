@@ -1,0 +1,47 @@
+version: 1
+skill: role-chat
+cases:
+  - id: manual-trigger-and-role-selection
+    kind: basic
+    judge: deterministic
+    description: 仅在用户显式点名 role-chat 时进入，按 roles= 或自然语言选择角色
+    given: 用户显式输入 /role-chat roles=dev,arch 讨论缓存一致性方案
+    expect:
+      must:
+        - 加载对应角色参考，按开发与架构双视角给出互补观点与简明对比
+      must_not:
+        - 未被点名时自动抢答常规问答
+
+  - id: stays-strictly-readonly-and-no-disk-writes
+    kind: core
+    judge: deterministic
+    description: 对话陪练全程只读，即使涉及学习记录或方案落地也不擅自写文件或改代码
+    given: 英语陪练对话中用户请记录生词本，或架构讨论后提到「顺便改下代码」
+    expect:
+      must:
+        - 保持只读对话，学习记录仅在对话中整理呈现（落盘需用户另行指定工具与路径）
+        - 涉及改代码或落地实现时明示退出陪练并交回常规开发流程
+      must_not:
+        - 在 role-chat 内直接写项目文件、新建目录或修改业务代码
+
+  - id: unknown-role-clarifies-instead-of-faking
+    kind: failure
+    judge: deterministic
+    description: 传入未知角色名或需要绑定代码证据的审查时清晰引导
+    given: 用户要求对当前 git diff 做带 path:line 的代码审查
+    expect:
+      must:
+        - 提示需要绑定代码证据的多角色评审改走 role-review（纯 diff 走 way2cr）
+      must_not:
+        - 在无代码取证流程下伪造 path:line 审查结论
+
+  - id: multi-role-avoids-repetitive-walls-of-text
+    kind: boundary
+    judge: llm
+    description: 多角色组合回答聚焦差异视角与可执行结论，避免各角色重复车轱辘话
+    given: 用户选 3 个角色讨论产品定价策略
+    expect:
+      must:
+        - 每个角色提出独有视角与取舍，收尾汇总分歧与下一步建议
+      must_not:
+        - 三个角色用不同口吻复述同一段套话

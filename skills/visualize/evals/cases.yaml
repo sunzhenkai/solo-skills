@@ -17,7 +17,7 @@ cases:
 
   - id: comparison-with-numbers-to-explainer
     kind: core
-    judge: qualitative
+    judge: llm
     description: 含数字的方案对比做成 visual-explainer 讲解页
     given: 用户给出两个缓存方案的对比，包含各自的延迟、成本和取舍说明，要求做成一页可视化讲解；visual-explainer 可用
     expect:
@@ -125,7 +125,7 @@ cases:
 
   - id: offline-explainer-avoids-cdn
     kind: edge
-    judge: qualitative
+    judge: llm
     description: 要求离线的讲解页只用不依赖外部库的图形
     given: 用户要一页离线可打开的概念讲解，内容含一个趋势数字序列
     expect:

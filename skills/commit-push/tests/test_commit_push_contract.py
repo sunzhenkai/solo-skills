@@ -105,8 +105,12 @@ class FastPathContract(unittest.TestCase):
         self.text = SKILL_MD.read_text(encoding="utf-8")
 
     def test_non_shared_remote_uses_chained_command(self) -> None:
-        self.assertIn("**非共享远程且非默认分支**——一条链式命令跑完", self.text)
-        self.assertIn("&& git push -u origin HEAD && git status -sb", self.text)
+        self.assertIn("**非共享远程且非默认分支**（获 push 授权时）——一条链式命令跑完", self.text)
+        self.assertIn("&& grepom push -- -u <remote> HEAD && git status -sb", self.text)
+        self.assertIn("无 grepom 时把 grepom push -- 替换为 git push", self.text)
+
+    def test_commit_only_does_not_auto_push(self) -> None:
+        self.assertIn("仅说「提交 / commit」默认只落本地 commit（不自动 push", self.text)
 
     def test_shared_remote_splits_before_push(self) -> None:
         self.assertIn("**默认分支或共享远程**（生产、预发、共享分支）——拆成两步", self.text)
@@ -124,25 +128,31 @@ class PushGateContract(unittest.TestCase):
         self.assertIn("若无上游或被拒绝，说明原因并停下，等用户决定", self.text)
 
     def test_secret_scan_before_push(self) -> None:
+        sec_ref = (SKILL_ROOT / "references" / "secret-scan.md").read_text(encoding="utf-8")
         self.assertIn("## push 前扫密钥", self.text)
+        self.assertIn("](references/secret-scan.md)", self.text)
+        self.assertLessEqual(len(self.text.encode("utf-8")), 6800)
         self.assertIn("把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`", self.text)
-        self.assertIn("先逐条读取对应文件与行号上下文完成核验", self.text)
-        self.assertIn("存在真密钥或存疑", self.text)
-        self.assertIn("全部核验为明确误报", self.text)
-        self.assertIn("脱敏、不贴明文", self.text)
-        self.assertIn("前置只读预检", self.text)
-        self.assertIn("grepom scan <repo>", self.text)
-        self.assertIn("gitleaks.toml", self.text)
-        self.assertIn("不提供 allowlist 或 `-f` 选项", self.text)
-        self.assertIn("写入豁免并正常 `grepom push`", self.text)
-        self.assertIn(".gitleaksignore", self.text)
-        self.assertIn("复验通过再推送", self.text)
-        self.assertIn("仅本次执行 `grepom push -f`", self.text)
-        self.assertIn("仅在用户针对上述核验结果明确选择后执行", self.text)
         self.assertIn("在收尾里写明「未做密钥扫描」", self.text)
         self.assertIn("是否做过密钥扫描", self.text)
         self.assertIn("command -v grepom", self.text)
         self.assertIn("禁止写成 `grepom push || git push`", self.text)
+        for needle in (
+            "先逐条读取对应文件与行号上下文完成核验",
+            "存在真密钥或存疑",
+            "全部核验为明确误报",
+            "脱敏、不贴明文",
+            "前置只读预检",
+            "grepom scan <repo>",
+            "gitleaks.toml",
+            "不提供 allowlist 或 `-f` 选项",
+            "写入豁免并正常 `grepom push`",
+            ".gitleaksignore",
+            "复验通过再推送",
+            "仅本次执行 `grepom push -f`",
+            "仅在用户针对上述核验结果明确选择后执行",
+        ):
+            self.assertIn(needle, sec_ref)
 
 
 
@@ -262,6 +272,71 @@ class ContextScriptContract(unittest.TestCase):
             self.assertIn("untracked: 1", result.stdout)
             self.assertIn("== recent commits ==", result.stdout)
             self.assertIn("== diffstat (HEAD) ==", result.stdout)
+
+    def test_conflict_map_handles_modify_delete_and_non_ascii_path(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
+            fname = "中文配置.txt"
+            Path(d, fname).write_text("base\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "add", fname], check=True)
+            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
+
+            subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "side"], check=True)
+            Path(d, fname).write_text("side-edit\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "side"], check=True)
+
+            subprocess.run(["git", "-C", d, "checkout", "-q", "main"], check=True)
+            subprocess.run(["git", "-C", d, "rm", "-q", fname], check=True)
+            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "delete"], check=True)
+
+            merge = subprocess.run(["git", "-C", d, "merge", "--no-edit", "side"], capture_output=True, text=True)
+            self.assertNotEqual(merge.returncode, 0)
+            Path(d, fname).unlink(missing_ok=True)
+
+            result = subprocess.run(
+                ["bash", str(self.script), "--conflicts"],
+                cwd=d,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"file: {fname}", result.stdout)
+            self.assertIn("deleted-in-worktree (modify/delete conflict)", result.stdout)
+
+    def test_conflict_map_handles_diff3_markers(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", d, "config", "merge.conflictStyle", "diff3"], check=True)
+            Path(d, "a.txt").write_text("common-base\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "add", "a.txt"], check=True)
+            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
+
+            subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "side"], check=True)
+            Path(d, "a.txt").write_text("side-val\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "side"], check=True)
+
+            subprocess.run(["git", "-C", d, "checkout", "-q", "main"], check=True)
+            Path(d, "a.txt").write_text("main-val\n", encoding="utf-8")
+            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "main"], check=True)
+
+            merge = subprocess.run(["git", "-C", d, "merge", "--no-edit", "side"], capture_output=True, text=True)
+            self.assertNotEqual(merge.returncode, 0)
+
+            result = subprocess.run(
+                ["bash", str(self.script), "--conflicts"],
+                cwd=d,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("    - main-val", result.stdout)
+            self.assertIn("    | common-base", result.stdout)
+            self.assertIn("    + side-val", result.stdout)
+            self.assertNotIn("    - common-base", result.stdout)
 
 
 

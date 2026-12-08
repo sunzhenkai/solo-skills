@@ -252,8 +252,39 @@ def check_file(path: str, root: str | None, offline: bool) -> tuple[list[str], l
         hints.append(f"[X2] 渐变文字 {gradient_text} 处")
     if len(p.emoji_hits) >= 2:
         hints.append(f"[X5] 标题、按钮、链接里的表情符号 {len(p.emoji_hits)} 处：" + "、".join(p.emoji_hits[:3]))
-    if re.search(r"outline\s*:\s*(none|0)\b", css, re.I) and ":focus-visible" not in css:
-        hints.append("[F7] 去掉了焦点轮廓，却没有 :focus-visible 样式")
+    def _base_sel(sel: str) -> str:
+        s = re.sub(r":focus(?:-visible|-within)?|:hover|:active", "", sel, flags=re.I)
+        return re.sub(r"\s+", " ", s).strip()
+
+    outline_removed: set[str] = set()
+    fv_bases: set[str] = set()
+    has_universal_fv = False
+    for raw_sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css, re.S):
+        sel_head = raw_sel.strip()
+        if sel_head.startswith("@"):
+            continue
+        sub_sels = [s.strip() for s in sel_head.split(",") if s.strip()]
+        for s in sub_sels:
+            if ":focus-visible" in s.lower() and not re.search(r":not\(\s*:focus-visible\s*\)", s, re.I):
+                if not re.search(r"outline\s*:\s*(none|0)\b", body, re.I):
+                    base_s = _base_sel(s)
+                    if base_s in ("", "*"):
+                        has_universal_fv = True
+                    else:
+                        fv_bases.add(base_s)
+        if re.search(r"outline\s*:\s*(none|0)\b", body, re.I):
+            for s in sub_sels:
+                if re.search(r":not\(\s*:focus-visible\s*\)", s, re.I):
+                    continue
+                if ":focus-visible" in s.lower():
+                    outline_removed.add(_base_sel(s) or "*")
+                    continue
+                outline_removed.add(_base_sel(s) or "*")
+    if any(re.search(r"outline\s*:\s*(none|0)\b", frag, re.I) for frag in p.inline_css):
+        outline_removed.add("[style]")
+    missing_fv = [s for s in sorted(outline_removed) if not has_universal_fv and s not in fv_bases]
+    if missing_fv:
+        hints.append("[F7] 去掉了焦点轮廓，却没有对应的 :focus-visible 样式：" + "、".join(missing_fv[:3]))
     if re.search(r"@keyframes|\banimation\s*:|\btransition\s*:", css, re.I) and "prefers-reduced-motion" not in css:
         hints.append("[M4] 有动效，却没有 prefers-reduced-motion 的处理")
     small = []
@@ -282,13 +313,12 @@ def check_file(path: str, root: str | None, offline: bool) -> tuple[list[str], l
         if "::-webkit-scrollbar-thumb" in sel
     ):
         hints.append("[G-L5] 对 ::-webkit-scrollbar-thumb 直接写 transition 在 Chromium/WebKit 中不生效")
-    if "scrollbar-gutter" not in css.lower():
-        hover_overflow = sum(
-            1 for _, body in CSS_HOVER_RULE_RE.findall(css)
-            if re.search(r"overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b", body, re.I)
-        )
-        if hover_overflow:
-            hints.append("[G-L5] 检测到 :hover 切换 overflow 且未设 scrollbar-gutter，易导致滚动条显隐挤压布局")
+    hover_overflow = sum(
+        1 for _, body in CSS_HOVER_RULE_RE.findall(css)
+        if re.search(r"overflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b", body, re.I)
+    )
+    if hover_overflow:
+        hints.append("[G-L5] 检测到 :hover 切换 overflow，易导致滚动条显隐挤压布局")
     if re.search(r"prefers-color-scheme\s*:\s*dark|data-theme\s*=\s*['\"]?dark", css + "\n" + text, re.I) and not re.search(r"(?<![a-z-])color-scheme\s*:", css, re.I):
         hints.append("[C9] 定义了暗色模式，建议声明 color-scheme 使原生滚动条与表单控件同步暗色")
     if (p.lang or "").lower().startswith("zh"):

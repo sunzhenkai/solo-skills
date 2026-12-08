@@ -155,6 +155,10 @@ class TestCheckHandoff(unittest.TestCase):
         self.write(GOOD_META.replace('driver: "demo-driver"', 'driver: "api-driver"') + HANDOFF_SVC, slug="demo/subtasks/api")
         self.assertEqual(self.run_gate("demo/subtasks/api").returncode, 0)
 
+    def test_child_task_driver_accepts_parent_scoped_name(self) -> None:
+        self.write(GOOD_META.replace('driver: "demo-driver"', 'driver: "demo--api-driver"') + HANDOFF_SVC, slug="demo/subtasks/api")
+        self.assertEqual(self.run_gate("demo/subtasks/api").returncode, 0)
+
     def test_child_task_inherits_parent_approval(self) -> None:
         self.write(GOOD_META + HANDOFF_SVC, slug="demo", approved=True)
         child_meta = GOOD_META.replace("slug: demo", "slug: api\nparent: demo").replace('driver: "demo-driver"', 'driver: "api-driver"')

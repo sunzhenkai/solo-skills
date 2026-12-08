@@ -35,9 +35,10 @@
 - 用 `scripts/palette.py` 生成，主色放在 500：
 
 ```bash
-python3 scripts/palette.py --base '#0f7b6c' --name brand --css     # 输出 CSS 变量
-python3 scripts/palette.py --grey --temperature cool --css          # 冷灰阶
-python3 scripts/palette.py --base '#d97706' --name warning --json   # JSON 结构
+python3 scripts/palette.py --base '#0f7b6c' --name brand --css              # 输出 CSS 变量
+python3 scripts/palette.py --base '#dc2626' --toward warm --extended --css  # 等距色相取向 + 50/950 扩展级
+python3 scripts/palette.py --grey --temperature cool --css                  # 冷灰阶
+python3 scripts/palette.py --base '#d97706' --name warning --json           # JSON 结构
 ```
 
 - 算法：先定 500 和两端（100 最浅、900 最深），再二分出 700 / 300，再二分出 800 / 600 / 400 / 200；明度离 50% 越远饱和度越高，避免两端发灰；变浅时色相向亮色相（黄、青、品红）转、变深时向暗色相（红、绿、蓝）转，转动上限 20°，超过 30° 会读成另一种颜色。
@@ -55,7 +56,7 @@ python3 scripts/contrast.py --pair '#ffffff' '#0f7b6c' --size large
 python3 scripts/contrast.py --matrix pairs.json   # {"pairs": [{"name": "正文", "fg": "#…", "bg": "#…", "size": "normal"}]}
 ```
 
-- 门槛：正文至少 4.5:1，18px 以上或 14px 粗体以上的大字至少 3:1；图标、输入框边框等非文字元素至少 3:1。
+- 门槛：正文至少 4.5:1，18px 以上或 14px 粗体以上的大字至少 3:1；图标、输入框边框等非文字元素至少 3:1（校验时可用 `--size large`）。
 - 不达标时两种修法优先：**翻转**（深色有色底上的浅字，改成同色浅底上的深色字），或**转色相**（文字色相向青、品红、黄转一点，在不变白的前提下提高对比）。
 
 ### 3.3 语义与用量

@@ -1,0 +1,55 @@
+diff --git a/skills/skills-store/SKILL.md b/skills/skills-store/SKILL.md
+index f5b42f1..31b6bd6 100644
+--- a/skills/skills-store/SKILL.md
++++ b/skills/skills-store/SKILL.md
+@@ -41,14 +41,7 @@ AUDIT="<this-skill>/scripts/audit-skill.sh"
+ 
+ ### 安装前工作流（先临时拉取 → 审计 → 再正式安装）
+ 
+-```
+-1. 确认作用域（项目 / 全局）与 skill 名称
+-2. 拉取到临时目录（不写入 agent skills 目录）
+-3. 对目标 skill 目录运行 audit-skill.sh
+-4. 按审计结论：阻断 / 警告待确认 / 通过
+-5. 通过或用户确认后，执行 npx skills add
+-6. 删除临时目录，list 核对
+-```
++顺序：确认作用域 → 临时拉取 → `audit-skill.sh` 审计处置 → 正式安装 → 清理临时目录并 `list` 核对。
+ 
+ #### 步骤 2：临时拉取
+ 
+@@ -68,11 +61,7 @@ git clone --depth 1 "https://github.com/<owner>/<repo>.git" "$AUDIT_DIR/src"
+ npx skills add <source> --list
+ ```
+ 
+-定位待审目录 `<skill-path>`：
+-
+-- 单 skill 仓库：通常为 `$AUDIT_DIR/src` 或 `$AUDIT_DIR/src/<skill-name>/`
+-- 多 skill 仓库：含 `SKILL.md` 的子目录，与 `--list` 输出一致
+-- 用 `find "$AUDIT_DIR/src" -name SKILL.md` 辅助
++用 `find "$AUDIT_DIR/src" -name SKILL.md` 定位含 `SKILL.md` 的待审子目录（与 `--list` 一致）。
+ 
+ #### 步骤 3–4：审计与处置
+ 
+@@ -92,7 +81,7 @@ bash "$AUDIT" "$AUDIT_DIR/src/<skill-path>"
+ 
+ **复核通道（阻断项）**：脚本靠关键词正则命中，判不出上下文，误报是常态。`exit 2` 时 **MUST** 打开每处命中读原文，逐条给出「真风险 / 误报」的判断与依据，再交用户决定。判为误报时，等用户针对该条明确豁免后再继续安装。规则集保持原样放行：**禁止**为了给某个 skill 放行而删规则或放宽关键词——那只会让下一个 skill 漏检；过宽 token、误把纯文本当二进制这类精度修复，另走本 Skill 的更新流程（skill-upgrader）。已知误报对照 [references/known-false-positives.md](references/known-false-positives.md)。
+ 
+-**审计范围与豁免**：审计面=安装面。`patches/`、`evals/`、`experience/`、`evolutions/` 是 authoring 数据、不进 runtime bundle，不扫描。被审 skill 可在根下放 `.audit-allow` 豁免自指文本（skill 文档逐字讲解规则样例、审计工具自身源码必然自命中）：每行 `规则|相对路径|snippet 的 ERE`，规则与路径可写 `*`，snippet 字段为 `*` 表示该路径全豁免；只豁免逐字命中行，豁免项以计数展示。`.audit-allow` 随 skill 内容 hash 入锁，改动可审计。豁免只收编自指文本，新内容一律照常上报。
++**审计范围与豁免**：审计面=安装面（跳过 `patches/`、`evals/`、`experience/`、`evolutions/` 等 authoring 数据）。被审 skill 可在根下放 `.audit-allow` 豁免自指文本（`规则|相对路径|snippet ERE`；只豁免逐字命中行，豁免项以计数展示，随内容 hash 入锁）。
+ 
+ **`-s '*'` / `--all` 批量安装**：应对**每个** skill 子目录分别审计；任一阻断则整批中止，除非用户明确只要通过项。
+ 
+@@ -107,11 +96,7 @@ bash "$AUDIT" "$AUDIT_DIR/src/<skill-path>"
+ 
+ ## 与第一方源仓同步的关系
+ 
+-若环境使用第一方 skills 源仓同步分发到 `~/.agents/skills/`：
+-
+-- **skills-store 安装的第三方 skill** 落在各 agent 的 project/global skills 目录，不自动进入第一方源仓。
+-- 要纳入第一方源仓统一维护：先审计通过，保留上游来源与许可后并入源仓（如 `skills/<id>/`），再经 `agent-docs` 评审与源仓检查后同步。
+-- `~/.agents/skills/` 为同步镜像，改动回源仓后再同步。
++`skills-store` 安装的第三方 skill 落在各 agent 的 project/global 目录，不自动进入第一方源仓；需纳入统一维护时先审计并保留来源许可再并入源仓同步（`~/.agents/skills/` 仅为只读同步镜像）。
+ 
+ ## 执行清单（做完的标志）
+ 

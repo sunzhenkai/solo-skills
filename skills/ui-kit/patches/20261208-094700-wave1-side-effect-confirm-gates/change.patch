@@ -1,0 +1,84 @@
+diff --git a/skills/ui-kit/SKILL.md b/skills/ui-kit/SKILL.md
+index a645b20..da8d6c0 100644
+--- a/skills/ui-kit/SKILL.md
++++ b/skills/ui-kit/SKILL.md
+@@ -32,7 +32,9 @@ description: 默认 UI 总入口：为新建或既有 Web UI 选择实现路线
+ 
+ ## 模板仓与模板路由
+ 
+-模板代码在 `github.com/sunzhenkai/ui-templates-skill`，按 tag 取用。本机已有 checkout 时设 `UI_TEMPLATES_DIR` 指向它，否则浅克隆指定 tag 到 `/tmp`。下文 `<kit>` 指该 checkout 根目录；实现页面读 `<kit>/skills/ui-template-apply/SKILL.md`。
++模板代码在 `github.com/sunzhenkai/ui-templates-skill`，按 tag 取用。本机已有 checkout 时设 `UI_TEMPLATES_DIR` 指向它，否则浅克隆指定 tag 到 `/tmp`（克隆前向用户说明目标仓库与 tag）。下文 `<kit>` 指该 checkout 根目录；实现页面读 `<kit>/skills/ui-template-apply/SKILL.md`。
++
++**副作用确认门禁**：执行模板仓克隆、安装/升级依赖（`npm` / `pip` / Playwright 浏览器）、`--init` / `--upgrade` 覆盖写盘，或 `migrate` 删除旧业务文件前，先向用户列出将安装、覆盖或删除的具体目标与范围并取得明确确认。
+ 
+ | 请求 | 做法 |
+ | --- | --- |
+diff --git a/skills/ui-kit/references/init.md b/skills/ui-kit/references/init.md
+index a1ed246..41d6c9f 100644
+--- a/skills/ui-kit/references/init.md
++++ b/skills/ui-kit/references/init.md
+@@ -4,6 +4,8 @@
+ 
+ ## 1. 生成
+ 
++执行前先向用户确认目标目录、风格包与将安装的 npm / Playwright 依赖。
++
+ ```bash
+ python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project <目录> --package quiet-inset --init
+ cd <目录> && npm ci && npx playwright install chromium
+diff --git a/skills/ui-kit/references/migrate.md b/skills/ui-kit/references/migrate.md
+index 2076220..01701e3 100644
+--- a/skills/ui-kit/references/migrate.md
++++ b/skills/ui-kit/references/migrate.md
+@@ -21,6 +21,8 @@
+ 
+ ## 2. 安装
+ 
++执行前先向用户展示待安装依赖与将替换/删除的旧件清单，取得确认后再安装与删旧文件。
++
+ ```bash
+ python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project . --package quiet-inset
+ npm i <脚本打印的依赖>
+@@ -30,7 +32,7 @@ npm i <脚本打印的依赖>
+ 
+ ## 3. 骨架
+ 
+-- 入口改成 `main.tsx` + `root.tsx`，外观由 AppShell 提供（侧栏、内容面板、主题与语言开关）；旧的 header、theme-provider、language-switcher 同批删除。
++- 入口改成 `main.tsx` + `root.tsx`，外观由 AppShell 提供（侧栏、内容面板、主题与语言开关）；旧的 header、theme-provider、language-switcher 经用户确认清单后同批删除。
+ - 深链接必须回到 SPA。dev server 把 API 前缀代理到后端时，让 `Accept: text/html` 的请求落到 `index.html`（Vite 的 `proxy[...].bypass` 返回 `"/index.html"`），否则刷新 `/resource/:id` 直接 404。
+ - 未知路由用骨架的 NotFound 页，不要静默跳首页；验收脚本会检查这条。
+ 
+@@ -40,7 +42,7 @@ npm i <脚本打印的依赖>
+ 
+ 1. 从 `reference/` 复制同 pattern 的原型，只替换数据来源与文案。
+ 2. 页面组合 surfaces 与 blocks。lint 规则 `ui-template/no-layout-classes` 会拦住写在页面里的 flex / gap / border / padding 类，报错即说明该用 Rows / Row / Inline / Stack。
+-3. 旧组件在本页替换完成后立刻删除，用 `grep` 确认无残留引用，不留兼容层。
++3. 本页替换验证完成后，按已确认清单删除对应旧组件并用 `grep` 确认无残留引用，不留兼容层。
+ 4. 只有一个 tab 的 Tabs、只有一种取值的统计条、只在首页出现一次的卡片：直接去掉，用 Section + Panel / Rows 表达。
+ 
+ ## 5. 适配层：模板假定与已有项目的落差
+diff --git a/skills/ui-kit/references/update.md b/skills/ui-kit/references/update.md
+index 285a71b..bcb80f5 100644
+--- a/skills/ui-kit/references/update.md
++++ b/skills/ui-kit/references/update.md
+@@ -18,6 +18,8 @@ python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project . -
+ 
+ ## 2. 升级
+ 
++先向用户汇报 `--status` 结果（含将被覆盖的 `upstream`、合并的 `merge`、可能 `DROPPED` 的非白名单 token 与新增依赖），获明确确认后再执行 `--upgrade` 与 `npm install`。
++
+ ```bash
+ python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project . --upgrade
+ npm install   # 对照脚本打印的依赖补齐 package.json
+diff --git a/skills/ui-kit/references/verify.md b/skills/ui-kit/references/verify.md
+index 1b56ad2..17f4585 100644
+--- a/skills/ui-kit/references/verify.md
++++ b/skills/ui-kit/references/verify.md
+@@ -72,5 +72,5 @@ npm run build
+ 
+ - 首次运行要给基线装依赖，较慢；`--reuse-baseline` 跳过基线重建（主题没变时用）。
+ - `.ui-kit/`、`storybook-static/`、`test-results/` 不提交（骨架的 `.gitignore` 已包含）。
+-- Playwright 浏览器缺失时先 `npx playwright install chromium`。
+-- **skip 不算绿**：渲染/保真用例因浏览器或依赖缺失被 skip 时，结果必须写明实际运行数而不是报「全绿」。python 侧先 `python3 -m pip install playwright` 再实跑（本机可能从未装过 python 包，历史 skip 常源于此）。
++- Playwright 浏览器或 python `playwright` 缺失时，先告知用户并经确认后再执行 `npx playwright install chromium` / `python3 -m pip install playwright`（用户不装时如实记录未验证项）。
++- **skip 不算绿**：渲染/保真用例因浏览器或依赖缺失被 skip 时，结果必须写明实际运行数与缺口而不是报「全绿」。

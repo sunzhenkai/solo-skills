@@ -24,13 +24,18 @@ class NoProjectNamesTest(unittest.TestCase):
             base = Path(tmp)
             (base / "a.md").write_text(
                 "virtual-demo/app ok\nzorkish dezork ok\nsee apps/demo-app here\n"
-                "Zork repo\nzork mention project-name-allow\n",
+                "Zork repo\nzork mention project-name-allow\nsk_zork_123\n",
                 encoding="utf-8",
             )
+            patch_dir = base / "patches" / "20260101-000000-clean"
+            patch_dir.mkdir(parents=True)
+            (patch_dir / "change.patch").write_text("-sk_zork_123\n+sk_demo_123\n", encoding="utf-8")
+            (patch_dir / "proposal.md").write_text("clean proposal\n", encoding="utf-8")
             hits = chk.scan([base], pattern, set())
-        self.assertEqual(len(hits), 2, hits)
+        self.assertEqual(len(hits), 3, hits)
         self.assertTrue(any(":3:" in h for h in hits))
         self.assertTrue(any(":4:" in h for h in hits))
+        self.assertTrue(any(":6:" in h for h in hits))
 
 
 if __name__ == "__main__":

@@ -139,7 +139,10 @@ def parse_inline_list(value: str) -> list[str] | None:
         if item[0] in {'"', "'"}:
             if len(item) < 2 or item[-1] != item[0]:
                 return None
+            quote_ch = item[0]
             item = item[1:-1]
+            if quote_ch == '"':
+                item = item.replace('\\"', '"').replace('\\\\', '\\')
         parsed.append(item)
     return parsed
 
@@ -216,12 +219,34 @@ def classify(rel: str) -> str:
     return "misplaced"
 
 
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+EXPERIENCE_STATUSES = {"draft", "validated", "deprecated"}
+
+
+def strip_code_and_frontmatter(text: str) -> str:
+    body = FRONTMATTER_RE.sub("", text, count=1)
+    out: list[str] = []
+    fenced = False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced:
+            out.append(INLINE_CODE_RE.sub("", line))
+    return "\n".join(out)
+
+
 def load_pages(wiki_dir: Path) -> list[dict]:
     pages = []
     for path in iter_wiki_pages(wiki_dir):
         rel = rel_wiki(path, wiki_dir)
-        text = path.read_text(encoding="utf-8")
-        fm, lists, fm_errors = parse_frontmatter(text)
+        try:
+            text = path.read_text(encoding="utf-8")
+            fm, lists, fm_errors = parse_frontmatter(text)
+        except UnicodeDecodeError as exc:
+            text = ""
+            fm, lists, fm_errors = {}, {}, [f"文件不是有效 UTF-8 编码: {exc}"]
         stem = path.stem
         title = fm.get("title") or title_from_filename(stem)
         kind = classify(rel)
@@ -313,7 +338,14 @@ def resolve_md_link(source_rel: str, target: str, wiki_dir: Path) -> Path | None
     href = target.strip()
     if not href or href.startswith(("#", "http://", "https://", "mailto:")):
         return None
-    href = href.split("#", 1)[0]
+    if href.startswith("<") and ">" in href:
+        href = href[1 : href.index(">")]
+    else:
+        # 剥离可选 Markdown 链接 title（如 path "title"）
+        title_m = re.match(r'^(\S+)\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\))$', href)
+        if title_m:
+            href = title_m.group(1)
+    href = href.split("#", 1)[0].split("?", 1)[0].strip()
     if not href:
         return None
     base = (wiki_dir / source_rel).parent
@@ -503,6 +535,16 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
             if not archived and not fm.get("description"):
                 add("description_missing", "warning", rel, "活跃业务页缺少 description")
 
+            if page_type == "experience":
+                exp_status = fm.get("status", "")
+                if exp_status and exp_status not in EXPERIENCE_STATUSES:
+                    add(
+                        "status_invalid",
+                        "error",
+                        rel,
+                        f"experience.status 必须是 draft / validated / deprecated，当前为 {exp_status!r}",
+                    )
+
             confidence = fm.get("confidence", "")
             if confidence and confidence not in {"high", "medium", "low"}:
                 add(
@@ -639,8 +681,12 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
                     )
                     break
 
+        if kind == "template":
+            continue
+
+        scan_body = strip_code_and_frontmatter(page["text"])
         archived_refs: set[str] = set()
-        for match in WIKILINK_RE.finditer(page["text"]):
+        for match in WIKILINK_RE.finditer(scan_body):
             target = split_wikilink(match.group(1))
             if is_ambiguous_wikilink(target, ambiguous):
                 add("ambiguous_link", "error", rel, f"链接有歧义 [[{target}]]，请使用路径限定")
@@ -661,7 +707,7 @@ def lint_issues(pages: list[dict], wiki_dir: Path) -> list[dict]:
                 add("archived_reference", "warning", rel, f"活跃页引用了归档页 [[{target}]]")
                 archived_refs.add(resolved)
 
-        for match in MDLINK_RE.finditer(page["text"]):
+        for match in MDLINK_RE.finditer(scan_body):
             href = match.group(2).strip()
             dest = resolve_md_link(rel, href, wiki_dir)
             if dest is None:
@@ -737,7 +783,7 @@ def lint_log(text: str) -> list[dict]:
     issues: list[dict] = []
     dates: list[str] = []
     for line in text.splitlines():
-        if not line.startswith("## ["):
+        if not line.startswith("## "):
             continue
         match = LOG_RE.match(line)
         if not match:
@@ -750,7 +796,22 @@ def lint_log(text: str) -> list[dict]:
                 }
             )
             continue
-        dates.append(match.group(1))
+        day = match.group(1)
+        try:
+            parsed = date.fromisoformat(day)
+            if parsed.isoformat() != day:
+                raise ValueError(day)
+        except ValueError:
+            issues.append(
+                {
+                    "code": "log_format_invalid",
+                    "severity": "error",
+                    "path": "wiki/log.md",
+                    "message": f"日志日期无效: {line}",
+                }
+            )
+            continue
+        dates.append(day)
     for prev, curr in zip(dates, dates[1:]):
         if curr < prev:
             issues.append(

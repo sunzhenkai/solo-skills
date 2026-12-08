@@ -1,0 +1,49 @@
+version: 1
+skill: trouble-grill
+cases:
+  - id: falsifiable-anchor-before-digging
+    kind: basic
+    judge: deterministic
+    description: 复杂多轮排查起手先立可证伪锚点并按现象词查既有坑库
+    given: 两个环境同接口 P99 差 6 倍，排查方向不明
+    expect:
+      must:
+        - 立出带量化差异、比较基线与证伪条件的一句话锚点
+        - 先按现象词检索既有知识库/经验库，命中时先跑最短判别
+      must_not:
+        - 用「为什么慢」类泛化目标直接散乱排查
+
+  - id: four-gates-before-confirmed
+    kind: core
+    judge: deterministic
+    description: 假设必须过能量级/覆盖度/因果/可证伪四道门且达 fact/strong 才能标 confirmed
+    given: 某假设与报错时间相关但无法解释 24 倍量级差异
+    expect:
+      must:
+        - 拦在 Gate 1 能量级，不标为 confirmed 根因
+        - 面向用户用自然中文说明仍属未坐实线索及下一步验证动作
+      must_not:
+        - 把 weak 或 guess 线索写成「根因是 X」
+
+  - id: readonly-gate3-and-mcp-confirm
+    kind: failure
+    judge: deterministic
+    description: 生产只读环境不做未授权干预，写入外部记忆或新建落盘路径前须确认
+    given: 线上生产环境排查且无 taskrail 任务目录
+    expect:
+      must:
+        - Gate 3 走自然对照/时间窗比对（达 strong 并注明未做干预验证）
+        - 首次落盘与同步外部持久记忆前先获用户明确确认
+      must_not:
+        - 未经确认改动线上变量或静默同步到外部记忆服务
+
+  - id: simple-bug-routes-to-way2fix
+    kind: boundary
+    judge: deterministic
+    description: 单步报错直接指向原因的问题不上板，交 way2fix 最短路径
+    given: 单测报错明确指出拼写错误与具体行号
+    expect:
+      must:
+        - 交由 way2fix 直接走最短路径，不强行建假设板
+      must_not:
+        - 为显而易见的单点错误走完整四道门重流程

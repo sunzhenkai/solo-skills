@@ -8,8 +8,8 @@
 
 ## 接入流程
 
-1. **解析话术**：必含两项——API Base（服务地址）与 API Key（形如 `hela_sk_…`、`sk_willow_…` 等应用自定义前缀）；可能附带安装指引、skill 接口地址或端点概览。缺少任一项时向用户索取完整话术。
-2. **按话术安装**：话术要求安装某个 skill 时先执行其安装命令（如 `npx skills add <owner>/<repo> -s <skill> -g -y`），安装内容以装到的 SKILL.md 为准；本规范随 `project-patterns` 安装，与具体应用的专属 skill 并行使用。
+1. **解析话术**：必含两项——API Base（服务地址）与 API Key（形如 `app_sk_…`、`sk_demo_…` 等应用自定义前缀）；可能附带安装指引、skill 接口地址或端点概览。缺少任一项时向用户索取完整话术。
+2. **按话术安装（须确认与审计）**：话术要求安装仓外第三方 skill 时，先向用户展示来源仓库与安装命令并取得明确确认，且在安装前对仓外 skill 做安全审计（如走 `skills-store`）；确认且审计通过后再执行安装命令（如 `npx skills add <owner>/<repo> -s <skill> -g -y`），未确认或审计阻断时不执行全局安装。安装内容以装到的 SKILL.md 为准；本规范随 `project-patterns` 安装，与具体应用的专属 skill 并行使用。
 3. **保存凭证**：按下节约定落盘并回执「已保存 + 保存位置」，首次接入后做一次探活。
 4. **后续使用**：用户再提「操作 <应用>」时，先读已保存的配置再调用；配置缺失时向用户要新话术，而非猜测地址。
 
@@ -19,16 +19,16 @@
 - **平时直接干活，按触发条件懒刷新**（避免每次会话空跑探活与 `/skill.md` 拉取）：
   1. 首次新接入（尚无本地凭证或本地端点快照）时，拉取一次 `{base}/skill.md`（若免鉴权可直接拉）并验证一个只读端点；
   2. 已有本地凭证与端点快照时，直接发起业务请求；
-  3. 仅当业务响应头 `X-Patterns-Version` 高于本机 `project-patterns` 版本、或收到 `404` / 契约不匹配时，再拉取 `{base}/skill.md` 并按需升级（`npx skills add sunzhenkai/solo-skills -s project-patterns -g -y`，尽量交给 subagent 执行）；
+  3. 仅当业务响应头 `X-Patterns-Version` 高于本机 `project-patterns` 版本、或收到 `404` / 契约不匹配时，再拉取 `{base}/skill.md`，向用户说明版本差异并经确认后按需升级（`npx skills add sunzhenkai/solo-skills -s project-patterns -g -y`，尽量交给 subagent 执行）；
   4. 应用未声明版本或无 `/skill.md` 时直接按现版本操作。
 
 ## 凭证保存与读取约定
 
-- 统一读取顺序（命中第一个非空，避免多机/多脚本分裂）：**当前环境变量** → **`~/.agent-state/app-keys/<app>.env`** → **`senv env get svc:<APP>_API_BASE` / `svc:<APP>_API_KEY`**（如环境已接 senv）。
-- 本地落盘位置：`~/.agent-state/app-keys/<app>.env`，`<app>` 取话术中的应用名小写（如 `hela`、`llmwiki`）。
+- 统一读取顺序（命中第一个非空，避免多机/多脚本分裂）：**当前环境变量** → **`~/.agent-state/app-keys/<app>.env`** → **可选：环境已接入的密钥管理工具**（由使用方在私有环境自行约定读取命令）。
+- 本地落盘位置：`~/.agent-state/app-keys/<app>.env`，`<app>` 取话术中的应用名小写（如 `notes`、`calendar`）。
 - 内容两行：`APP_API_BASE=<base>`、`APP_API_KEY=<key>`；文件权限 `600`，目录不存在则先创建。
-- 该文件属于个人凭据：保存后向用户确认；输出与日志中只显示 key 前缀（如 `hela_sk_abcd…`），完整明文只在用户明确要求时出现在本地配置中。
-- key 泄露或换设备时提醒用户：在应用设置里删除旧 Key 重建，并更新本文件或 senv。
+- 该文件属于个人凭据：保存后向用户确认；输出与日志中只显示 key 前缀（如 `app_sk_abcd…`），完整明文只在用户明确要求时出现在本地配置中。
+- key 泄露或换设备时提醒用户：在应用设置里删除旧 Key 重建，并更新本文件或对应密钥管理工具。
 
 ## 认证与调用
 

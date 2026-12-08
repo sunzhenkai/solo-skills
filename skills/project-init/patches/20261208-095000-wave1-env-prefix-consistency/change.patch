@@ -1,0 +1,30 @@
+diff --git a/skills/project-init/references/python-api.md b/skills/project-init/references/python-api.md
+index 9c67e0d..e9dc7dd 100644
+--- a/skills/project-init/references/python-api.md
++++ b/skills/project-init/references/python-api.md
+@@ -128,8 +128,8 @@ uv add "fastapi[standard]" sqlalchemy pydantic-settings
+ `.env.example`：
+ 
+ ```text
+-APP_SECRET_KEY=dev-only-change-me
+-APP_DEBUG=true
++SECRET_KEY=dev-only-change-me
++DEBUG=true
+ DATABASE_URL=sqlite:///./app.db
+ ```
+ 
+diff --git a/skills/project-init/tests/test_project_init_contract.py b/skills/project-init/tests/test_project_init_contract.py
+index 910025f..a3d3e62 100644
+--- a/skills/project-init/tests/test_project_init_contract.py
++++ b/skills/project-init/tests/test_project_init_contract.py
+@@ -177,3 +177,10 @@ class ContractTest(unittest.TestCase):
+         self.assertIn("lucide-react", fe)
+         self.assertIn("ui-kit", fe)
+         self.assertIn("ui-template.lock.json", fe)
++
++    def test_python_api_env_example_matches_config_vars(self) -> None:
++        py_ref = (ROOT / "references" / "python-api.md").read_text(encoding="utf-8")
++        self.assertIn("SECRET_KEY=dev-only-change-me", py_ref)
++        self.assertIn("DEBUG=true", py_ref)
++        self.assertNotIn("APP_SECRET_KEY=", py_ref)
++        self.assertNotIn("APP_DEBUG=", py_ref)

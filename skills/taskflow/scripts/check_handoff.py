@@ -112,9 +112,15 @@ def check(root: Path, slug: str) -> dict:
 
     if not meta.get("criterion"):
         res["errors"].append("元信息缺 criterion（完成判据原文）")
-    want_driver = f"{slug.rstrip('/').rsplit('/', 1)[-1]}-driver"
-    if meta.get("driver") != want_driver:
-        res["errors"].append(f"driver 须为 {want_driver!r}，实为 {meta.get('driver')!r}")
+    parts = [p for p in slug.strip('/').split('/') if p]
+    leaf = parts[-1]
+    allowed_drivers = {f"{leaf}-driver"}
+    preferred_driver = f"{leaf}-driver"
+    if len(parts) == 3 and parts[1] == "subtasks":
+        preferred_driver = f"{parts[0]}--{parts[2]}-driver"
+        allowed_drivers.add(preferred_driver)
+    if meta.get("driver") not in allowed_drivers:
+        res["errors"].append(f"driver 须为 {preferred_driver!r}，实为 {meta.get('driver')!r}")
 
     approved = has_approval(task_md.parent, ongoing, slug, meta)
     approval = field(body, "批准") or ""

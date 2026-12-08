@@ -1,0 +1,37 @@
+diff --git a/skills/role-review/SKILL.md b/skills/role-review/SKILL.md
+index ee3bdaf..e3f9c01 100644
+--- a/skills/role-review/SKILL.md
++++ b/skills/role-review/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: role-review
+ name: role-review
+-description: "角色化只读评审（原 role-based-reviewer；engineer、algo、data、sre、ops、biz、product、design、qa、skill）。用户点名本 skill 或写 roles=、要求按岗位 / 多角色视角审查，或上游工作流以 mode=review + roles 调用时使用。"
++description: "角色化只读评审（engineer/product/design/qa/sre/algo/data/ops/biz/skill）。用户点名 role-review、写 roles=、要求多角色岗位审查，或上游以 mode=review + roles 调用时使用。"
+ ---
+ 
+ # 角色化评审
+@@ -38,7 +38,7 @@ description: "角色化只读评审（原 role-based-reviewer；engineer、algo
+ 4. `review`：按角色给 findings，带严重级别与 `path:line`；Blocker / Major 用稳定编号 `F-n`。只合并「同一证据支持的同一风险」，不混写成无归属意见。
+ 5. 下一步默认只推荐一个主责动作。
+ 
+-严重级别定义见 [references/severity.md](references/severity.md)。
++严重级别（`mode=review`）：**Blocker** 必须修复（正确性错误、安全漏洞、数据丢失、无法发布）；**Major** 应当修复（明显缺陷、架构问题、关键场景缺失）；**Minor / Suggestion** 默认不报（门 3），用户要求仔细审查时再给。
+ 
+ ## 输出
+ 
+diff --git a/skills/role-review/references/severity.md b/skills/role-review/references/severity.md
+deleted file mode 100644
+index 31d8264..0000000
+--- a/skills/role-review/references/severity.md
++++ /dev/null
+@@ -1,9 +0,0 @@
+-# 严重级别
+-
+-从 SKILL.md 原句下沉（内容未改）。
+-
+-## `mode=review`
+-
+-- **Blocker**：必须修复（正确性错误、安全漏洞、数据丢失、无法发布）
+-- **Major**：应当修复（明显缺陷、架构问题、关键场景缺失）
+-- **Minor** / **Suggestion**：默认不报（门 3）；用户要求仔细审查时再给可读性、一致性、风格类问题

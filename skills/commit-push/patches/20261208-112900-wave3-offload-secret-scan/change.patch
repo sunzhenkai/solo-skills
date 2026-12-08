@@ -1,0 +1,95 @@
+diff --git a/skills/commit-push/SKILL.md b/skills/commit-push/SKILL.md
+index ce0d047..fb11eb5 100644
+--- a/skills/commit-push/SKILL.md
++++ b/skills/commit-push/SKILL.md
+@@ -58,12 +58,7 @@ git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"
+ ## push 前扫密钥
+ 
+ - 用 `command -v grepom >/dev/null 2>&1` 探测；有 `grepom` 时，在仓库根把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`（干净才推，命中拒推）。禁止写成 `grepom push || git push`（会绕过拦截）。
+-- **前置只读预检**：推送前需确认时先跑同口径 `grepom scan`（配置仓主工作区用 `grepom scan <repo>` 加载同级 `gitleaks.toml`；linked worktree 改用 `grepom scan -p <worktree> --gitleaks-config <gitleaks.toml>`；非配置仓用 `grepom scan -p <dir>`）；干净省略，命中按下方核验并入本轮确认。
+-- 命中时先逐条读取对应文件与行号上下文完成核验，区分「真密钥/存疑」与「明确误报」并标明是否本次新增，再脱敏、不贴明文汇报：
+-  - **存在真密钥或存疑**：保持拦截，给清理或轮换建议，不提供 allowlist 或 `-f` 选项。
+-  - **全部核验为明确误报**（示例、占位符、单测假值、模型名）：附规则、文件、行号与依据请用户确认，给**唯一默认推荐**：
+-    1. **（推荐）写入豁免并正常 `grepom push`**：有 `.grepom.yml` 同级 `gitleaks.toml` 时按值精确正则追加，否则写入仓内 `.gitleaksignore`（一并暂存提交）；写入后执行不带 `-f` 的 `grepom push` 复验通过再推送；
+-    2. **备选**：仅本次执行 `grepom push -f`（仅忽略扫描，非 git 强推），仅在用户针对上述核验结果明确选择后执行。
++- 推送前需确认或扫描命中时，读 [references/secret-scan.md](references/secret-scan.md) 完成前置只读预检、逐条核验与误报豁免（真密钥保持拦截，绝不默认 `-f`）。
+ - 没有 `grepom` 时照常 `git push`，在收尾里写明「未做密钥扫描」。
+ 
+ ## 提交并推送
+diff --git a/skills/commit-push/tests/test_commit_push_contract.py b/skills/commit-push/tests/test_commit_push_contract.py
+index 2e0e695..f000d8d 100644
+--- a/skills/commit-push/tests/test_commit_push_contract.py
++++ b/skills/commit-push/tests/test_commit_push_contract.py
+@@ -128,25 +128,31 @@ class PushGateContract(unittest.TestCase):
+         self.assertIn("若无上游或被拒绝，说明原因并停下，等用户决定", self.text)
+ 
+     def test_secret_scan_before_push(self) -> None:
++        sec_ref = (SKILL_ROOT / "references" / "secret-scan.md").read_text(encoding="utf-8")
+         self.assertIn("## push 前扫密钥", self.text)
++        self.assertIn("](references/secret-scan.md)", self.text)
++        self.assertLessEqual(len(self.text.encode("utf-8")), 6800)
+         self.assertIn("把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`", self.text)
+-        self.assertIn("先逐条读取对应文件与行号上下文完成核验", self.text)
+-        self.assertIn("存在真密钥或存疑", self.text)
+-        self.assertIn("全部核验为明确误报", self.text)
+-        self.assertIn("脱敏、不贴明文", self.text)
+-        self.assertIn("前置只读预检", self.text)
+-        self.assertIn("grepom scan <repo>", self.text)
+-        self.assertIn("gitleaks.toml", self.text)
+-        self.assertIn("不提供 allowlist 或 `-f` 选项", self.text)
+-        self.assertIn("写入豁免并正常 `grepom push`", self.text)
+-        self.assertIn(".gitleaksignore", self.text)
+-        self.assertIn("复验通过再推送", self.text)
+-        self.assertIn("仅本次执行 `grepom push -f`", self.text)
+-        self.assertIn("仅在用户针对上述核验结果明确选择后执行", self.text)
+         self.assertIn("在收尾里写明「未做密钥扫描」", self.text)
+         self.assertIn("是否做过密钥扫描", self.text)
+         self.assertIn("command -v grepom", self.text)
+         self.assertIn("禁止写成 `grepom push || git push`", self.text)
++        for needle in (
++            "先逐条读取对应文件与行号上下文完成核验",
++            "存在真密钥或存疑",
++            "全部核验为明确误报",
++            "脱敏、不贴明文",
++            "前置只读预检",
++            "grepom scan <repo>",
++            "gitleaks.toml",
++            "不提供 allowlist 或 `-f` 选项",
++            "写入豁免并正常 `grepom push`",
++            ".gitleaksignore",
++            "复验通过再推送",
++            "仅本次执行 `grepom push -f`",
++            "仅在用户针对上述核验结果明确选择后执行",
++        ):
++            self.assertIn(needle, sec_ref)
+ 
+ 
+ 
+diff --git a/skills/commit-push/references/secret-scan.md b/skills/commit-push/references/secret-scan.md
+new file mode 100644
+index 0000000..da7e025
+--- /dev/null
++++ b/skills/commit-push/references/secret-scan.md
+@@ -0,0 +1,22 @@
++# 密钥扫描预检、命中核验与豁免细则
++
++进入推送确认前预检或 `grepom push` 命中拦截时读本页。
++
++## 前置只读预检
++
++推送前需确认时先跑同口径 `grepom scan`：
++
++- 配置仓主工作区：`grepom scan <repo>`（自动加载同级 `gitleaks.toml`）；
++- linked worktree：`grepom scan -p <worktree> --gitleaks-config <gitleaks.toml>`；
++- 非配置仓：`grepom scan -p <dir>`。
++
++干净则省略；命中则按下方核验流程并入本轮确认，避免确认后再次被拦。
++
++## 命中核验与处置
++
++命中时先逐条读取对应文件与行号上下文完成核验，区分「真密钥/存疑」与「明确误报」并标明是否本次新增，再脱敏、不贴明文汇报：
++
++- **存在真密钥或存疑**：保持拦截，给出清理或轮换建议，不提供 allowlist 或 `-f` 选项。
++- **全部核验为明确误报**（示例、占位符、单测假值、模型名）：附规则、文件、行号与依据请用户确认，给**唯一默认推荐**：
++  1. **（推荐）写入豁免并正常 `grepom push`**：有 `.grepom.yml` 同级 `gitleaks.toml` 时按值精确正则追加，否则写入仓内 `.gitleaksignore`（一并暂存提交）；写入后执行不带 `-f` 的 `grepom push` 复验通过再推送；
++  2. **备选**：仅本次执行 `grepom push -f`（仅忽略扫描，非 git 强推），仅在用户针对上述核验结果明确选择后执行。

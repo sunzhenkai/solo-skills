@@ -43,6 +43,12 @@ class LarkCliContractTest(unittest.TestCase):
         self.assertIn("references/catalog.md", SKILL)
         self.assertTrue((ROOT / "references" / "catalog.md").is_file())
 
+    def test_write_ops_and_install_require_confirmation(self) -> None:
+        self.assertIn("写操作确认门禁（强制）", SKILL)
+        self.assertIn("取得用户明确确认后再执行真实写入", SKILL)
+        self.assertIn("经用户明确确认后再执行安装", SKILL)
+        self.assertNotIn("dotf ", SKILL)
+
 
 if __name__ == "__main__":
     unittest.main()

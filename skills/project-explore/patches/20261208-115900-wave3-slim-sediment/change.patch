@@ -1,0 +1,32 @@
+diff --git a/skills/project-explore/SKILL.md b/skills/project-explore/SKILL.md
+index f947545..7784e79 100644
+--- a/skills/project-explore/SKILL.md
++++ b/skills/project-explore/SKILL.md
+@@ -69,10 +69,6 @@ description: 项目理解与代码取证：结合 Atlas、wiki 与源码回答
+ 
+ 当来源相互矛盾时，应报告冲突，并解释对于当前问题哪个来源更具权威性。Atlas 过期或未覆盖时进行有边界的源码核实；query 本身不自动更新 Atlas 或 wiki。
+ 
+-## 各阶段详情
+-
+-各阶段（`ask` / `explore` / `archive` / `ingest` / `project`）的步骤、输出格式和持久化建议：**进入阶段后先读** [references/phases.md](references/phases.md) 对应小节，不预加载其它阶段。
+-
+ ## 持久化交接
+ 
+ - `archive` 先区分当前系统说明、长期知识、两者或无需保存，再给出目标、证据和保存价值。
+@@ -83,16 +79,6 @@ description: 项目理解与代码取证：结合 Atlas、wiki 与源码回答
+ 
+ 用户提出“分析”“追踪”“理解”或“审查”请求，并不代表授权编辑源代码或持久化文档。
+ 
+-## 触发示例
+-
+-- “这个配置标志控制什么？” → `ask`
+-- “追踪从 HTTP 处理器到持久化的请求流程，并告诉我超时变更会影响什么。” → `explore`
+-- “把我们刚找到的调用链记录下来。” → `archive`
+-- “保留这些笔记作为项目背景，同时保留不确定性。” → `ingest`
+-- “为这个仓库建立可持续维护的项目入口。” → `project`
+-
+----
+-
+ ## 经验回灌
+ 
+ 安装副本是字节复制镜像（运行时只读）：探索产物与教训一律落**工作区**，由 project-atlas、既有知识库或任务台账按职责保存。

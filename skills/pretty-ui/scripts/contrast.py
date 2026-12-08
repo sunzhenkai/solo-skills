@@ -128,6 +128,8 @@ def perceived_brightness(c: str) -> float:
 
 
 def verdict(ratio: float, size: str) -> tuple[bool, str]:
+    if size not in ("normal", "large"):
+        raise ValueError(f"不支持的 size：{size}（仅支持 normal 或 large）")
     need = AA_LARGE if size == "large" else AA_NORMAL
     ok = ratio >= need
     label = "大字" if size == "large" else "正文"
@@ -154,11 +156,14 @@ def check_matrix(path: str, size: str) -> int:
         print(f"{path}：读不了（{e}）", file=sys.stderr)
         return 2
     pairs = data.get("pairs") if isinstance(data, dict) else None
-    if not pairs:
-        print(f"{path}：没有找到 pairs 数组；列出界面里真实出现的文字 / 背景组合", file=sys.stderr)
+    if not isinstance(pairs, list) or not pairs:
+        print(f"{path}：没有找到有效的 pairs 数组；列出界面里真实出现的文字 / 背景组合", file=sys.stderr)
         return 2
+    for idx, p in enumerate(pairs):
+        if not isinstance(p, dict) or not isinstance(p.get("fg"), str) or not isinstance(p.get("bg"), str):
+            raise ValueError(f"pairs[{idx}] 需为包含字符串 fg / bg 的对象")
     failures = 0
-    width = max((len(p.get("name", "")) for p in pairs), default=4)
+    width = max((len(str(p.get("name", ""))) for p in pairs), default=4)
     for p in pairs:
         s = p.get("size", size)
         ok, line = verdict(contrast_ratio(p["fg"], p["bg"]), s)

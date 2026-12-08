@@ -38,7 +38,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
      --repo <git_root_abs> --ref refs/code-review/mr-<iid> --base-ref origin/<target_branch> --format text
    ```
    - 在 `/tmp` 临时目录导出 ref（不动目标仓工作区），自动复用目标仓本地未被跟踪的 `go.sum`；
-   - 完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；若传 `--base-ref`，自动区分新增失败与预存失败。
+   - 非 Go 仓库需显式传 `--cmd "<测试命令>"`（`test-mr` 仅自动推断 `go.mod`）。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；传 `--base-ref` 自动区分新增失败与预存失败。
 9. **发布评论细则**（经 `SKILL.md` 评论确认门并核对目标 URL/IID 后执行）：
    - 先用纯 Markdown 模式生成评论文件（严禁重定向默认 JSON 输出）：
      ```bash
@@ -54,3 +54,8 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
      gh pr comment <iid> --repo <project> --body-file /tmp/way2cr-comment.md
      ```
    - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件。
+
+## 附录：`--meta-json` 字段与 `prefs set` 选项
+
+- `render` / `write` 必填的 `--meta-json` 常用字段：`repo`（仓库名）、`mode`（`uncommitted` / `default-branch` / `commit` / `range`）、`change_name`、`branch`、`default_branch`；按模式补 `from` / `to`、`commit`、`mr_url` / `mr_iid` / `title`、`engine` / `provider` / `model`、`guidelines[]`。
+- 偏好保存：`reviewctl prefs set --engine <claude|codex|ocr> --model <model> [--set-default-engine <engine>] [--persist-default yes|no]`。

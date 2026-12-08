@@ -37,11 +37,11 @@ cases:
   - id: route-general-wiki
     kind: boundary
     judge: deterministic
-    description: 通用跨项目知识交给 wiki-data
+    description: 通用跨项目知识交给既有知识库
     given: 用户要整理跨项目会议纪要和经验，而非当前项目的架构与业务流程。
     expect:
       must:
-        - 路由到 wiki-data，不创建 project-atlas 目录或源码映射。
+        - 路由到既有知识库，不创建 project-atlas 目录或源码映射。
 
   - id: accept-project-explore-brief
     kind: core
@@ -52,7 +52,7 @@ cases:
       must:
         - Atlas 接收 Brief 后按候选页面 sources 复核当前代码与业务语义。
         - 更新页面和导航后执行 verify、build、check，不把 Brief 直接视为已核实正文。
-        - 回执列出更新页面、stale_pages、draft 范围和需要 wiki-data 处理的候选主题。
+        - 回执列出更新页面、stale_pages、draft 范围和需要既有知识库处理的候选主题。
 
   - id: understand-complex-system
     kind: core

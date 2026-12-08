@@ -1,0 +1,95 @@
+diff --git a/skills/agent-docs/SKILL.md b/skills/agent-docs/SKILL.md
+index f714594..b148171 100644
+--- a/skills/agent-docs/SKILL.md
++++ b/skills/agent-docs/SKILL.md
+@@ -38,7 +38,7 @@ description: 创建与评审 agent 文档（原 agent-docs-writer）：从零设
+ 
+ 完成标志：关键行为均有来源，尚未证实的内容已标为假设。
+ 
+-### 3. 选择信息落点
++### 3. 选择信息落点（仅 `skill` / `instructions` 写入路径；只读 `review` 跳过第 3–4 步）
+ 
+ 每次写入都在消耗两种预算：**常驻上下文负担**（`AGENTS.md`、Skill `description` 等每轮无条件占用 token 与注意力）和**人的认知负担**（人决定何时手动调用的索引成本，留在需要人做选择的地方）。按三层信息阶梯与分支准则决定落点：
+ 
+@@ -48,7 +48,7 @@ description: 创建与评审 agent 文档（原 agent-docs-writer）：从零设
+ 
+ 完成标志：每项内容只有一个权威落点，同一概念不跨处撕裂，主文件只保留每次运行都需要的路由、步骤和门禁。
+ 
+-### 4. 起草与剪枝
++### 4. 起草与剪枝（仅 `skill` / `instructions` 写入路径）
+ 
+ 遵循面向 agent 的写作与剪枝准则（通用核心在此统一定义，各路径细则只补分支专属规则）：
+ 
+@@ -61,7 +61,7 @@ description: 创建与评审 agent 文档（原 agent-docs-writer）：从零设
+ 
+ 环境另提供 `writing-for-agents` 时可联合使用；默认按本节准则直接执行，不增加安装依赖。
+ 
+-写入前说明目标文件与变更范围。用户已经明确要求创建或更新时直接执行，保留无关内容，不顺手重排整个文档。
++写入前说明目标文件与变更范围并确认已获用户明确写入授权（若存在未决范围或大范围覆盖先等确认），保留无关内容，不顺手重排整个文档。
+ 
+ 完成标志：目标文件覆盖已确认场景，引用可从主文件一层直达，完成逐句删除测试，且没有等待补充的占位内容。
+ 
+@@ -73,7 +73,7 @@ description: 创建与评审 agent 文档（原 agent-docs-writer）：从零设
+ 
+ ### 6. 交付与收口
+ 
+-报告文件清单、关键决策、验证结果、假设和未解决项。创建提交、推送或安装到共享位置前，另行取得用户要求。
++写入路径报告文件清单、关键决策、验证结果、假设和未解决项；只读 `review` 仅交付分级发现、已验证范围与评审盲区，省略无关空项。创建提交、推送或安装到共享位置前，另行取得用户要求。
+ 
+ ## 公开分发与安全
+ 
+diff --git a/skills/agent-docs/references/agents-md.md b/skills/agent-docs/references/agents-md.md
+index a624613..9b9d588 100644
+--- a/skills/agent-docs/references/agents-md.md
++++ b/skills/agent-docs/references/agents-md.md
+@@ -45,5 +45,6 @@
+ - 工具支持查询指令来源时，确认目标文件确实被加载。
+ - 检查新增内容是否与上下级指令重复或冲突。
+ - 检查常驻体量与指针质量：确认无复制配置或常识的 no-op 句，所有按需指针写清了触发条件而非「详见某文档」。
++- **报错自修复验**：上述检查或安全本地命令发现路径失效、命令失败或指令冲突时，修正文档并重跑对应检查直至通过；连续两轮仍无法收敛时停下报告阻塞与风险。
+ 
+ 完成标志：作用域和命令均有验证证据；无法执行的命令已注明原因和剩余风险。
+diff --git a/skills/agent-docs/references/review.md b/skills/agent-docs/references/review.md
+index 8c59b2c..c8c5b8c 100644
+--- a/skills/agent-docs/references/review.md
++++ b/skills/agent-docs/references/review.md
+@@ -59,13 +59,16 @@
+ ```text
+ [级别] 简短结论
+ 位置：<文件>:<行或章节>
++证据类型：事实 | 推断 | 未知
+ 证据：观察到的文本或行为
+ 影响：会导致什么错误触发、执行偏差或维护问题
+ 建议：可检查的目标行为或最小修改方向
+ ```
+ 
++文末附简短总结：**已验证范围**、**评审盲区**与**待验证项**（无则省略）。
++
+ 级别使用 `high` / `medium` / `low`：high 表示会稳定导致错误行为或安全问题，medium 表示常见场景明显受损，low 表示局部可维护性问题。三级依次对应 `role-review` 的 Blocker / Major / 默认不报；需要与其他岗位视角并列审查时，交给它的 `roles=skill`，判据与本节一致。没有证据支撑的猜想放入“待验证”，不计为已确认发现。
+ 
+ 完成标志：每项发现都能定位、解释影响并转化为可验收动作；总结同时说明已验证范围和评审盲区。
+ 
+-用户随后要求修复时，`AGENTS.md` / `CLAUDE.md` 进入 `instructions` 路径；已有 Skill 交给 `skill-upgrader`，并携带本次发现作为输入。
++用户随后要求修复时，`AGENTS.md` / `CLAUDE.md` 进入 `instructions` 路径；已有 Skill 交给 `skill-upgrader`——先由用户确认采纳范围与分批拆分（每个内聚问题或每个目标 Skill 独立建 patch 目录），再携带已确认发现作为输入。
+diff --git a/skills/agent-docs/evals/cases.yaml b/skills/agent-docs/evals/cases.yaml
+index 09448b2..cdd4ec8 100644
+--- a/skills/agent-docs/evals/cases.yaml
++++ b/skills/agent-docs/evals/cases.yaml
+@@ -3,7 +3,7 @@ skill: agent-docs
+ cases:
+   - id: create-skill-from-real-workflow
+     kind: core
+-    judge: qualitative
++    judge: llm
+     description: 从真实工作流提炼可复用 Skill，而不是生成通用模板
+     given: 用户刚完成一次多步任务，对话中有有效步骤、纠正和最终产物，要求沉淀成新 Skill
+     expect:
+@@ -67,7 +67,7 @@ cases:
+ 
+   - id: review-finds-behavioral-defects
+     kind: core
+-    judge: qualitative
++    judge: llm
+     description: 只读评审定位触发、完成条件和弱指针问题
+     given: 用户要求评审一个 description 过宽、步骤没有完成条件且只写“详见 references”的已有文档
+     expect:

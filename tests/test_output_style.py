@@ -99,5 +99,27 @@ class OutputStyleTest(unittest.TestCase):
         self.assertTrue(any("在提问" in w for w in warns))
 
 
+    def test_lint_warns_orphan_ref_ref_ban_dmi_and_hygiene(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            s = Path(tmp) / "skills"
+            d = s / "demo"
+            (d / "references").mkdir(parents=True)
+            (d / ".pytest_cache").mkdir()
+            (s / "stale-dir").mkdir()
+            (d / "SKILL.md").write_text(
+                "---\nname: demo\ndescription: 专用工具。用户点名 demo 时使用。\n---\n\n"
+                "见 [a](references/a.md)。\n",
+                encoding="utf-8",
+            )
+            (d / "references" / "a.md").write_text("\n".join(["不许做 A。禁止做 B。"] * 6) + "\n", encoding="utf-8")
+            (d / "references" / "orphan.md").write_text("孤岛文档\n", encoding="utf-8")
+            _, warns = chk.run(s)
+        self.assertTrue(any("disable-model-invocation: true" in w for w in warns), warns)
+        self.assertTrue(any("孤岛 reference" in w and "references/orphan.md" in w for w in warns), warns)
+        self.assertTrue(any("references/a.md" in w and "禁令词" in w for w in warns), warns)
+        self.assertTrue(any("stale-dir" in w and "缺少 SKILL.md" in w for w in warns), warns)
+        self.assertTrue(any(".pytest_cache" in w for w in warns), warns)
+
+
 if __name__ == "__main__":
     unittest.main()

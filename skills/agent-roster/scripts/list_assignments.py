@@ -16,17 +16,10 @@ import socket
 import sys
 from pathlib import Path
 
-KIND_CLI = {
-    "claude": "claude",
-    "codex": "codex",
-    "gemini": "gemini",
-    "cursor": "cursor-agent",
-    "opencode": "opencode",
-    "qwen": "qwen",
-    "kiro": "kiro-cli-chat",
-    "copilot": "copilot",
-    "pi": "pi",
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _roster import KIND_CLI_CANDIDATES  # noqa: E402
+
+KIND_CLI = {k: v[0] for k, v in KIND_CLI_CANDIDATES.items()}
 
 HUMAN_STAGES = frozenset({"plan-review", "wrap-up"})
 STAGE_IDS = (
@@ -117,10 +110,10 @@ def merge_models(default: str | None, catalog: list[str]) -> list[str]:
 
 
 def probe_available(kind: str) -> bool | None:
-    cli = KIND_CLI.get(kind)
-    if not cli:
+    candidates = KIND_CLI_CANDIDATES.get(kind)
+    if not candidates:
         return None
-    return shutil.which(cli) is not None
+    return any(shutil.which(cli) is not None for cli in candidates)
 
 
 def iter_endpoint_files(data_root: Path) -> list[Path]:

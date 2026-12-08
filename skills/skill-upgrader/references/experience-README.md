@@ -30,4 +30,4 @@ patterns/  → 从多个案例中提炼出的可复用规律
 
 `patterns/` 至少要有 **两次以上** 同类 evidence 才建立。单次失败只进 `failures/`。
 
-空的 `failures/` `successes/` `patterns/` 各放一个 `.gitkeep`。
+空的 `failures/` `successes/` `patterns/` 各放一个 `.gitkeep`。安装后的 skill 目录为运行时只读镜像，运行痕迹落工作区，经验条目仅在源仓沉淀。

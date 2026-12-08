@@ -1,0 +1,74 @@
+diff --git a/skills/role-review/SKILL.md b/skills/role-review/SKILL.md
+index e1bc2ff..ee3bdaf 100644
+--- a/skills/role-review/SKILL.md
++++ b/skills/role-review/SKILL.md
+@@ -21,14 +21,14 @@ description: "角色化只读评审（原 role-based-reviewer；engineer、algo
+ 
+ ## 输入
+ 
+-- `roles=<逗号分隔>`：`engineer`、`algo`、`data`、`sre`、`ops`、`biz`、`product`、`design`（别名 `uiux`）、`qa`、`skill`。
++- `roles=<逗号分隔>`：`engineer`、`algo`、`data`、`sre`、`ops`、`biz`、`product`、`design`（别名 `uiux`）、`qa`、`skill`（若传入金融、英语陪练等 `role-chat` 专属角色 ID，提示改走 `role-chat`）。
+ - `mode=<ask|review>`：默认 `ask`；用户说评审 / review / 审查时为 `review`。
+ - 范围：未给时默认当前 `git diff`。
+ - 审阅边界（上游调用时）：判据原文、「审 / 不审」范围、运行态证据（截图 / 断言输出）、观感任务的参照与截图。
+ - 产物状态：提交号或未提交改动摘要；未给就自取并在报告注明。
+ - `model=` / `endpoint=`：可选。`endpoint` 经 agent-roster 委派；仅 `model` 时按角色派本机 subagent 并指定模型；都不给就自己审。指定了却都派不出时停下报告调用方，不静默改成同源自审。
+ 
+-示例与调用样例见 [references/inference-and-speed.md](references/inference-and-speed.md)。
++未指定 `roles` 需推断、大目标抽样优化或查看调用样例时，读 [references/inference-and-speed.md](references/inference-and-speed.md)。
+ 
+ ## 流程
+ 
+diff --git a/skills/role-review/references/inference-and-speed.md b/skills/role-review/references/inference-and-speed.md
+index 3fa4deb..24d7317 100644
+--- a/skills/role-review/references/inference-and-speed.md
++++ b/skills/role-review/references/inference-and-speed.md
+@@ -31,4 +31,4 @@
+ - **先摸规模**：`git status --short`、`git diff --stat` 或目录文件清单，再决定读多少
+ - 大目标 **按模块分组** 理解意图，只对核心文件抽样精读；lockfile / 生成物 / vendor / 大资源不读内容
+ - 每个角色只盯本职高价值问题，不要逐行复述代码，不要为求全打开几十个文件
+-- 支持 subagent 时，可按角色并行派发（模型默认继承调用方，显式 `model=` 时从其值；跨端点用 `endpoint=` 走 agent-roster），各自返回分级结论后汇总去重；派发策略见「流程」第 4 步
++- 支持 subagent 时，可按角色并行派发（模型默认继承调用方，显式 `model=` 时从其值；跨端点用 `endpoint=` 走 agent-roster），各自返回分级结论后汇总去重；派发与禁静默降级策略见 `SKILL.md`「输入」的 `model=` / `endpoint=` 规则
+diff --git a/skills/role-review/references/roles/design.md b/skills/role-review/references/roles/design.md
+index 2cc8a0d..d5c0b3e 100644
+--- a/skills/role-review/references/roles/design.md
++++ b/skills/role-review/references/roles/design.md
+@@ -12,14 +12,14 @@ UI 源码/样式、设计规范、可访问性相关实现、组件库与 design
+ 
+ ## 核心检查清单
+ 
+-判定方式：`[代码]` 读 diff/源码可判；`[运行态]` 必须渲染后确认。纯 diff 评审中 `[运行态]` 条目降级为「⚠ 需运行态验证」提示，不做判定、不装能判；不为此启动服务或截图。Blocker 门槛 = quality floor：键盘可达、focus 可见、破坏性操作有确认或 undo、空态不崩、表单错误有反馈、尊重 reduced-motion。
++判定方式：`[代码]` 读 diff/源码可判；`[运行态]` 必须渲染后确认。纯 diff 评审中 `[运行态]` 条目降级为「⚠ 需运行态验证」提示，不做判定、不装能判；不为此启动服务或截图。Blocker 门槛 = quality floor（对应正文 4 条 🔴：#1 破坏性操作有确认或 undo、#22 键盘可达、#23 focus 可见、#49 数据区四态齐全/空态不崩；表单错误反馈 #17/#50 与 reduced-motion #27 在全量扫时按 🟡 Major 报）。
+ 
+ **与运行态机械门分工**：调用方已提供 `ui_evidence_check` 的 `report.json` 时，运行时报错、裂图、横向溢出、外扩环裁切、极小热区、焦点可见/sticky 遮挡、浮层内边距/焦点进出与 axe WCAG 2.2 AA 直接以报告为准，不再重复人肉扫查；本角色集中评审交互逻辑、信息架构、视觉层级、文案与参照差距。
+ 
+ ## 调用范围与速度
+ 
+ - **何时全量扫**：观感交付或调用方要求完整审时，按下方清单完整审（`[运行态]` 仍按「纯 diff 不装能判」）。
+-- **何时只扫 floor（保速度）**：审阅边界写明 adopt-only / 「非主表面 / 文案微调 / 单控件修复」时，**只报 quality floor 的 🔴 条**（破坏性确认、键盘可达、focus 可见）与直接相关的 🔴；其余 🟡 / ⚪ 默认不扫，最多作 Suggestion。不为此启动服务、截图或跑 `ui_evidence_check`。
++- **何时只扫 floor（保速度）**：审阅边界写明 adopt-only / 「非主表面 / 文案微调 / 单控件修复」时，**只报 quality floor 的 4 条 🔴**（#1 破坏性确认/undo、#22 键盘可达、#23 focus 可见、#49 空态不崩）与直接相关的 🔴；其余 🟡 / ⚪ 默认不扫，最多作 Suggestion。不为此启动服务、截图或跑 `ui_evidence_check`。
+ - **非 Web UI 交付**：调用方未点名 design 时不要主动扩权；点名了同样按边界裁剪范围。
+ 
+ ### 1. 交互流程
+diff --git a/skills/role-review/references/protocol.md b/skills/role-review/references/protocol.md
+index e4c7661..0360cac 100644
+--- a/skills/role-review/references/protocol.md
++++ b/skills/role-review/references/protocol.md
+@@ -21,7 +21,7 @@
+ 
+ ## 输出骨架
+ 
+-骨架用于落盘与上游工作流；给用户看的摘要用口语转述，见 taskrail `references/user-report.md`。没内容的段写「无」或省略。
++骨架用于落盘与上游工作流；给用户看的摘要用白话短句转述，不露内部状态词（在 `taskrail` 流程内另遵循其 `references/user-report.md`）。无内容的段直接省略，不硬写「无」。
+ 
+ `mode=ask`（单角色）写四行：问题视角、实际读到的锚点、结论（`path:line` — 一行）、下一步（主责动作或 redirect 给谁），末尾「总结与置信度」。
+ 
+@@ -40,7 +40,7 @@
+ - F-1 [角色] 问题 — `path:line`，建议修法
+ <Minor / Suggestion 仅在用户要求仔细审时列出>
+ ### 主责与协作
+-<主责角色 + 理由；协作角色；冲突或未知项，无则写无>
++<主责角色 + 理由；协作角色；冲突或未知项，无则省略>
+ ### 未覆盖项
+ <条目 + 原因（信息不足 / 证据未提供 / 工具不可用，后者写替代方法）>
+ ### 下一步

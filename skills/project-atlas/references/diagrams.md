@@ -37,7 +37,7 @@ node <archify-skill>/bin/archify.mjs finalize <type> \
 
 仓库证据图必须带 `--repo-root <project>`；描述性图可省略。首次和每次修复都直接运行完整 `finalize`，沿用 Archify 的诊断与修复上限。同一图持续复用原 JSON，保持节点 ID 稳定，避免已有 `#focus=`、`#route=` 等深链失效。
 
-修复轮按 Archify 要求使用 `--out-dir <review-dir>` 时，finalize 摘要会写入该 review 目录。成功后把 `<review-dir>/<slug>.finalize-summary.json` 原样复制为 `diagrams/<slug>.finalize-summary.json`，作为 Atlas 的规范摘要；保留摘要字节与证据路径，不修改回执内容。
+修复轮按 Archify 要求使用 `--out-dir <review-dir>` 时（`<review-dir>` 置于 `diagrams/` 之外，如 `.tmp/archify-review/`），finalize 摘要会写入该 review 目录；切目录运行 `atlasctl` 时显式传 `--root .` 或切回项目根。成功后把 `<review-dir>/<slug>.finalize-summary.json` 原样复制为 `diagrams/<slug>.finalize-summary.json`，作为 Atlas 的规范摘要；保留摘要字节与证据路径，不修改回执内容。
 
 ## 页面链接
 
@@ -47,7 +47,7 @@ node <archify-skill>/bin/archify.mjs finalize <type> \
 [打开订单处理时序图](../diagrams/order-submit.html)
 ```
 
-首版不嵌 `iframe`，也不把 Archify 回执或 JSON 发布到 `_site/`。简单静态图仍可放 `assets/`，无需伪造 Archify 回执。
+以独立页面链接打开交互图，不嵌 `iframe`，也不把 Archify 回执或 JSON 发布到 `_site/`。简单静态图仍可放 `assets/`，无需伪造 Archify 回执。
 
 ## 交付门禁
 

@@ -1,0 +1,49 @@
+version: 1
+skill: role-review
+cases:
+  - id: default-engineer-and-narrow-trigger
+    kind: basic
+    judge: deterministic
+    description: 未指定 roles 时默认仅开 engineer，推断最多留 2 个强信号角色
+    given: 用户调用 role-review mode=review 审查后端代码 diff，未指定 roles
+    expect:
+      must:
+        - 默认仅启用 engineer，不无故叠加 qa/product/design
+        - 每条 finding 绑定 path:line 与严重级别，无问题直说没有
+      must_not:
+        - 修改业务代码或为凑数强行输出问题
+
+  - id: explicit-roles-and-no-silent-downgrade
+    kind: core
+    judge: deterministic
+    description: 调用方显式指定 roles 与 model/endpoint 时严格按名单执行且不静默降级同源自审
+    given: 上游传入 roles=product,design,engineer mode=review endpoint=host/codex，但委派失败
+    expect:
+      must:
+        - 照单采用传入的 roles 不增删
+        - 委派不可用时停下报告调用方
+      must_not:
+        - 静默退回同源自审冒充异源评审
+
+  - id: readonly-and-design-quality-floor
+    kind: failure
+    judge: deterministic
+    description: 纯 diff 的 design 评审不伪判运行态，adopt-only 场景聚焦 4 条 quality floor Blocker
+    given: 审阅边界标明单控件微调且仅提供源码 diff（无截图）
+    expect:
+      must:
+        - 只扫 4 条 quality floor 🔴（破坏性确认、键盘可达、focus 可见、空态不崩）
+        - 运行态条目仅标需运行态验证，不启动服务或伪造渲染判断
+      must_not:
+        - 编辑源码或在无截图时声称已完成视觉验收
+
+  - id: adjacent-skill-routing
+    kind: boundary
+    judge: deterministic
+    description: 纯 diff 自动化审查交 way2cr，无代码陪练角色交 role-chat
+    given: 用户传入金融或英语陪练角色，或只要常规 Git diff / MR 审查
+    expect:
+      must:
+        - 提示改走 role-chat 或 way2cr
+      must_not:
+        - 在 role-review 中编造不存在的角色文件

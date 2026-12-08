@@ -1224,7 +1224,7 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
         "## Meta",
         "",
         f"- 仓库：`{meta.get('repo', '')}`",
-        f"- 范围：`{meta.get('mode', '')}` `{meta.get('from', '')}` → `{meta.get('to', '')}`",
+        f"- 范围：{_format_scope(meta)}",
         f"- 分支：`{meta.get('branch', '')}`（默认 `{meta.get('default_branch', '')}`）",
     ]
     if meta.get("commit"):
@@ -1282,6 +1282,18 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _format_scope(meta: dict[str, Any]) -> str:
+    mode = str(meta.get("mode", "") or "")
+    frm = str(meta.get("from", "") or "")
+    to = str(meta.get("to", "") or "")
+    commit = str(meta.get("commit", "") or "")
+    if frm or to:
+        return f"`{mode}` `{frm}` → `{to}`"
+    if commit:
+        return f"`{mode}` `{commit[:12]}`"
+    return f"`{mode}`"
+
+
 def render_summary(
     meta: dict[str, Any],
     comments: list[dict[str, Any]],
@@ -1294,7 +1306,7 @@ def render_summary(
     lines = [
         f"## Review 总结 · {meta.get('change_name', '')}",
         "",
-        f"范围：`{meta.get('repo', '')}` / `{meta.get('mode', '')}` `{meta.get('from', '')}` → `{meta.get('to', '')}`",
+        f"范围：`{meta.get('repo', '')}` / {_format_scope(meta)}",
     ]
     if engine or model or provider:
         parts = [p for p in (engine, provider if provider != engine else "", model) if p]
@@ -1305,6 +1317,13 @@ def render_summary(
     lines.append("")
     if not comments:
         lines.append("No findings.")
+        verified = [
+            str(w).strip()
+            for w in ((result or {}).get("warnings") or [])
+            if "[verified]" in str(w)
+        ]
+        if verified:
+            lines += ["", "### 核验摘要", ""] + [f"- {w}" for w in verified]
         return "\n".join(lines).rstrip() + "\n"
     for pri in PRIORITY_ORDER:
         group = [c for c in comments if c["priority"] == pri]
@@ -1770,7 +1789,13 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
 
 
 def _load_json(path: str) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ReviewError(f"failed to read JSON {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ReviewError(f"expected JSON object in {path}")
+    return data
 
 
 def emit(payload: dict[str, Any], code: int = 0) -> int:
@@ -1957,7 +1982,10 @@ def main(argv: list[str] | None = None) -> int:
             extra = {"output_file": str(out_path)} if out_path is not None else {}
             return emit({"ok": True, **res, **extra})
         if args.cmd == "write":
-            plan_text = Path(args.plan_md).read_text(encoding="utf-8") if args.plan_md else ""
+            try:
+                plan_text = Path(args.plan_md).read_text(encoding="utf-8") if args.plan_md else ""
+            except OSError as exc:
+                raise ReviewError(f"failed to read plan file {args.plan_md}: {exc}") from exc
             result = write_review(root, _load_json(args.result_json), _load_json(args.meta_json), plan_text=plan_text)
             return emit({"ok": True, **result})
         if args.cmd == "test-mr":

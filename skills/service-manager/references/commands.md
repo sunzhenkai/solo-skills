@@ -26,32 +26,34 @@
 1. 查 `.service-manager.md` / 缓存；没有则先 discover。按「启动解析」识别单个 service 或 `@<profile>`。
 2. 单个 service 已在运行（见「运行状态判定」）→ 告知并跳过；profile 已运行的成员跳过。
 3. **环境**：若 notes/文档要求 `.env`，检查 `<cwd>/.env`（或项目根）；缺且存在 `.env.example` → 先告知并询问是否 `cp`，未经同意不擅自复制；缺依赖运行时则写入踩坑并停下。
-4. **准备**：先执行 profile `prepare`；原生 service 有 `recipe` 时执行其 `prepare`，再用 `<recipe> start` 替换裸 command 进入下一步。开发/测试原生服务仍按「开发/测试启动约定」确认热更新入口与 `0.0.0.0` 绑定；得到实际执行用的 command 或 recipe 动作（可与缓存原文不同，成功后按冲突规则写回）。
+4. **准备**：先执行 profile `prepare`；原生 service 有 `recipe` 时执行其 `prepare`，再用 `<recipe> start` 替换裸 command 进入下一步。开发/测试原生服务仍按「开发/测试启动约定」确认热更新入口与监听地址（默认不改监听配置，仅在明确局域网/真机需求且网络可信时补 `0.0.0.0`）；得到实际执行用的 command 或 recipe 动作（可与缓存原文不同，成功后按冲突规则写回）。
 5. 后台启动（原生）——**新进程组**，便于整组停止：
    ```bash
    mkdir -p ~/.cache/service-manager/logs/<ph>
    cd <cwd> && setsid nohup <command> >> ~/.cache/service-manager/logs/<ph>/<name>.log 2>&1 & echo $!
    ```
-   记录 `pid`、`pgid`（`ps -p <pid> -o pgid=`）、`log`、`started_at`。
+   （macOS 无 `setsid` 时，可用 `python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' ...` 或 `nohup` 在新会话/进程组启动。）记录 `pid`、`pgid`（`ps -p <pid> -o pgid=`）、`log`、`started_at`。
    compose：在 compose 文件所在目录执行 `docker compose -f <compose_file> up -d <name>`（必要时加 project 名）；记 `container` 与 `compose_file`，不记 pid。
 6. 写回缓存 `runs`。
 7. **就绪验证**（单个 service 默认 2–5s，慢服务可延长到 ~30s；profile 用总窗口 ~30s，或看 `.service-manager.md` 的 health/notes）：
    - 进程/容器仍在；
-   - 有端口则已监听（开发服务期望绑在 `0.0.0.0` 或全网卡；若实际仅 `127.0.0.1` 且本应宽绑定，记入踩坑）；
+   - 有端口则已监听（仅当 notes 或本轮明确要求宽绑定 `0.0.0.0` 而实际仅 `127.0.0.1` 时记入踩坑）；
    - 若配置了 HTTP health / 日志就绪关键字，一并满足。
-   失败 → tail 项目隔离日志，写踩坑；profile 输出成员汇总，不隐藏已成功成员。
+   失败 → tail 项目隔离日志，`.service-manager.md` 已存在时立刻写入踩坑（不存在则先询问是否创建，未创建时在交付中报告）；profile 输出成员汇总，不隐藏已成功成员。
 8. 成功 → 按冲突规则同步 `.service-manager.md`（含实际 bind / 是否热更新 / recipe 生效结果，若适用）。
 
 做完的标志：第 7 步就绪验证全部满足并已写回 `runs`；或失败已附日志尾、踩坑已写。
 
-### stop `<name>`
+### stop `[name | @<profile>]`
 
-1. **compose**：在对应 cwd 用同一 `compose_file` 执行 `docker compose stop <name>`，清理 `runs`。
+**缺 name 时**：仅 1 个运行中服务可直接停止并说明；多个运行中服务默认询问要停哪些（用户明确说「全部 / all」时逐个停止）。`@<profile>` 对成员逐个停止。
+
+1. **compose**：在对应 cwd 用同一 `compose_file` 执行 `docker compose -f <compose_file> stop <name>`，清理 `runs`。
 2. **原生优先整组停**：有 `runs.<name>.pgid` 且身份匹配 → `kill -- -<pgid>`（向进程组发信号）；5s 未退再对**同组** `kill -9 -- -<pgid>`。
 3. 仅有 pid、无 pgid：身份匹配后 `kill <pid>`，再查是否仍有子进程占端口；有则列出候选问用户，**不要**直接 `fuser -k`。
 4. **禁止默认** `fuser -k <port>/tcp` / 无差别 `lsof ... | xargs kill`。仅当用户明确授权「按端口杀」且已展示将杀进程的 pid/命令行后才可执行。
 5. pid/pgid/容器都对不上 → 不猜杀，列候选请用户确认。
-6. 新坑立刻写入 `.service-manager.md`。
+6. 新坑立刻写入已存在的 `.service-manager.md`（不存在时先询问是否创建）。
 
 做完的标志：目标进程组 / 容器已退出、端口已释放、`runs` 已清理；对不上的已列候选交用户。
 

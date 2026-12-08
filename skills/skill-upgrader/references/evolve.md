@@ -131,7 +131,7 @@ risk:
 
 ## 4. Patch Skill
 
-生产 Skill = 当前 Agent 实际加载的那份 `SKILL.md`（及它声明要读的 `references/` / `scripts/`）。
+生产 Skill = 源仓中维护的那份 `SKILL.md`（及它声明要读的 `references/` / `scripts/`），而非安装目录中的只读同步镜像。
 
 **禁止**直接改生产稿。先在候选目录做最小 patch：
 
@@ -183,7 +183,7 @@ risk:
 
 | 结论 | 动作 |
 |------|------|
-| `promote` | 用户确认后，用候选 `SKILL.md.candidate` 覆盖生产稿 `SKILL.md`；`decision.md` 写 `promote` 与原因。本仓库晋升后提醒用户经安装通道（如 `dotf agents -c`）同步，**不要擅自 sync 或 commit** |
+| `promote` | 用户确认后，用候选 `SKILL.md.candidate` 覆盖生产稿 `SKILL.md`；`decision.md` 写 `promote` 与原因。本仓库晋升后提醒用户经既有安装通道同步到各 agent 目录，**不要擅自 sync 或 commit** |
 | `reject` | 不改生产稿。`decision.md` 写 `reject` 与原因。保留 `evolutions/` 作为否决记录 |
 
 晋升前必须同时满足：
@@ -208,11 +208,6 @@ risk:
 
 每轮结束用简短结构汇报，不要贴整份 Skill：
 
-```text
-skill: <name>
-decision: no-evolve | patched | promote | reject
-pattern: <一句话>
-change: <一句话>
-eval: pass | fail | skipped
-next: <用户需要确认的事，或停止>
-```
+- **对象与结论**：`<skill>` — `no-evolve` / `patched` / `promote` / `reject`（附 `evolutions/<id>/` 路径）；
+- **模式与改动**：一句话说明稳定模式、最小改动要点与评测结论（`pass` / `fail` / `skipped`）；
+- **下一步**：需要用户确认的动作或明确停止，无则省略。

@@ -326,6 +326,8 @@ def status_bullets(results: list[dict]) -> dict[str, str]:
             state = f"L1 ✅ {item.get('version') or '版本未知'}"
         elif item["l2"] == "ok":
             state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ✅ ACP 握手通过"
+        elif item["l2"] == "skipped":
+            state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ⏭ {item.get('detail', '')}"
         else:
             state = f"L1 ✅ {item.get('version') or '版本未知'} —— L2 ❌ {item['l2']}: {item.get('detail', '')}"
         if item.get("argv_gap"):

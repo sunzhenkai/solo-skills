@@ -1,0 +1,236 @@
+diff --git a/skills/commit-push/SKILL.md b/skills/commit-push/SKILL.md
+index 0b5c049..f020c7a 100644
+--- a/skills/commit-push/SKILL.md
++++ b/skills/commit-push/SKILL.md
+@@ -10,26 +10,26 @@ description: "提交并推送：分析 git 变更、起草提交说明、commit
+ 
+ 只看 diff 或逐文件评审交给 `way2cr`；本 skill 负责落 commit 与 push。
+ 
+-默认执行 **commit + push**；若用户只要 commit 或只要 push，按其指示。默认沿用当前分支与 tracking remote；意图不清再问（见「何时问用户」）。
++意图映射：明确「提交并推送 / commit and push / 推到远端」走 **commit + push**；仅说「提交 / commit」默认只落本地 commit（不自动 push，完事提示可继续 push）；仅说「push / 推送」只走 Push。`<remote>` 沿用 tracking remote（无 upstream 且单 remote 取该 remote，多 remote 时问）。
+ 
+ ## 收集（按规模分流）
+ 
+-首轮用一条内联只读命令收齐上下文（不依赖外部脚本路径，受限沙盒同样可用；不执行 add/commit/push）：
++首轮一条只读命令收齐上下文（不执行 add/commit/push）：
+ 
+ ```bash
+-git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"; git diff HEAD --stat 2>/dev/null || true; echo "---"; command -v grepom >/dev/null 2>&1 && echo "grepom: yes" || echo "grepom: no"
++git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"; (git diff HEAD --stat 2>/dev/null || git diff --cached --stat 2>/dev/null || true); echo "---"; for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$(git rev-parse --git-path "$f" 2>/dev/null)" ] && echo "op:$f"; done; command -v grepom >/dev/null 2>&1 && echo "grepom: yes" || echo "grepom: no"
+ ```
+ 
+-一次拿齐分支/upstream/ahead-behind、staged/unstaged/untracked/unmerged 路径、近期 commit 风格、改动文件数与总行数以及 `grepom` 可用性，按结果分流：
++按首轮输出分流：
+ 
+ - **有冲突**（出现 unmerged 状态或处于 merge/rebase/cherry-pick）：进「处理冲突」。
+ - **仅 push**（工作区干净、HEAD 领先 upstream）：跳过 diff 收集，运行 `git log @{u}..HEAD --oneline` 核对将推送 commits，直接进「提交并推送」的 Push 部分。
+-- **小改动**（≤15 个文件、总变更 ≤200 行且不含 lockfile/生成物）：只补一条 `git diff HEAD` 收齐完整改动（一次覆盖已暂存+未暂存，不再分开跑两个 diff）；untracked 新文件只看路径，核心新文件按需 `Read` 片段即可。
+-- **大改动**（>15 文件、总变更 >200 行，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）：直接基于首轮 `git diff HEAD --stat` 从统计入手、按路径抽样（整库完整 `git diff` 通读会撑爆上下文）：
+-  1. 按目录与文件类型分组理解意图，并检查是否混杂多项独立改动。
+-  2. 只对**核心逻辑文件**抽样少量路径（优先跳过测试与生成文件），跑 `git diff HEAD -U1 -- <path1> <path2>`；单文件 diff 过大时只看局部 hunk。
++- **小改动**（≤15 个文件、untracked ≤15、总变更 ≤200 行且无 lockfile/生成物）：补一条 `git diff HEAD`；untracked 新文件只看路径，核心文件按需读片段。
++- **大改动**（>15 文件、untracked >15、总变更 >200 行，或含 lockfile/生成物/vendor/大 JSON/YAML/资源文件）：基于首轮 `git diff HEAD --stat` 从统计入手、按路径抽样：
++  1. 按目录与文件类型分组理解意图，检查是否混杂独立改动。
++  2. 只对**核心逻辑文件**抽样跑 `git diff HEAD -U1 -- <path1> <path2>`；大文件只看局部 hunk。
+   3. lockfile、生成物、vendor、大 JSON/YAML、资源文件：**只看路径与是否应纳入提交，不读内容**。
+-  4. 消息依据：**status + stat + 少量代表性 diff + 文件路径模式** 即可，不要求证明读过每一行。
++  4. 消息依据：**status + stat + 抽样 diff + 路径模式**，不强求通读。
+ 
+ ## 处理冲突
+ 
+@@ -57,31 +57,30 @@ git status -sb; echo "---"; git log -3 --oneline 2>/dev/null || true; echo "---"
+ 
+ ## push 前扫密钥
+ 
+-文件名排除挡不住写进代码或配置里的密钥，所以 push 前再扫一次内容：
+-
+-- 先用 `command -v grepom >/dev/null 2>&1` 探测 `grepom`；有 `grepom` 时，在仓库根把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`：先按 gitleaks 规则扫工作区，干净才推，命中即拒推。禁止写成 `grepom push || git push`（会把扫描拦截误判为命令缺失而绕过闸门）。
+-- **前置只读预检**：凡推送前本就需要用户确认（如默认分支、共享远程或由 `session-wrap` 触发），在提问前先跑与 `grepom push` 同口径的只读 `grepom scan`（配置模式下用 `grepom scan <repo>` 以自动加载 `.grepom.yml` 同级 `gitleaks.toml`；非配置仓用 `grepom scan -p <dir>`，切勿在配置仓用 `-p` 绕过 `gitleaks.toml`）；干净则省略，命中则按下方核验并直接并入本轮推送确认。
+-- 命中时先逐条读取对应文件与行号上下文完成核验，区分「真密钥/存疑」与「明确误报」，并标明是否本次改动新增，再汇报给用户（只说明值类型或用途，脱敏、不贴明文）：
+-  - **存在真密钥或存疑**：保持拦截，给出清理或轮换建议，待用户处理，不提供 allowlist 或 `-f` 选项。
+-  - **全部核验为明确误报**（如示例、占位符、单测假值、模型名）：附每条规则、文件、行号及核验依据请用户确认，并给出**唯一默认推荐**：
+-    1. **（推荐）写入豁免并正常 `grepom push`**：存在 `.grepom.yml` 同级 `gitleaks.toml` 时按值精确正则追加，否则写入仓内 `.gitleaksignore`；写入后执行不带 `-f` 的 `grepom push` 复验通过再推送；
+-    2. **备选**：仅本次执行 `grepom push -f`（仅忽略扫描结果，不是 git 强推，不改配置文件），仅在用户针对上述核验结果明确选择后执行。
++- 用 `command -v grepom >/dev/null 2>&1` 探测；有 `grepom` 时，在仓库根把下文命令里的 `git push <参数>` 换成 `grepom push -- <参数>`（干净才推，命中拒推）。禁止写成 `grepom push || git push`（会绕过拦截）。
++- **前置只读预检**：推送前需确认时先跑同口径 `grepom scan`（配置仓用 `grepom scan <repo>` 加载同级 `gitleaks.toml`，非配置仓用 `grepom scan -p <dir>`，勿在配置仓用 `-p`）；干净省略，命中按下方核验并入本轮确认。
++- 命中时先逐条读取对应文件与行号上下文完成核验，区分「真密钥/存疑」与「明确误报」并标明是否本次新增，再脱敏、不贴明文汇报：
++  - **存在真密钥或存疑**：保持拦截，给清理或轮换建议，不提供 allowlist 或 `-f` 选项。
++  - **全部核验为明确误报**（示例、占位符、单测假值、模型名）：附规则、文件、行号与依据请用户确认，给**唯一默认推荐**：
++    1. **（推荐）写入豁免并正常 `grepom push`**：有 `.grepom.yml` 同级 `gitleaks.toml` 时按值精确正则追加，否则写入仓内 `.gitleaksignore`（一并暂存提交）；写入后执行不带 `-f` 的 `grepom push` 复验通过再推送；
++    2. **备选**：仅本次执行 `grepom push -f`（仅忽略扫描，非 git 强推），仅在用户针对上述核验结果明确选择后执行。
+ - 没有 `grepom` 时照常 `git push`，在收尾里写明「未做密钥扫描」。
+ 
+ ## 提交并推送
+ 
+ 提交说明：1–2 句，说明 **为什么**，不是文件清单；匹配仓库现有 log 风格。HEREDOC 避免引号问题。
+ 
+-**非共享远程且非默认分支**——一条链式命令跑完（add → commit → push → 收尾 status），不等中间结果：
++**非共享远程且非默认分支**（获 push 授权时）——一条链式命令跑完（有 `grepom` 在 `git rev-parse --show-toplevel` 仓库根用 `grepom push --`，无 `grepom` 用 `git push`）：
+ 
+ ```bash
+ git add -- <paths> && git commit -m "$(cat <<'EOF'
+ 消息正文。
+ EOF
+-)" && git push -u origin HEAD && git status -sb
++)" && grepom push -- -u <remote> HEAD && git status -sb
++# 无 grepom 时把 grepom push -- 替换为 git push
+ ```
+ 
+-**默认分支或共享远程**（生产、预发、共享分支）——拆成两步：先 `git add + commit`，推送前单独向用户确认，确认后再 `git push -u origin HEAD && git status -sb`。
++**默认分支或共享远程**（生产、预发、共享分支）——拆成两步：先 `git add + commit`，推送前单独向用户确认，确认后再于仓库根 `grepom push -- -u <remote> HEAD && git status -sb`（无 `grepom` 用 `git push`；默认分支优先 `git symbolic-ref refs/remotes/<remote>/HEAD`，否则 `main`/`master`）。
+ 
+ 若无上游或被拒绝，说明原因并停下，等用户决定（强推属于上方「先确认」）。
+ 
+diff --git a/skills/commit-push/scripts/commit_push_context.sh b/skills/commit-push/scripts/commit_push_context.sh
+index ccdc74d..47f9ebf 100755
+--- a/skills/commit-push/scripts/commit_push_context.sh
++++ b/skills/commit-push/scripts/commit_push_context.sh
+@@ -99,8 +99,8 @@ while IFS= read -r line; do
+   esac
+ done < <(git status --porcelain=v2)
+ 
+-unmerged_paths="$(git diff --name-only --diff-filter=U)"
+-untracked_paths="$(git ls-files --others --exclude-standard)"
++unmerged_paths="$(git -c core.quotepath=false diff --name-only --diff-filter=U)"
++untracked_paths="$(git -c core.quotepath=false ls-files --others --exclude-standard)"
+ 
+ print_paths() {
+   title="$1"
+@@ -182,8 +182,16 @@ case "$mode" in
+     fi
+     printf '%s\n' "$unmerged_paths" | while IFS= read -r file; do
+       [ -n "$file" ] || continue
+-      count="$(grep -c '^<<<<<<<' "$file" 2>/dev/null || true)"
+       echo "file: $file"
++      if [ ! -f "$file" ]; then
++        echo "  status: deleted-in-worktree (modify/delete conflict)"
++        continue
++      fi
++      if [ -s "$file" ] && ! grep -Iq . "$file" 2>/dev/null; then
++        echo "  status: binary-conflict"
++        continue
++      fi
++      count="$(grep -c '^<<<<<<<' "$file" 2>/dev/null || true)"
+       echo "  conflicts: ${count:-0}"
+       awk -v max="$max_lines" '
+         function flush() {
+@@ -192,6 +200,7 @@ case "$mode" in
+           }
+           inblock = 0
+           ours = 0
++          base = 0
+           theirs = 0
+           truncated = 0
+         }
+@@ -203,6 +212,7 @@ case "$mode" in
+           print "  conflict " n " @ line " NR
+           next
+         }
++        /^\|\|\|\|\|\|\| / { side = "base"; next }
+         /^=======$/ { side = "theirs"; next }
+         /^>>>>>>> / { flush(); next }
+         inblock && side == "ours" {
+@@ -211,6 +221,12 @@ case "$mode" in
+           else truncated = 1
+           next
+         }
++        inblock && side == "base" {
++          base++
++          if (max == 0 || base <= max) print "    | " $0
++          else truncated = 1
++          next
++        }
+         inblock && side == "theirs" {
+           theirs++
+           if (max == 0 || theirs <= max) print "    + " $0
+diff --git a/skills/commit-push/tests/test_commit_push_contract.py b/skills/commit-push/tests/test_commit_push_contract.py
+index 4bc2c0d..2e0e695 100644
+--- a/skills/commit-push/tests/test_commit_push_contract.py
++++ b/skills/commit-push/tests/test_commit_push_contract.py
+@@ -105,8 +105,12 @@ class FastPathContract(unittest.TestCase):
+         self.text = SKILL_MD.read_text(encoding="utf-8")
+ 
+     def test_non_shared_remote_uses_chained_command(self) -> None:
+-        self.assertIn("**非共享远程且非默认分支**——一条链式命令跑完", self.text)
+-        self.assertIn("&& git push -u origin HEAD && git status -sb", self.text)
++        self.assertIn("**非共享远程且非默认分支**（获 push 授权时）——一条链式命令跑完", self.text)
++        self.assertIn("&& grepom push -- -u <remote> HEAD && git status -sb", self.text)
++        self.assertIn("无 grepom 时把 grepom push -- 替换为 git push", self.text)
++
++    def test_commit_only_does_not_auto_push(self) -> None:
++        self.assertIn("仅说「提交 / commit」默认只落本地 commit（不自动 push", self.text)
+ 
+     def test_shared_remote_splits_before_push(self) -> None:
+         self.assertIn("**默认分支或共享远程**（生产、预发、共享分支）——拆成两步", self.text)
+@@ -263,6 +267,71 @@ class ContextScriptContract(unittest.TestCase):
+             self.assertIn("== recent commits ==", result.stdout)
+             self.assertIn("== diffstat (HEAD) ==", result.stdout)
+ 
++    def test_conflict_map_handles_modify_delete_and_non_ascii_path(self) -> None:
++        with tempfile.TemporaryDirectory() as d:
++            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
++            fname = "中文配置.txt"
++            Path(d, fname).write_text("base\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "add", fname], check=True)
++            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
++
++            subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "side"], check=True)
++            Path(d, fname).write_text("side-edit\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "side"], check=True)
++
++            subprocess.run(["git", "-C", d, "checkout", "-q", "main"], check=True)
++            subprocess.run(["git", "-C", d, "rm", "-q", fname], check=True)
++            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "delete"], check=True)
++
++            merge = subprocess.run(["git", "-C", d, "merge", "--no-edit", "side"], capture_output=True, text=True)
++            self.assertNotEqual(merge.returncode, 0)
++            Path(d, fname).unlink(missing_ok=True)
++
++            result = subprocess.run(
++                ["bash", str(self.script), "--conflicts"],
++                cwd=d,
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertIn(f"file: {fname}", result.stdout)
++            self.assertIn("deleted-in-worktree (modify/delete conflict)", result.stdout)
++
++    def test_conflict_map_handles_diff3_markers(self) -> None:
++        with tempfile.TemporaryDirectory() as d:
++            subprocess.run(["git", "init", "-q", "-b", "main", d], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True)
++            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True)
++            subprocess.run(["git", "-C", d, "config", "merge.conflictStyle", "diff3"], check=True)
++            Path(d, "a.txt").write_text("common-base\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "add", "a.txt"], check=True)
++            subprocess.run(["git", "-C", d, "commit", "-q", "-m", "base"], check=True)
++
++            subprocess.run(["git", "-C", d, "checkout", "-q", "-b", "side"], check=True)
++            Path(d, "a.txt").write_text("side-val\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "side"], check=True)
++
++            subprocess.run(["git", "-C", d, "checkout", "-q", "main"], check=True)
++            Path(d, "a.txt").write_text("main-val\n", encoding="utf-8")
++            subprocess.run(["git", "-C", d, "commit", "-q", "-am", "main"], check=True)
++
++            merge = subprocess.run(["git", "-C", d, "merge", "--no-edit", "side"], capture_output=True, text=True)
++            self.assertNotEqual(merge.returncode, 0)
++
++            result = subprocess.run(
++                ["bash", str(self.script), "--conflicts"],
++                cwd=d,
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertIn("    - main-val", result.stdout)
++            self.assertIn("    | common-base", result.stdout)
++            self.assertIn("    + side-val", result.stdout)
++            self.assertNotIn("    - common-base", result.stdout)
++
+ 
+ 
+ if __name__ == "__main__":

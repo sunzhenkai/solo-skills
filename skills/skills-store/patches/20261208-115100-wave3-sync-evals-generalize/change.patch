@@ -1,0 +1,50 @@
+diff --git a/skills/skills-store/evals/cases.yaml b/skills/skills-store/evals/cases.yaml
+index 3a72480..337e25b 100644
+--- a/skills/skills-store/evals/cases.yaml
++++ b/skills/skills-store/evals/cases.yaml
+@@ -149,26 +149,38 @@ cases:
+   - id: third-party-not-canonical
+     kind: boundary
+     judge: deterministic
+-    description: skills-store 安装的第三方 skill 不自动进入 agents/skills/
++    description: skills-store 安装的第三方 skill 不自动进入第一方源仓
+     given: 用 npx skills add 装第三方 skill
+     expect:
+       must:
+         - 落到各 agent 的 project/global skills 目录
+-        - 要纳入本仓库真相源须先审计再拷贝或改写到 agents/skills/<id>/
++        - 要纳入第一方源仓真相源须先审计再显式合入源仓目录
+       must_not:
+-        - 把第三方安装结果当作 agents/skills/ 真相源
+-        - 手改 sync 生成的 ~/.agents/skills 镜像
++        - 把第三方安装结果当作源仓真相源
++        - 手改同步生成的 ~/.agents/skills 镜像
+ 
+   - id: this-repo-sync-no-reaudit
+     kind: boundary
+     judge: deterministic
+-    description: 本仓库 agents/skills/ 经 sync 分发无需重复审计
+-    given: 通过 scripts/agents/sync.sh 或 dotf agents -c 分发本仓库 skill
++    description: 已审计的第一方源仓经配置同步分发无需重复跑外部安装审计
++    given: 通过已有配置/锁文件同步通道分发第一方源仓 skill
+     expect:
+       must:
+         - 不重复跑外部安装审计
+       must_not:
+-        - 把 sync 镜像当作需要 npx skills add 的外部来源
++        - 把第一方同步镜像当作需要 npx skills add 的外部来源
++
++  - id: remove-requires-scope-and-confirm
++    kind: core
++    judge: deterministic
++    description: remove 前先列出目标 skill 与作用域并取得确认
++    given: 用户要求卸载某个已安装 skill
++    expect:
++      must:
++        - 先用 npx skills list 核对实际存在的作用域与目录，确认后再执行 remove
++        - 卸载后复核 list 确认已移除
++      must_not:
++        - 未确认作用域直接删除全局或项目 skills 目录内容
+ 
+   - id: use-then-install-still-audits
+     kind: boundary

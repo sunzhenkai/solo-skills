@@ -112,6 +112,8 @@ title: 示例实体
 type: entity
 date: YYYY-MM-DD
 confidence: medium
+description: 一句话索引摘要
+sources: []
 tags: []
 ---
 
@@ -138,6 +140,8 @@ title: 示例概念
 type: concept
 date: YYYY-MM-DD
 confidence: medium
+description: 一句话索引摘要
+sources: []
 tags: []
 ---
 
@@ -190,6 +194,7 @@ title: 示例经验
 type: experience
 date: YYYY-MM-DD
 confidence: low
+description: 一句话索引摘要
 status: draft
 tags: []
 sources: []
@@ -223,6 +228,7 @@ type: experience
 kind: pitfall
 date: YYYY-MM-DD
 confidence: low
+description: 一句话索引摘要
 status: draft
 symptoms: []
 tags: []
@@ -265,6 +271,7 @@ title: 示例业务对象
 type: ledger
 date: YYYY-MM-DD
 confidence: medium
+description: 一句话索引摘要
 status: active
 tags: []
 sources: []

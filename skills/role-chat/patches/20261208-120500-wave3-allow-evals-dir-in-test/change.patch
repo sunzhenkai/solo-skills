@@ -1,0 +1,15 @@
+diff --git a/skills/role-chat/tests/test_role_chat_contract.py b/skills/role-chat/tests/test_role_chat_contract.py
+index 0258856..95ea707 100644
+--- a/skills/role-chat/tests/test_role_chat_contract.py
++++ b/skills/role-chat/tests/test_role_chat_contract.py
+@@ -105,8 +105,8 @@ class ContractTest(unittest.TestCase):
+ 
+     def test_only_installable_and_dev_dirs_present(self) -> None:
+         entries = {path.name for path in ROOT.iterdir()}
+-        # patches/ 是变更审计目录（AGENTS.md：有变更即补），不进安装面。
+-        self.assertEqual(entries - {"patches"}, {"SKILL.md", "references", "tests"})
++        # patches/ 与 evals/ 是开发/审计目录（AGENTS.md），不进安装面。
++        self.assertEqual(entries - {"patches"}, {"SKILL.md", "references", "tests", "evals"})
+ 
+     def test_runtime_allowlist_compatibility(self) -> None:
+         import os

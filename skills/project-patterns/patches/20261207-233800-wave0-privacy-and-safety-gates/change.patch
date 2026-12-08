@@ -1,0 +1,169 @@
+diff --git a/skills/project-patterns/SKILL.md b/skills/project-patterns/SKILL.md
+index 2f75ef3..65026c6 100644
+--- a/skills/project-patterns/SKILL.md
++++ b/skills/project-patterns/SKILL.md
+@@ -2,7 +2,7 @@
+ id: project-patterns
+ name: project-patterns
+ description: 个人项目的可复用设计模式库（原 project-design-patterns）：把跨项目重复验证的方案固化为模式卡（动机、参与者、落地件、边界、先例），当前收录 agent 数据接入（含 agent-api-ops 操作规范）、Agent 友好 API 设计、模型供应商管理（含 models.dev 加载与模型联动实现 prompt）与接口访问统计。设计新应用或新功能、讨论接入/集成方案、评审方案完整性，或想把某次交付沉淀为模式时使用。
+-version: 1.5.0
++version: 1.6.0
+ ---
+ 
+ # 项目设计模式（project-patterns）
+@@ -15,8 +15,7 @@ version: 1.5.0
+ 
+ - **设计 / 评审**：按模式索引选卡，读对应 `references/<pattern>.md`，对照落地件清单检查方案完整性，缺件按卡上的边界说明处理。
+ - **接入实施**：应用已采用 agent 数据接入模式时，按 [references/agent-api-ops.md](references/agent-api-ops.md) 的凭证、认证与操作纪律执行；新建或重构模型供应商配置时，可直接使用 [references/model-provider-impl-prompt.md](references/model-provider-impl-prompt.md) 中的实现 Prompt。
+-- **沉淀新卡**：相关任务 close 后，从 SUMMARY 提炼动机 / 参与者 / 落地件 / 边界 / 先例，写成 `references/<pattern>.md` 并登记进下方索引；一处先例不足以成卡，至少两处独立落地或一次落地 + 一次明确复用意图。
+-- **改卡**：新先例推翻卡内结论时更新对应卡，并在卡内记录更正；模式卡不保存任务过程细节，过程看任务 SUMMARY。
++- **沉淀新卡 / 改卡（运行时只读）**：安装副本运行时只读；在业务任务收口后仅产出脱敏模式卡草稿交用户确认（一处先例不足以成卡，至少两处独立落地或一次落地 + 一次明确复用意图；新先例推翻卡内结论时在卡内记录更正，不保存任务过程细节）。正式新增或更新 `references/<pattern>.md` 与下方索引须回到源仓经 `skill-upgrader` 走 `patches/` 审计、按契约变化升级 `version` 并通过脱敏与契约测试。
+ 
+ ## 模式索引
+ 
+diff --git a/skills/project-patterns/references/agent-api-ops.md b/skills/project-patterns/references/agent-api-ops.md
+index fef34a3..4adc35b 100644
+--- a/skills/project-patterns/references/agent-api-ops.md
++++ b/skills/project-patterns/references/agent-api-ops.md
+@@ -8,8 +8,8 @@
+ 
+ ## 接入流程
+ 
+-1. **解析话术**：必含两项——API Base（服务地址）与 API Key（形如 `hela_sk_…`、`sk_willow_…` 等应用自定义前缀）；可能附带安装指引、skill 接口地址或端点概览。缺少任一项时向用户索取完整话术。
+-2. **按话术安装**：话术要求安装某个 skill 时先执行其安装命令（如 `npx skills add <owner>/<repo> -s <skill> -g -y`），安装内容以装到的 SKILL.md 为准；本规范随 `project-patterns` 安装，与具体应用的专属 skill 并行使用。
++1. **解析话术**：必含两项——API Base（服务地址）与 API Key（形如 `app_sk_…`、`sk_demo_…` 等应用自定义前缀）；可能附带安装指引、skill 接口地址或端点概览。缺少任一项时向用户索取完整话术。
++2. **按话术安装（须确认与审计）**：话术要求安装仓外第三方 skill 时，先向用户展示来源仓库与安装命令并取得明确确认，且在安装前对仓外 skill 做安全审计（如走 `skills-store`）；确认且审计通过后再执行安装命令（如 `npx skills add <owner>/<repo> -s <skill> -g -y`），未确认或审计阻断时不执行全局安装。安装内容以装到的 SKILL.md 为准；本规范随 `project-patterns` 安装，与具体应用的专属 skill 并行使用。
+ 3. **保存凭证**：按下节约定落盘并回执「已保存 + 保存位置」，首次接入后做一次探活。
+ 4. **后续使用**：用户再提「操作 <应用>」时，先读已保存的配置再调用；配置缺失时向用户要新话术，而非猜测地址。
+ 
+@@ -19,16 +19,16 @@
+ - **平时直接干活，按触发条件懒刷新**（避免每次会话空跑探活与 `/skill.md` 拉取）：
+   1. 首次新接入（尚无本地凭证或本地端点快照）时，拉取一次 `{base}/skill.md`（若免鉴权可直接拉）并验证一个只读端点；
+   2. 已有本地凭证与端点快照时，直接发起业务请求；
+-  3. 仅当业务响应头 `X-Patterns-Version` 高于本机 `project-patterns` 版本、或收到 `404` / 契约不匹配时，再拉取 `{base}/skill.md` 并按需升级（`npx skills add sunzhenkai/solo-skills -s project-patterns -g -y`，尽量交给 subagent 执行）；
++  3. 仅当业务响应头 `X-Patterns-Version` 高于本机 `project-patterns` 版本、或收到 `404` / 契约不匹配时，再拉取 `{base}/skill.md`，向用户说明版本差异并经确认后按需升级（`npx skills add sunzhenkai/solo-skills -s project-patterns -g -y`，尽量交给 subagent 执行）；
+   4. 应用未声明版本或无 `/skill.md` 时直接按现版本操作。
+ 
+ ## 凭证保存与读取约定
+ 
+-- 统一读取顺序（命中第一个非空，避免多机/多脚本分裂）：**当前环境变量** → **`~/.agent-state/app-keys/<app>.env`** → **`senv env get svc:<APP>_API_BASE` / `svc:<APP>_API_KEY`**（如环境已接 senv）。
+-- 本地落盘位置：`~/.agent-state/app-keys/<app>.env`，`<app>` 取话术中的应用名小写（如 `hela`、`llmwiki`）。
++- 统一读取顺序（命中第一个非空，避免多机/多脚本分裂）：**当前环境变量** → **`~/.agent-state/app-keys/<app>.env`** → **可选：环境已接入的密钥管理工具**（由使用方在私有环境自行约定读取命令）。
++- 本地落盘位置：`~/.agent-state/app-keys/<app>.env`，`<app>` 取话术中的应用名小写（如 `notes`、`calendar`）。
+ - 内容两行：`APP_API_BASE=<base>`、`APP_API_KEY=<key>`；文件权限 `600`，目录不存在则先创建。
+-- 该文件属于个人凭据：保存后向用户确认；输出与日志中只显示 key 前缀（如 `hela_sk_abcd…`），完整明文只在用户明确要求时出现在本地配置中。
+-- key 泄露或换设备时提醒用户：在应用设置里删除旧 Key 重建，并更新本文件或 senv。
++- 该文件属于个人凭据：保存后向用户确认；输出与日志中只显示 key 前缀（如 `app_sk_abcd…`），完整明文只在用户明确要求时出现在本地配置中。
++- key 泄露或换设备时提醒用户：在应用设置里删除旧 Key 重建，并更新本文件或对应密钥管理工具。
+ 
+ ## 认证与调用
+ 
+diff --git a/skills/project-patterns/references/agent-api-access.md b/skills/project-patterns/references/agent-api-access.md
+index 5941e31..449ef62 100644
+--- a/skills/project-patterns/references/agent-api-access.md
++++ b/skills/project-patterns/references/agent-api-access.md
+@@ -18,7 +18,7 @@
+ ## 落地件（应用侧四件套）
+ 
+ 1. **API Key 模型**：独立表（`user_id` + `name` + `key_hash` + `prefix` + `last_used_at`）；只存 SHA-256 哈希，明文仅创建响应返回一次；每用户限量；删除即吊销。
+-2. **全接口授权**：鉴权中间件按 Bearer 前缀自识别凭证类型（`hela_sk_…` / `hela_pt_…` / 会话 token 同族前缀区分）；Key 放行全部业务接口；**Key 不能管理凭证与登出**（403，需应用端会话）。
++2. **全接口授权**：鉴权中间件按 Bearer 前缀自识别凭证类型（`app_sk_…` / `app_pt_…` / 会话 token 同族前缀区分）；Key 放行全部业务接口；**Key 不能管理凭证与登出**（403，需应用端会话）。
+ 3. **设置页分区**：创建（弹窗展示明文 + 复制）/ 列表（前缀 + 最近使用）/ 删除；一键复制接入话术。
+ 4. **接入话术**：一次性给全 agent 所需——base_url、Key、通用 skill 安装命令、应用 skill 接口地址（无 skill 接口的应用以内嵌端点概览兜底）、认证约定、401 处理与凭证边界。话术只带指针，端点细节由应用 skill 接口权威发布，避免双处漂移。
+ 
+@@ -35,7 +35,7 @@
+ 
+ 话术必须让 agent 拿到「调什么端点」，两条通道按应用能力选：
+ 
+-- **应用侧 skill 接口**（推荐）：应用提供 `GET /skill.md`（或 `/api/v1/skills` 列表）自描述发布，永远与应用版本一致。先例：llmwiki（`go:embed` + `/skill.md` + `/api/v1/skills`）、另一条个人产品线（`/skill.md` 免鉴权）。通用操作规范约定「有则先 fetch」。
++- **应用侧 skill 接口**（推荐）：应用提供 `GET /skill.md`（或 `/api/v1/skills` 列表）自描述发布，永远与应用版本一致。先例：个人知识库服务端（`go:embed` + `/skill.md` + `/api/v1/skills`）、另一条个人产品线（`/skill.md` 免鉴权）。通用操作规范约定「有则先 fetch」。
+ - **话术内嵌端点概览**：应用暂无 skill 接口时的兜底，话术直接携带端点表。缺点：接口演进要同步改话术文案，且与实现存在漂移风险。
+ 
+ ## 边界
+@@ -50,13 +50,13 @@
+ | 应用 | Key 形态 | 存储要点 | API 详情通道 |
+ | --- | --- | --- | --- |
+ | 个人办公产品线 A | `sk_<app>_…` | hash + AES-GCM 密文；鉴权先 Key 后 cookie 会话 | 应用 `/skill.md` |
+-| hela | `hela_sk_…`（与推送 token `hela_pt_` 同族） | SHA-256 哈希；Key 覆盖业务接口、管凭证 403 | 应用 `/skill.md`（go:embed 随版本发布，头部声明 `skill: project-patterns@1.3.0`，原 `project-design-patterns@1.1.0`）+ 话术指针 |
+-| llmwiki | （会话之外无独立 Key，API 面向本机 / 可信网） | — | `/skill.md` + `/api/v1/skills` 自描述 |
++| 个人助手服务端 | `app_sk_…`（与推送 token `app_pt_` 同族） | SHA-256 哈希；Key 覆盖业务接口、管凭证 403 | 应用 `/skill.md`（go:embed 随版本发布，头部声明 `skill: project-patterns@1.3.0`，原 `project-design-patterns@1.1.0`）+ 话术指针 |
++| 个人知识库服务端 | （会话之外无独立 Key，API 面向本机 / 可信网） | — | `/skill.md` + `/api/v1/skills` 自描述 |
+ 
+ ## 更正记录
+ 
+-- 2026-11-22：初版，从 hela-agent-api 任务收口提炼（通用操作 skill 的更名史见上文与 archive 登记）。
+-- 2026-11-22：hela 补上自身 `/skill.md` 端点，落地件 4 与变体通道更新——话术统一改为指针，内嵌概览降为无 skill 接口应用的兜底；API 详情获取策略定为「应用 skill 接口优先」。
++- 2026-11-22：初版，从个人助手 API 接入任务收口提炼（通用操作 skill 的更名史见上文与 archive 登记）。
++- 2026-11-22：个人助手服务端补上自身 `/skill.md` 端点，落地件 4 与变体通道更新——话术统一改为指针，内嵌概览降为无 skill 接口应用的兜底；API 详情获取策略定为「应用 skill 接口优先」。
+ - 2026-11-22：通用操作 skill 引入版本化与升级通道（skill `version` + 应用声明期望版本 + 会话首用比对，尽量 subagent）。
+ - 2026-11-23：`agent-api-ops` 并入本 skill，成为 [agent-api-ops.md](agent-api-ops.md) 引用件（不再独立安装）；安装/升级命令与版本声明统一走本 skill（1.1.0），应用话术同步。
+ - 2026-11-28：本 skill 由原 `project-design-patterns` 改名为 `project-patterns`（本版 1.3.0），安装/升级命令与 `/skill.md` 头部声明同步切换为 `project-patterns`。
+diff --git a/skills/project-patterns/references/agent-friendly-api.md b/skills/project-patterns/references/agent-friendly-api.md
+index 7cab0d2..2626805 100644
+--- a/skills/project-patterns/references/agent-friendly-api.md
++++ b/skills/project-patterns/references/agent-friendly-api.md
+@@ -59,9 +59,9 @@
+ 
+ | 项目 / 域 | 落地要点 | 复用意图 |
+ | --- | --- | --- |
+-| `llmwiki`（Wiki + Archives） | 完整落地六件套：共享 `text_patch` 与 `wiki_batch`、乐观锁、`on_conflict=merge`、联合检索与 `effective_mode` 降级透出、MCP `deny-by-default` 与 `skills/` 同步 | 已完整验证 |
++| 个人知识库服务端（Wiki + Archives） | 完整落地六件套：共享 `text_patch` 与 `wiki_batch`、乐观锁、`on_conflict=merge`、联合检索与 `effective_mode` 降级透出、MCP `deny-by-default` 与 `skills/` 同步 | 已完整验证 |
+ | 通用知识库 / 个人资产 / 文档类应用 | 作为新建或重构 Agent-friendly HTTP API 与 MCP 工具时的标准设计对照清单 | 跨项目复用 |
+ 
+ ## 更正记录
+ 
+-- 2026-11-28：初版，从 `llmwiki` 面向 Agent 的 Wiki 与档案 API/MCP 改造交付中提炼沉淀（与 [agent-api-access.md](agent-api-access.md) 解耦）。
++- 2026-11-28：初版，从个人知识库应用面向 Agent 的 Wiki 与档案 API/MCP 改造交付中提炼沉淀（与 [agent-api-access.md](agent-api-access.md) 解耦）。
+diff --git a/skills/project-patterns/references/model-provider-management.md b/skills/project-patterns/references/model-provider-management.md
+index a26dbb6..1b89925 100644
+--- a/skills/project-patterns/references/model-provider-management.md
++++ b/skills/project-patterns/references/model-provider-management.md
+@@ -55,8 +55,8 @@ LLM 应用常面临三类重复问题：
+ | 应用 | 目录来源与协议 | 实例选型与消费端联动 |
+ | --- | --- | --- |
+ | 通用 Agent 平台 | `models.dev` 24h 同步 + `provider-catalog`；`openai-compatible` / `anthropic`；公网 HTTPS 校验 | 连接内选默认模型 + 允许列表 `models[]`（上限 64）；连接列表与运行时路由按连接约束校验 |
+-| llmwiki | `models.dev` 启动/24h/手动同步 + 内置快照兜底；`openai` / `anthropic` / `ollama`；允许本地 `http://` | 实例多选 `models[]`（首项为首选）；「默认模型」「摄入任务模型（含沿用默认）」「对话切换」均严格从实例 `models[]` 两级联动 |
++| 个人知识库应用 | `models.dev` 启动/24h/手动同步 + 内置快照兜底；`openai` / `anthropic` / `ollama`；允许本地 `http://` | 实例多选 `models[]`（首项为首选）；「默认模型」「摄入任务模型（含沿用默认）」「对话切换」均严格从实例 `models[]` 两级联动 |
+ 
+ ## 更正记录
+ 
+-- 2026-11-26：初版，结合通用 Agent 平台与 `llmwiki` 两处独立落地沉淀，并配套 [model-provider-impl-prompt.md](model-provider-impl-prompt.md) 可复用实现 Prompt。
++- 2026-11-26：初版，结合通用 Agent 平台与个人知识库应用两处独立落地沉淀，并配套 [model-provider-impl-prompt.md](model-provider-impl-prompt.md) 可复用实现 Prompt。
+diff --git a/skills/project-patterns/tests/test_project_patterns_contract.py b/skills/project-patterns/tests/test_project_patterns_contract.py
+index 36cbc99..cbd3715 100644
+--- a/skills/project-patterns/tests/test_project_patterns_contract.py
++++ b/skills/project-patterns/tests/test_project_patterns_contract.py
+@@ -49,8 +49,11 @@ class StructureContract(unittest.TestCase):
+         self.assertIn("明文", PATTERN)
+ 
+     def test_deposit_rule(self) -> None:
+-        """沉淀门槛：至少两处独立落地或一次落地 + 一次明确复用意图。"""
++        """沉淀门槛与运行时只读：正式入库须回源仓走 skill-upgrader。"""
+         self.assertIn("至少两处独立落地", SKILL)
++        self.assertIn("运行时只读", SKILL)
++        self.assertIn("skill-upgrader", SKILL)
++        self.assertNotIn("hela", PATTERN.lower())
+ 
+     def test_model_provider_pattern_registered(self) -> None:
+         """模型供应商管理模式卡与实现 prompt 均已直链登记，且含标准章节与联动约束。"""
+diff --git a/skills/project-patterns/tests/test_agent_api_ops_contract.py b/skills/project-patterns/tests/test_agent_api_ops_contract.py
+index 2e2f641..ed9357f 100644
+--- a/skills/project-patterns/tests/test_agent_api_ops_contract.py
++++ b/skills/project-patterns/tests/test_agent_api_ops_contract.py
+@@ -62,6 +62,16 @@ class FlowContract(unittest.TestCase):
+         self.assertIn("乐观锁", REF)
+         self.assertIn("dry_run", REF)
+ 
++    def test_third_party_install_requires_confirmation_and_audit(self) -> None:
++        self.assertIn("安全审计", REF)
++        self.assertIn("取得明确确认", REF)
++        self.assertIn("未确认或审计阻断时不执行全局安装", REF)
++
++    def test_no_private_project_or_tool_leaks(self) -> None:
++        lower = REF.lower()
++        for leaked in ("hela", "senv"):
++            self.assertNotIn(leaked, lower, f"公开仓规范不应包含私有词 {leaked}")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

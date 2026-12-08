@@ -1,0 +1,63 @@
+diff --git a/skills/taskflow/scripts/check_handoff.py b/skills/taskflow/scripts/check_handoff.py
+index a6f78ab..3920c1f 100644
+--- a/skills/taskflow/scripts/check_handoff.py
++++ b/skills/taskflow/scripts/check_handoff.py
+@@ -112,9 +112,15 @@ def check(root: Path, slug: str) -> dict:
+ 
+     if not meta.get("criterion"):
+         res["errors"].append("元信息缺 criterion（完成判据原文）")
+-    want_driver = f"{slug.rstrip('/').rsplit('/', 1)[-1]}-driver"
+-    if meta.get("driver") != want_driver:
+-        res["errors"].append(f"driver 须为 {want_driver!r}，实为 {meta.get('driver')!r}")
++    parts = [p for p in slug.strip('/').split('/') if p]
++    leaf = parts[-1]
++    allowed_drivers = {f"{leaf}-driver"}
++    preferred_driver = f"{leaf}-driver"
++    if len(parts) == 3 and parts[1] == "subtasks":
++        preferred_driver = f"{parts[0]}--{parts[2]}-driver"
++        allowed_drivers.add(preferred_driver)
++    if meta.get("driver") not in allowed_drivers:
++        res["errors"].append(f"driver 须为 {preferred_driver!r}，实为 {meta.get('driver')!r}")
+ 
+     approved = has_approval(task_md.parent, ongoing, slug, meta)
+     approval = field(body, "批准") or ""
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+index 5c94524..f95e099 100644
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: taskflow
+ name: taskflow
+-description: "代码执行与隔离：在 workspace 为每个修改仓准备 git worktree，按 taskrail 路由选择 direct 或 OpenSpec；支持多仓、滚动切片、提交与验证。taskrail execute 委派、用户点名 taskflow / taskflow-new / 某个 driver，或需要隔离代码修改时使用。"
++description: "代码执行与隔离：在 workspace 为每个修改仓准备 git worktree，按 taskrail 路由选择 direct 或 OpenSpec；支持多仓、滚动切片、提交与验证。taskrail execute 委派、用户点名 taskflow / taskflow-new / 某个 driver，或为 taskrail 任务准备隔离 worktree / driver 时使用。"
+ ---
+ 
+ # taskflow
+@@ -36,9 +36,9 @@ exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并
+ python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
+ ```
+ 
+-用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
++用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
+ 
+-1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`。
++1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`（子任务优先用 `<parent>--<child>-driver` 避免跨父任务撞车）。
+ 2. `.openspec.yaml` 补 `skip_specs: true`，按 [references/driver-template.md](references/driver-template.md) 写 proposal 的 Driver 协议；tasks.md 留给 propose。详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的一行指针。
+ 3. stock `openspec-*` 始终在 workspace 运行并显式给 change name；实现者 cwd 是对应 worktree。缺 skill / CLI 时说明安装，不发明等价命令。
+ 
+diff --git a/skills/taskflow/tests/test_check_handoff.py b/skills/taskflow/tests/test_check_handoff.py
+index 4df93bb..64179e3 100644
+--- a/skills/taskflow/tests/test_check_handoff.py
++++ b/skills/taskflow/tests/test_check_handoff.py
+@@ -155,6 +155,10 @@ class TestCheckHandoff(unittest.TestCase):
+         self.write(GOOD_META.replace('driver: "demo-driver"', 'driver: "api-driver"') + HANDOFF_SVC, slug="demo/subtasks/api")
+         self.assertEqual(self.run_gate("demo/subtasks/api").returncode, 0)
+ 
++    def test_child_task_driver_accepts_parent_scoped_name(self) -> None:
++        self.write(GOOD_META.replace('driver: "demo-driver"', 'driver: "demo--api-driver"') + HANDOFF_SVC, slug="demo/subtasks/api")
++        self.assertEqual(self.run_gate("demo/subtasks/api").returncode, 0)
++
+     def test_child_task_inherits_parent_approval(self) -> None:
+         self.write(GOOD_META + HANDOFF_SVC, slug="demo", approved=True)
+         child_meta = GOOD_META.replace("slug: demo", "slug: api\nparent: demo").replace('driver: "demo-driver"', 'driver: "api-driver"')

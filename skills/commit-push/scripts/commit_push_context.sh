@@ -99,8 +99,8 @@ while IFS= read -r line; do
   esac
 done < <(git status --porcelain=v2)
 
-unmerged_paths="$(git diff --name-only --diff-filter=U)"
-untracked_paths="$(git ls-files --others --exclude-standard)"
+unmerged_paths="$(git -c core.quotepath=false diff --name-only --diff-filter=U)"
+untracked_paths="$(git -c core.quotepath=false ls-files --others --exclude-standard)"
 
 print_paths() {
   title="$1"
@@ -182,8 +182,16 @@ case "$mode" in
     fi
     printf '%s\n' "$unmerged_paths" | while IFS= read -r file; do
       [ -n "$file" ] || continue
-      count="$(grep -c '^<<<<<<<' "$file" 2>/dev/null || true)"
       echo "file: $file"
+      if [ ! -f "$file" ]; then
+        echo "  status: deleted-in-worktree (modify/delete conflict)"
+        continue
+      fi
+      if [ -s "$file" ] && ! grep -Iq . "$file" 2>/dev/null; then
+        echo "  status: binary-conflict"
+        continue
+      fi
+      count="$(grep -c '^<<<<<<<' "$file" 2>/dev/null || true)"
       echo "  conflicts: ${count:-0}"
       awk -v max="$max_lines" '
         function flush() {
@@ -192,6 +200,7 @@ case "$mode" in
           }
           inblock = 0
           ours = 0
+          base = 0
           theirs = 0
           truncated = 0
         }
@@ -203,11 +212,18 @@ case "$mode" in
           print "  conflict " n " @ line " NR
           next
         }
+        /^\|\|\|\|\|\|\| / { side = "base"; next }
         /^=======$/ { side = "theirs"; next }
         /^>>>>>>> / { flush(); next }
         inblock && side == "ours" {
           ours++
           if (max == 0 || ours <= max) print "    - " $0
+          else truncated = 1
+          next
+        }
+        inblock && side == "base" {
+          base++
+          if (max == 0 || base <= max) print "    | " $0
           else truncated = 1
           next
         }

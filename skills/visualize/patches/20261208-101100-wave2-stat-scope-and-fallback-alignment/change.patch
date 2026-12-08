@@ -1,0 +1,52 @@
+diff --git a/skills/visualize/SKILL.md b/skills/visualize/SKILL.md
+index 0c84989..d819132 100644
+--- a/skills/visualize/SKILL.md
++++ b/skills/visualize/SKILL.md
+@@ -23,7 +23,7 @@ compatibility: 下游 archify 需要 Node.js 18+；visual-explainer 渲染需要
+ 
+ ### 2. 写视觉简报
+ 
+-按 [references/brief.md](references/brief.md) 写 `brief.md`：选主形态，把要画的事实逐条列进事实清单并标出处，写明交付形态、约束和有意省略的内容。凭据、令牌、内网地址等敏感值在这一步换成占位符，多台主机按角色区分（`<db-host>`、`<internal-host-1>`）；简报、图和交付消息都不出现原值。画图必需的事实（日期、金额、规则、时间精度、统计口径）原文没有或精度不够时，向用户要，图里只放用户给出的值；用户也给不出时，按已知精度放置并标「不详」，或移入省略，并写进「读法」。下游字段留到第 3 步补写。
++按 [references/brief.md](references/brief.md) 写 `brief.md`：依 [references/routing.md](references/routing.md) 第 2 节选主形态，把要画的事实逐条列进事实清单并标出处，写明交付形态、约束和有意省略的内容。凭据、令牌、内网地址等敏感值在这一步换成占位符，多台主机按角色区分（`<db-host>`、`<internal-host-1>`）；简报、图和交付消息都不出现原值。画图必需的核心事实（日期、金额、规则、时间精度）原文没有或精度不够时，向用户要，图里只放用户给出的值；用户也给不出时，按已知精度放置并标「不详」，或移入省略，并写进「读法」；原文未写统计口径与时间范围且不影响核心结论时，直接标「口径未知（不详）」（涉及核心结论歧义时再向用户确认）。下游字段留到第 3 步补写。
+ 
+ 完成标志：图里要出现的每个标签、关系和数字都在事实清单里有出处。
+ 
+diff --git a/skills/visualize/references/brief.md b/skills/visualize/references/brief.md
+index bd121f0..92e5a03 100644
+--- a/skills/visualize/references/brief.md
++++ b/skills/visualize/references/brief.md
+@@ -42,7 +42,7 @@
+ 
+ - **文档、方案**：按章节提取组件、步骤和规则；文档里的示意数值保留「示意」标记。
+ - **对话**：只取已经确认的结论。被后续消息推翻的事实不进清单；作为对比对象的备选方案照常列入，并标注讨论结论。
+-- **数据**：数字保留原单位和精度。原文写了统计口径与时间范围就照录；没写就标「口径未知」，不追问。需要计算的（占比、增长率）在出处里写算法。
++- **数据**：数字保留原单位和精度。原文写了统计口径与时间范围就照录；没写且不影响核心结论时直接标「口径未知（不详）」，涉及核心结论歧义时向用户确认。需要计算的（占比、增长率）在出处里写算法。
+ - **代码仓库**：组件和调用关系以源码为准，出处写文件路径；需要逐行证据的结构图交给 archify 的仓库证据流程。
+ 
+ ## 4. 完成检查
+diff --git a/skills/visualize/references/verify.md b/skills/visualize/references/verify.md
+index 4f26a7d..b186149 100644
+--- a/skills/visualize/references/verify.md
++++ b/skills/visualize/references/verify.md
+@@ -13,7 +13,7 @@
+ 3. 反向检查：清单里标为「必须」的事实都在图上有位置；有意省略的已写进简报「省略」。
+ 4. 敏感值：简报、产物和交付消息里都没有凭据、令牌、内网主机名或 IP，需要时用占位符，多台主机按角色区分。
+ 
+-完成标志：图中文字都有出处，或已标明推断、示意、不详；「必须」的事实无遗漏。核对行写「事实 <有出处数>/<图中事实数> 有出处，推断 <b>、示意 <c>」。标注为推断、示意或不详的项计入通过。
++完成标志：图中文字都有出处，或已标明推断、示意、不详（含口径未知）；「必须」的事实无遗漏。核对行写「事实 <有出处数>/<图中事实数> 有出处，推断 <b>、示意 <c>」。标注为推断、示意或不详（含口径未知）的项计入通过。
+ 
+ ## 2. 看图
+ 
+diff --git a/skills/visualize/references/routing.md b/skills/visualize/references/routing.md
+index 2e4d4f6..8d7a51d 100644
+--- a/skills/visualize/references/routing.md
++++ b/skills/visualize/references/routing.md
+@@ -45,7 +45,7 @@ archify 类型拿不准时，运行 `node <archify>/bin/archify.mjs guide "<场
+ | archify 单图 | visual-explainer 单图页（One diagram 形态）→ `pretty-ui` page 模式手画图解 → Mermaid 源码 |
+ | visual-explainer 讲解页 | `pretty-ui` page 模式（阅读页 + 图解，结构图仍可由 archify 出）→ Markdown + Mermaid |
+ 
+-- 降级到 `pretty-ui` 时，页面以文字为主、图解为辅，在「读法」里写明。落到阅读页或 Mermaid 之前，按 SKILL.md 第 3 步先问用户。
++- 降级到 `pretty-ui` 时，页面以文字为主、图解为辅，直接输出到本 skill 指定的 `<输出目录>/<slug>.html` 单文件（不额外建根 `index.html`），并在「读法」里写明。落到阅读页或 Mermaid 之前，按 SKILL.md 第 3 步先问用户。
+ - 只剩 Mermaid 时，交付 `<slug>.mmd` 源码与渲染方式，核对行写「未渲染验证」。
+ - 缺失的下游：在「读法」里说明用途和补齐方式，用户同意后走 `skills-store` 先审计再安装。archify 用 `npx skills add tt-a1i/archify -s archify`；visual-explainer 按其 README 把仓库的 `plugins/visual-explainer/` 复制到当前 agent 的 skill 目录。缺的是 Node.js 时，写明 archify 要 18 及以上、visual-explainer 渲染需要 Node.js，安装方式指向 nodejs.org。
+ 

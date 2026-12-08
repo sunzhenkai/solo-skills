@@ -18,6 +18,8 @@ python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project . -
 
 ## 2. 升级
 
+先向用户汇报 `--status` 结果（含将被覆盖的 `upstream`、合并的 `merge`、可能 `DROPPED` 的非白名单 token 与新增依赖），获明确确认后再执行 `--upgrade` 与 `npm install`。
+
 ```bash
 python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project . --upgrade
 npm install   # 对照脚本打印的依赖补齐 package.json

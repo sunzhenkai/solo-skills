@@ -55,8 +55,8 @@ LLM 应用常面临三类重复问题：
 | 应用 | 目录来源与协议 | 实例选型与消费端联动 |
 | --- | --- | --- |
 | 通用 Agent 平台 | `models.dev` 24h 同步 + `provider-catalog`；`openai-compatible` / `anthropic`；公网 HTTPS 校验 | 连接内选默认模型 + 允许列表 `models[]`（上限 64）；连接列表与运行时路由按连接约束校验 |
-| llmwiki | `models.dev` 启动/24h/手动同步 + 内置快照兜底；`openai` / `anthropic` / `ollama`；允许本地 `http://` | 实例多选 `models[]`（首项为首选）；「默认模型」「摄入任务模型（含沿用默认）」「对话切换」均严格从实例 `models[]` 两级联动 |
+| 个人知识库应用 | `models.dev` 启动/24h/手动同步 + 内置快照兜底；`openai` / `anthropic` / `ollama`；允许本地 `http://` | 实例多选 `models[]`（首项为首选）；「默认模型」「摄入任务模型（含沿用默认）」「对话切换」均严格从实例 `models[]` 两级联动 |
 
 ## 更正记录
 
-- 2026-11-26：初版，结合通用 Agent 平台与 `llmwiki` 两处独立落地沉淀，并配套 [model-provider-impl-prompt.md](model-provider-impl-prompt.md) 可复用实现 Prompt。
+- 2026-11-26：初版，结合通用 Agent 平台与个人知识库应用两处独立落地沉淀，并配套 [model-provider-impl-prompt.md](model-provider-impl-prompt.md) 可复用实现 Prompt。

@@ -13,7 +13,7 @@ compatibility: Requires Python 3.9+; Git is optional for recording the reviewed 
 
 ## 与 project-explore 联动
 
-建立或复核页面时，可用 `project-explore` 的 `ask / explore` 获得项目结构、调用链和代码证据，也可接收其 `archive / project` 交接。ExplorationBrief 与持久化建议只是调查输入；Atlas 仍须按页面 `sources` 复核语义，再执行 `verify / build / check`，不把 Brief 直接当作已核实正文。一次性概览不要求建立 Atlas，持久化项目入口由 Atlas 按 `init` 确认和首批页面门禁完成。
+可借 `project-explore` 取证或接其 `archive / project` 交接；ExplorationBrief 与持久化建议只是调查输入，Atlas 仍须按页面 `sources` 复核语义再 `verify / build / check`。持久化项目入口由 Atlas 按 `init` 确认和首批页面门禁完成。
 
 ## 固定结构
 
@@ -41,35 +41,30 @@ compatibility: Requires Python 3.9+; Git is optional for recording the reviewed 
 
 ```bash
 ATLASCTL="python3 <this-skill>/scripts/atlasctl.py"
-$ATLASCTL init --source <project> --confirm
-$ATLASCTL status
-$ATLASCTL verify --page <page> [page...]
-$ATLASCTL build
-$ATLASCTL check
+$ATLASCTL init --source <project>                   # 首次先预览 prompt，获确认后再带 --confirm
+$ATLASCTL status --root <atlas>                     # 从项目根运行时可省 --root（默认 docs/atlas）
+$ATLASCTL verify --root <atlas> --page <atlas-relative-page> [...]
+$ATLASCTL build --root <atlas>
+$ATLASCTL check --root <atlas>
 ```
 
 stdout 为 JSON。退出码：0 成功，1 校验或执行失败，2 等待确认。`init` 首次先不带 `--confirm`，向用户展示 `prompt` 后再按 `confirm_args` 执行；已有 Atlas 直接进入 `status`。
 
 ## 建立与渐进扩充
 
-1. 用 `status` 或目录列表识别已有内容；没有 Atlas 时走 `init`，然后继续建立首批真实页面，空骨架不是完成。
-2. 先读入口、配置、核心模块和已有文档，写 L0：系统服务的角色、外部边界、业务闭环和按读者目标组织的阅读路径。
-3. 复杂系统优先选择一条跨领域主链路写入 `flows/`，从触发走到业务结果，并链接每一步所属领域；再用 `architecture/` 和 `data/` 解释该链路的运行时协作与关键状态，全局机制按需放入 `cross-cutting/`。
-4. 建立主链路涉及的 L1，复杂内部流程再建 L2。优先覆盖主业务链路，覆盖不全时保留 `draft`，不虚构完整性。
-5. 为 L1/L2 填 `sources`：使用源码根相对路径，可写文件、目录或 glob。写清业务规则、关键分支、失败路径和实体关系；复杂结构需要交互图时按 [references/diagrams.md](references/diagrams.md) 调用 Archify。
-6. 从 L0 链到每个 L1，从 L1 链到所属 L2，并保留返回上级的链接；主链路与相关领域互相链接。交互图放 `diagrams/`，其他静态资源放 `assets/`，使用 Atlas 根内相对链接。
-7. 语义复核后运行 `verify`，再运行 `build` 和 `check`。完成标志：读者能从 L0 沿主链路走完跨领域流程并下钻到相关领域、架构与数据证据，所有本地链接有效，L1/L2 有源码映射，关联图已完成 Archify `finalize`，生成站点可打开。
+1. 写页前读 [references/layout.md](references/layout.md)；先用 `status` 查现状，无 Atlas 时走 `init` 确认并补首批真实页面（空骨架不算完成）。
+2. 读入口与核心配置写 L0（系统边界、业务闭环、阅读路径）；复杂系统优先选一条跨领域主链路写 `flows/`，配合 `architecture/`、`data/`、`cross-cutting/` 及所涉领域 L1/L2，未覆盖保持 `draft`。
+3. 为 L1/L2 填源码根相对 `sources`（文件/目录/glob）并写清规则与失败路径；需交互图按 [references/diagrams.md](references/diagrams.md) 调 Archify。
+4. 建好 L0↔L1↔L2 与主链路↔领域双向相对链接，图放 `diagrams/`、资源放 `assets/`。
+5. 语义复核后依次 `verify`、`build`、`check`。完成：L0 到证据链路可下钻、无断链、图已 `finalize`、站点可打开。
 
 ## 代码变动后的自愈
 
 `status` 比较每页记录的 `source_digest` 与当前源码内容，输出 `stale_pages`、`affected_diagrams` 和 `missing_sources`。它不依赖 Git，也能发现未提交变更；`verified_commit` 仅用于追溯。
 
-1. 对每个过期页重新阅读其 `sources` 与相关调用链，判断业务语义、架构边界和图是否变化。
-2. 只改受影响页面及其上级导航；源码路径变化时同步修正 `sources`。更新图源后必须重新运行 Archify `finalize`，交付回执会绑定 JSON 与 HTML；内容未变也要明确核对后再 `verify`，刷新摘要不能替代语义复核。
-3. 新代码尚未覆盖时，把它并入现有主题或新增最小页面；未覆盖区域保持可见的草稿状态，随主链路优先级渐进补齐。
-4. 重新 `build` + `check`，以 `stale_pages` 清空、断链和图交付错误为零作为本轮收口。
-
-变更路由与静态资源处理见 [references/maintenance.md](references/maintenance.md)。自愈是「发现影响 → 人工或 agent 复核 → 更新 → 验证」的闭环，不声称能从代码自动生成正确的业务解释。
+1. 按 [references/maintenance.md](references/maintenance.md) 路由并重读各过期页 `sources` 与调用链，仅改受影响页、导航与变更路径；更新图源须重跑 Archify `finalize`；内容未变亦须核对后再 `verify`（刷新摘要不能替代语义复核）。
+2. 新增代码按需并入主题或建最小页，未覆盖区域保留 `draft`。
+3. 重跑 `build` + `check`，以 `stale_pages` 清空与 0 error 收口。
 
 ## 与既有知识库/wiki 联动
 

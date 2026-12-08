@@ -20,20 +20,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
 from run_status import RUNS_ROOT, classify  # noqa: E402
-
-# kind -> 适配器进程特征串（出现在 /proc/*/cmdline 里即视为残留）
-ADAPTER_MARKERS: dict[str, list[str]] = {
-    "claude": ["claude-agent-acp"],
-    "codex": ["codex-acp"],
-    "opencode": ["opencode"],
-    "qwen": ["qwen", "--acp"],
-    "pi": ["pi-acp"],
-    "cursor": ["cursor-agent"],
-    "kiro": ["kiro-cli-chat"],
-    "gemini": ["gemini", "--acp"],
-    "copilot": ["copilot", "--acp"],
-}
 
 FAILED_STATES = {"stuck", "truncated", "timed-out", "cancelled"}
 
@@ -77,7 +65,7 @@ def residual_adapters(kind: str) -> list[str]:
             cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
         except (FileNotFoundError, PermissionError):
             continue
-        if markers and all(m in cmdline for m in markers[:1]) and any(m in cmdline for m in markers):
+        if markers and all(m in cmdline for m in markers):
             found.append(f"pid={entry.name} cmd={cmdline.strip()[:100]}")
     return found
 
@@ -94,7 +82,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: run 目录不存在: {run_dir}", file=sys.stderr)
         return 2
 
-    status = json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
+    status = load_run_status(run_dir)
+    if status is None:
+        return 2
     kind = status.get("kind", "")
     pid = status.get("pid")
     ndjson = run_dir / "run.ndjson"

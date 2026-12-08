@@ -62,6 +62,16 @@ class FlowContract(unittest.TestCase):
         self.assertIn("乐观锁", REF)
         self.assertIn("dry_run", REF)
 
+    def test_third_party_install_requires_confirmation_and_audit(self) -> None:
+        self.assertIn("安全审计", REF)
+        self.assertIn("取得明确确认", REF)
+        self.assertIn("未确认或审计阻断时不执行全局安装", REF)
+
+    def test_no_private_project_or_tool_leaks(self) -> None:
+        lower = REF.lower()
+        for leaked in ("hela", "senv"):
+            self.assertNotIn(leaked, lower, f"公开仓规范不应包含私有词 {leaked}")
+
 
 if __name__ == "__main__":
     unittest.main()

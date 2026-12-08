@@ -14,6 +14,8 @@
 
 ### GitLab REST API
 
+> 转移（`PUT /transfer`）与删除（`DELETE` / `really_destroy!`）属于高风险远端变更，执行前必须先展示目标项目 ID/路径并取得用户本会话明确确认。
+
 - **GitLab 17.9+ transfer API 用 `PUT /projects/:id/transfer`**（不是 `POST`）。参数是 `namespace=<group_path>`，不是 `namespace_id=<id>`。
   ```bash
   glab api --hostname <host> -X PUT projects/<id>/transfer -f namespace=<group_path>

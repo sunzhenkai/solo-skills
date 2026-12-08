@@ -4,6 +4,8 @@
 
 ## 1. 生成
 
+执行前先向用户确认目标目录、风格包与将安装的 npm / Playwright 依赖。
+
 ```bash
 python3 <kit>/skills/ui-template-apply/scripts/install_registry.py --project <目录> --package quiet-inset --init
 cd <目录> && npm ci && npx playwright install chromium

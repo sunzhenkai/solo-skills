@@ -20,11 +20,11 @@
 
 `scripts/resolve_role.py <role-id>` 的判定：
 
-- 右侧有 Endpoint，`<data_root>/agents/<host>/<kind>.md` 存在，且该画像「探测状态」最后一条不含 `❌` 或 `⚠` → `verdict: use`（exit 0）
+- 右侧有 Endpoint，`<data_root>/agents/<host>/<kind>.md` 存在，且该画像「探测状态」最新一条探测记录不含 `❌` 或 `⚠` → `verdict: use`（exit 0）
 - 没配、没有这个 id、或文件不存在 → `verdict: ask`，`reason: unbound`（exit 1）
 - Endpoint 写了，但名册里没有这份画像 → `verdict: ask`，`reason: missing`（exit 1）
-- 画像在，但探测状态最后一条含 `❌` 或 `⚠` → `verdict: ask`，`reason: down`（exit 1）
+- 画像在，但探测状态最新一条探测记录含 `❌` 或 `⚠` → `verdict: ask`，`reason: down`（exit 1）
 
 exit 1 是「要问人」，不是脚本故障。exit 2 才是对照表或参数坏了。
 
-`--write <role-id> <host>/<kind>` 改这个文件里的一行。只接受名册里已有画像的 Endpoint。何时允许调用，见 `SKILL.md` 的「角色」一节。
+`--write <role-id> <host>/<kind>` 改这个文件里的一行。只接受名册里已有画像的 Endpoint。何时允许调用，见 `selection.md` 的「角色」一节。
