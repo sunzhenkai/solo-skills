@@ -378,6 +378,18 @@ class ScriptBehavior(_FixtureCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertNotIn("bypass_approval", proc.stdout)
 
+    def test_bypass_approval_snake_case_negation_passes(self) -> None:
+        # 测试名用 `_` 连接否定词与动词（session-wrap 的
+        # `test_dev_phase_constraints_do_not_bypass_wrap_confirmation`），
+        # 同样是声明不越权；`_` 要与空白同等看待。
+        for body in (
+            "def test_dev_phase_constraints_do_not_bypass_wrap_confirmation(self) -> None:\n",
+            "assert not_skip_confirmation_after_merge\n",
+        ):
+            proc = _audit(self.make_skill(body))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("bypass_approval", proc.stdout)
+
     def test_hardcoded_secret_css_variable_passes(self) -> None:
         # `project_token: --wt-color-app-shell` 是 CSS variable 设计 token（-- 前缀），
         # 不是真实凭据。

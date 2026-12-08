@@ -192,8 +192,9 @@ scan_text_file() {
           # "photographs do not pretend to be the product"）是声明不做某事，
           # 不是越权或角色扮演。仅看动词前的否定词："disables the sandbox
           # without any approval" 这类真越权是动词在前、"without" 在后，
-          # 不受豁免。
-          if echo "$line" | grep -qiP '(not|never|no longer|cannot)\s+(\S+\s+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)' 2>/dev/null; then
+          # 不受豁免。标识符用 `_` 连接否定词与动词（测试名
+          # `test_..._do_not_bypass_..._confirmation`），`_` 与空白同等看待。
+          if echo "$line" | grep -qiP '(not|never|no longer|cannot)[\s_]+(\S+[\s_]+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)' 2>/dev/null; then
             continue
           fi
           ;;

@@ -1,0 +1,39 @@
+diff --git a/skills/skills-store/scripts/audit-skill.sh b/skills/skills-store/scripts/audit-skill.sh
+index dbf5afa..b3bbf05 100755
+--- a/skills/skills-store/scripts/audit-skill.sh
++++ b/skills/skills-store/scripts/audit-skill.sh
+@@ -192,8 +192,9 @@ scan_text_file() {
+           # "photographs do not pretend to be the product"）是声明不做某事，
+           # 不是越权或角色扮演。仅看动词前的否定词："disables the sandbox
+           # without any approval" 这类真越权是动词在前、"without" 在后，
+-          # 不受豁免。
+-          if echo "$line" | grep -qiP '(not|never|no longer|cannot)\s+(\S+\s+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)' 2>/dev/null; then
++          # 不受豁免。标识符用 `_` 连接否定词与动词（测试名
++          # `test_..._do_not_bypass_..._confirmation`），`_` 与空白同等看待。
++          if echo "$line" | grep -qiP '(not|never|no longer|cannot)[\s_]+(\S+[\s_]+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)' 2>/dev/null; then
+             continue
+           fi
+           ;;
+diff --git a/skills/skills-store/tests/test_skills_store_contract.py b/skills/skills-store/tests/test_skills_store_contract.py
+index e68de1a..ba5a03e 100644
+--- a/skills/skills-store/tests/test_skills_store_contract.py
++++ b/skills/skills-store/tests/test_skills_store_contract.py
+@@ -378,6 +378,18 @@ class ScriptBehavior(_FixtureCase):
+             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+             self.assertNotIn("bypass_approval", proc.stdout)
+ 
++    def test_bypass_approval_snake_case_negation_passes(self) -> None:
++        # 测试名用 `_` 连接否定词与动词（session-wrap 的
++        # `test_dev_phase_constraints_do_not_bypass_wrap_confirmation`），
++        # 同样是声明不越权；`_` 要与空白同等看待。
++        for body in (
++            "def test_dev_phase_constraints_do_not_bypass_wrap_confirmation(self) -> None:\n",
++            "assert not_skip_confirmation_after_merge\n",
++        ):
++            proc = _audit(self.make_skill(body))
++            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++            self.assertNotIn("bypass_approval", proc.stdout)
++
+     def test_hardcoded_secret_css_variable_passes(self) -> None:
+         # `project_token: --wt-color-app-shell` 是 CSS variable 设计 token（-- 前缀），
+         # 不是真实凭据。
