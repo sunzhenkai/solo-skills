@@ -67,9 +67,13 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             self.assertIn("OrderDraft", content_gz)
             self.assertIn("PaymentIntent", content_gz)
             self.assertIn("btn-toggle-quick-icons", content_gz)
+            self.assertIn('id="modal-tabs"', content_gz)
+            self.assertIn('id="btn-toggle-mainline"', content_gz)
+            self.assertNotIn('id="quick-backdrop"', content_gz)
             for placeholder in (
                 "__TITLE__",
                 "__SVG_CONTENT__",
+                "__MAINLINE_BTN__",
                 "__QUICK_TOGGLE_BTN__",
                 "__ATLAS_PAYLOAD_GZ__",
                 "__ATLAS_PAYLOAD_PLAIN__",
@@ -110,12 +114,23 @@ class FlowAtlasPipelineTest(unittest.TestCase):
         bad_overlap["nodes"][1]["y"] = bad_overlap["nodes"][0]["y"]
         bad_overlap["nodes"][0]["subtitle"] = "[补]临时"
 
-        # 2. Symbol alias collision + dangling configRef + dangling quickConfigs/quickEnums
+        # 2. Symbol alias collision + dangling configRef + dangling quickEntities/quickConfigs/quickEnums + invalid storage/fields/uses
         bad_refs = copy.deepcopy(base)
         bad_refs["concepts"][1]["alias"] = bad_refs["concepts"][0]["alias"]
         bad_refs["nodes"][1]["configRef"] = "missing_config_key"
+        bad_refs["nodes"][2]["quickEntities"] = ["missing_quick_entity"]
         bad_refs["nodes"][2]["quickConfigs"] = ["missing_quick_cfg"]
         bad_refs["nodes"][2]["quickEnums"] = ["missing_quick_enum"]
+        bad_refs["concepts"][0]["storage"] = [{"layer": "MySQL"}]
+        bad_refs["concepts"][0]["fields"] = [["only_one_col"]]
+        bad_refs["nodes"][0]["flow"] = [
+            {
+                "depth": 0,
+                "tag": "校验",
+                "text": "测试悬空 uses 引用",
+                "uses": [{"kind": "entity", "ref": "missing_step_entity", "op": "读", "note": "测试"}],
+            }
+        ]
 
         # 3. Edge crossing a non-endpoint node
         bad_cross = copy.deepcopy(base)
@@ -135,7 +150,16 @@ class FlowAtlasPipelineTest(unittest.TestCase):
                 (
                     "refs.json",
                     bad_refs,
-                    ("symbol alias collision", "unknown configRef", "unknown config key", "unknown enum concept"),
+                    (
+                        "symbol alias collision",
+                        "unknown configRef",
+                        "unknown entity concept",
+                        "unknown config key",
+                        "unknown enum concept",
+                        "non-empty 'location'",
+                        "must be [field, type, desc]",
+                        "unknown entity ref 'missing_step_entity'",
+                    ),
                 ),
                 ("cross.json", bad_cross, ("crosses node 'order_draft'",)),
             ):

@@ -333,12 +333,14 @@ def render_logic_explainers(explainers, configs_map=None):
         '<div class="logic-backdrop" id="logic-backdrop" aria-hidden="true">'
         '<div class="logic-modal" role="dialog" aria-modal="true" aria-label="核心逻辑白话解读">'
         '<div class="logic-head">'
+        '<div class="logic-head-top">'
         '<div>'
-        f'<div class="logic-kicker">DEEP LOGIC EXPLAINER · 白话拆解画布背后的 {n_tabs} 个关键隐形机制</div>'
-        '<h2 class="logic-title">核心逻辑解读（为什么这样设计 · 实例一步步走通）</h2>'
+        f'<div class="logic-kicker">DEEP LOGIC EXPLAINER · {n_tabs} 个核心机制速览</div>'
+        '<h2 class="logic-title">核心逻辑解读</h2>'
+        '</div>'
+        '<button class="btn-close" id="btn-close-logic" title="关闭 (Esc)">✕</button>'
         '</div>'
         f'<div class="logic-tabs" id="logic-tabs">{"".join(tabs_html)}</div>'
-        '<button class="btn-close" id="btn-close-logic" title="关闭 (Esc)">✕</button>'
         '</div>'
         f'<div class="logic-body">{"".join(panels_html)}</div>'
         '</div></div>'
@@ -498,6 +500,17 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
             services_map[s["id"]] = s
         svg_parts.append('  </g>')
 
+    # Determine mainline nodes (explicit mainline=true, else auto non-config top-level nodes)
+    has_explicit_mainline = any("mainline" in n for n in nodes_list)
+    mainline_node_ids = set()
+    for n in nodes_list:
+        if has_explicit_mainline:
+            if n.get("mainline"):
+                mainline_node_ids.add(n["id"])
+        else:
+            if n.get("kind") != "config":
+                mainline_node_ids.add(n["id"])
+
     # 3. Edges (rounded Bezier + 16px hit target + clickable label)
     edges_map = {}
     edge_labels_svg = []
@@ -509,8 +522,10 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
         color = e.get("color", "#64748b")
         marker = "url(#arr-orange)" if color == "#ea580c" else ("url(#arr-teal)" if color == "#0891b2" else "url(#arr)")
         dash = ' stroke-dasharray="5 4"' if e.get("dashed") else ""
+        is_ml_edge = e.get("mainline") if "mainline" in e else (e["from"] in mainline_node_ids and e["to"] in mainline_node_ids and not e.get("dashed"))
+        ml_edge_cls = " is-mainline" if is_ml_edge else ""
         svg_parts.append(
-            f'  <g class="edge-group" data-edge-id="{esc(e["id"])}">'
+            f'  <g class="edge-group{ml_edge_cls}" data-edge-id="{esc(e["id"])}">'
             f'<path class="edge-hit" d="{d_path}" fill="none" stroke="transparent" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>'
             f'<path class="edge-line" d="{d_path}" fill="none" stroke="{color}" stroke-width="1.6"{dash} stroke-linecap="round" stroke-linejoin="round" marker-end="{marker}"/>'
             f'</g>'
@@ -519,7 +534,7 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
             lx, ly = e.get("labelPos") or best_label_pos(pts)
             lw = max(56, int(est_text_width(e["label"], 10.5) + 18))
             edge_labels_svg.append(
-                f'  <g class="edge-label-btn" data-edge-id="{esc(e["id"])}">'
+                f'  <g class="edge-label-btn{ml_edge_cls}" data-edge-id="{esc(e["id"])}">'
                 f'<rect x="{lx - lw / 2:.1f}" y="{ly - 10:.1f}" width="{lw}" height="20" rx="6" fill="#ffffff" stroke="{color}" stroke-width="1"/>'
                 f'<text x="{lx:.1f}" y="{ly + 4:.1f}" font-size="10.5" font-weight="600" fill="{color}" text-anchor="middle">{esc(e["label"])}</text>'
                 f'</g>'
@@ -543,7 +558,12 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
         x, y, w, h = n["x"], n["y"], n["w"], n["h"]
         rx = 14 if n.get("container") or n.get("kind") == "hub" or is_ms else 11
         sw = 2.2 if is_ms else (2 if n.get("kind") == "hub" else 1.6)
-        cls = "node milestone" if is_ms else "node"
+        cls_parts = ["node"]
+        if is_ms:
+            cls_parts.append("milestone")
+        if n["id"] in mainline_node_ids:
+            cls_parts.append("is-mainline")
+        cls = " ".join(cls_parts)
         if n.get("container"):
             sub_txt = f'<text x="{x + w / 2:.1f}" y="{y + 38}" font-size="9.8" font-weight="600" fill="{st["subFg"]}" text-anchor="middle">{esc(n["subtitle"])}</text>' if n.get("subtitle") else ""
             svg_parts.append(
@@ -573,11 +593,17 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
 
     svg_parts.extend(edge_labels_svg)
 
-    # 5. Optional Node Quick Config + Enum corner icons (default-hidden via CSS, toggled by top-bar button)
+    # 5. Optional Node Quick Entity + Config + Enum corner icons (default-hidden via CSS, toggled by top-bar button)
+    entity_ids_set = {c["id"] for c in concepts_list if c.get("cat") == "entity" and c.get("id")}
     enum_ids_set = {c["id"] for c in concepts_list if c.get("cat") == "enum" and c.get("id")}
     node_quick_map = {}
     for n in nodes_list:
         nid = n["id"]
+        # Entities: explicit quickEntities[] first, else auto-derive from linked entity concepts
+        if "quickEntities" in n:
+            ents = [e for e in (n.get("quickEntities") or []) if e in entity_ids_set]
+        else:
+            ents = [c["id"] for c in concepts_list if c.get("cat") == "entity" and nid in (c.get("nodes") or [])]
         # Configs: explicit quickConfigs[] first, else auto-derive from node configRef/configRefs + linked config concepts
         if "quickConfigs" in n:
             cfgs = [k for k in (n.get("quickConfigs") or []) if k in configs_map]
@@ -598,10 +624,11 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
             enms = [e for e in (n.get("quickEnums") or []) if e in enum_ids_set]
         else:
             enms = [c["id"] for c in concepts_list if c.get("cat") == "enum" and nid in (c.get("nodes") or [])]
+        ents = list(dict.fromkeys(ents))
         cfgs = list(dict.fromkeys(cfgs))
         enms = list(dict.fromkeys(enms))
-        if cfgs or enms:
-            node_quick_map[nid] = {"configs": cfgs, "enums": enms}
+        if ents or cfgs or enms:
+            node_quick_map[nid] = {"entities": ents, "configs": cfgs, "enums": enms}
 
     if node_quick_map:
         # Single unified quick icon per node is lazy-rendered on first toggle click via <use href="#ico-nq"/>
@@ -629,9 +656,14 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
     tpl = tpl_path.read_text(encoding="utf-8")
 
     logic_btn_html, logic_modal_html = render_logic_explainers(logic_explainers, configs_map)
+    mainline_toggle_btn = (
+        '<button class="btn" id="btn-toggle-mainline" '
+        'title="只高亮核心业务主线，淡化配置表与辅助节点，快速理清主流程">仅看主线</button>'
+        if len(mainline_node_ids) < len(nodes_list) else ""
+    )
     quick_toggle_btn = (
         '<button class="btn" id="btn-toggle-quick-icons" '
-        'title="显隐节点右上角配置/枚举快捷图标（默认隐藏保持画布清爽）">快捷图标</button>'
+        'title="显隐节点右上角实体/配置/枚举快捷图标（默认隐藏保持画布清爽）">快捷图标</button>'
         if node_quick_map else ""
     )
 
@@ -659,6 +691,7 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
 
     replacements = {
         "__TITLE__": esc(meta.get("title", "Flow Atlas")),
+        "__MAINLINE_BTN__": mainline_toggle_btn,
         "__LOGIC_BTN__": logic_btn_html,
         "__QUICK_TOGGLE_BTN__": quick_toggle_btn,
         "__SUBTITLE__": esc(meta.get("subtitle", "实体 · 配置 · ID · 流程全景视图")),

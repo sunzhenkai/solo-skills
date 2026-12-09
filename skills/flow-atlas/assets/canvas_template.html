@@ -37,6 +37,13 @@ svg{display:block; user-select:none}
 .has-concept-filter .node.concept-hit{opacity:1}
 .has-concept-filter .node.concept-hit rect.box{stroke:#d97706 !important; stroke-width:3 !important; filter:drop-shadow(0 0 12px rgba(217,119,6,.45))}
 
+/* Mainline-only focus mode */
+#flow-svg.mainline-only .node:not(.is-mainline){opacity:0.11; pointer-events:none}
+#flow-svg.mainline-only .edge-group:not(.is-mainline),
+#flow-svg.mainline-only .edge-label-btn:not(.is-mainline){opacity:0.08; pointer-events:none}
+#flow-svg.mainline-only .node.is-mainline rect.box{filter:drop-shadow(0 3px 10px rgba(37,99,235,.15))}
+#flow-svg.mainline-only #node-quick-icons .nq-btn:not(.is-mainline){opacity:0.1; pointer-events:none}
+
 /* Edges */
 .edge-group{cursor:pointer}
 .edge-group .edge-line{transition:stroke .15s, stroke-width .15s, filter .15s}
@@ -80,7 +87,7 @@ svg{display:block; user-select:none}
 .stat-pill.active{background:#1d4ed8; border-color:#1d4ed8; color:#fff}
 .stat-pill span{opacity:.8; font-weight:500; margin-left:2px}
 
-.combo-wrap{position:relative; width:240px}
+.combo-wrap{position:relative; width:200px}
 .combo-input{
   width:100%; border:1px solid #cbd5e1; border-radius:9px;
   padding:5px 26px 5px 10px; font-size:12px; color:var(--ink); background:#fff; outline:none;
@@ -210,8 +217,8 @@ svg{display:block; user-select:none}
 }
 .modal-backdrop.open{opacity:1; pointer-events:auto}
 .modal{
-  width:min(1140px, 92vw); height:min(86vh, 840px);
-  background:#fff; border-radius:18px; border:1px solid #e2e8f0;
+  width:min(1400px, 95vw); height:min(92vh, 940px);
+  background:#fff; border-radius:16px; border:1px solid #e2e8f0;
   box-shadow:0 24px 64px rgba(15,23,42,0.22);
   display:flex; flex-direction:column; overflow:hidden;
   transform:translateY(10px) scale(.985); transition:transform .18s ease;
@@ -220,8 +227,19 @@ svg{display:block; user-select:none}
 
 .modal-header{
   display:flex; align-items:center; justify-content:space-between; gap:12px;
-  padding:16px 22px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
+  padding:13px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
 }
+.modal-tabs{
+  display:none; align-items:center; gap:7px; padding:8px 20px;
+  border-bottom:1px solid #e2e8f0; background:#fff; flex-wrap:wrap; flex-shrink:0;
+}
+.modal-tabs.show{display:flex}
+.modal-tab-panel{
+  display:none; flex:1; min-height:0; overflow-y:auto;
+  padding:16px 22px; background:#fafcff;
+}
+.modal.tab-mode .modal-body{display:none}
+.modal.tab-mode .modal-tab-panel{display:block}
 .modal-title-group{display:flex; flex-direction:column; gap:4px; min-width:0}
 .modal-badges{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
 .badge{font-size:11px; font-weight:700; padding:2px 8px; border-radius:6px}
@@ -286,6 +304,32 @@ svg{display:block; user-select:none}
 .mf-arrow{text-align:center; font-size:11px; color:#94a3b8; line-height:1}
 .mf-step-row{display:flex; align-items:flex-start; justify-content:space-between; gap:8px}
 .mf-step-main{flex:1; min-width:0}
+.mf-uses{
+  display:flex; flex-direction:column; gap:4px;
+  margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0;
+}
+.mf-use-row{
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  font-size:11.5px; line-height:1.45; color:var(--ink2);
+}
+.mf-use-pill{
+  display:inline-flex; align-items:center; gap:3px;
+  font-family:var(--mono); font-size:11px; font-weight:700;
+  padding:1px 7px; border-radius:6px; border:1px solid transparent;
+  cursor:pointer; transition:all .13s; white-space:nowrap;
+}
+.mf-use-pill.entity{background:#eff6ff; border-color:#93c5fd; color:#1d4ed8}
+.mf-use-pill.entity:hover{background:#2563eb; border-color:#2563eb; color:#fff}
+.mf-use-pill.config{background:#fffbeb; border-color:#fcd34d; color:#b45309}
+.mf-use-pill.config:hover{background:#d97706; border-color:#d97706; color:#fff}
+.mf-use-pill.enum{background:#f0fdfa; border-color:#5eead4; color:#0f766e}
+.mf-use-pill.enum:hover{background:#0f766e; border-color:#0f766e; color:#fff}
+.mf-use-op{
+  font-size:10.2px; font-weight:700; padding:0 5px; border-radius:4px;
+  background:#e2e8f0; color:#334155; white-space:nowrap;
+}
+.mf-use-note{color:#475569; font-size:11.5px}
+.q-focus-flash{outline:2px solid #2563eb; outline-offset:2px; border-radius:11px}
 .mf-sample-btn{
   flex-shrink:0; display:inline-flex; align-items:center; gap:4px;
   border:1px solid #93c5fd; background:#eff6ff; color:#1d4ed8;
@@ -459,9 +503,10 @@ svg{display:block; user-select:none}
 }
 .logic-backdrop.open .logic-modal{transform:translateY(0) scale(1)}
 .logic-head{
-  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+  display:flex; flex-direction:column; gap:10px;
   padding:14px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
 }
+.logic-head-top{display:flex; align-items:flex-start; justify-content:space-between; gap:12px}
 .logic-kicker{font-family:var(--mono); font-size:10.5px; font-weight:700; color:#4f46e5; letter-spacing:.04em}
 .logic-title{font-size:16px; font-weight:700; color:var(--ink); margin-top:2px}
 .logic-tabs{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
@@ -549,6 +594,23 @@ svg{display:block; user-select:none}
   padding:1px 5px; border-radius:4px; color:#0f172a;
 }
 
+@media (max-width: 1680px){
+  .hud-title{max-width:225px; padding:8px 12px}
+  .hud-title h1{font-size:14px}
+  .hud-index{gap:5px; padding:5px 8px}
+  .stat-pill{padding:3px 7px; font-size:11px}
+  .combo-wrap{width:168px}
+  .hud-tools{gap:3px; padding:5px 7px}
+  .btn{padding:4px 7px; font-size:11.5px}
+  .btn-logic{padding:4px 8px; font-size:11.5px}
+  .zoom-val{min-width:34px; font-size:11px}
+}
+@media (max-width: 1520px){
+  .hud-title .sub{display:none}
+  .hud-title{max-width:210px}
+  .stat-pills{display:none}
+  .combo-wrap{width:220px}
+}
 @media (max-width: 960px){
   .l-steps, .l-steps.cols-3, .l-steps.cols-2, .l-board, .l-board.cols-2, .l-myths{grid-template-columns:1fr}
   .modal-body{grid-template-columns:1fr}
@@ -567,55 +629,71 @@ svg{display:block; user-select:none}
   display:inline-flex; align-items:center; gap:4px; border-radius:7px; padding:3px 8px;
   font-size:11px; font-weight:700; cursor:pointer; transition:all .14s; border:1px solid transparent;
 }
+.mini-qbtn.ent{background:#eff6ff; border-color:#93c5fd; color:#1d4ed8}
+.mini-qbtn.ent:hover{background:#dbeafe; border-color:#2563eb}
 .mini-qbtn.cfg{background:#fffbeb; border-color:#fcd34d; color:#b45309}
 .mini-qbtn.cfg:hover{background:#fef3c7; border-color:#d97706}
 .mini-qbtn.enm{background:#f0fdfa; border-color:#5eead4; color:#0f766e}
 .mini-qbtn.enm:hover{background:#ccfbf1; border-color:#0d9488}
 
-/* Quick Config & Enum Modal */
-.quick-backdrop{
-  position:fixed; inset:0; z-index:115;
-  background:rgba(15,23,42,0.44); backdrop-filter:blur(4px);
-  display:flex; align-items:center; justify-content:center;
-  opacity:0; pointer-events:none; transition:opacity .16s ease;
-}
-.quick-backdrop.open{opacity:1; pointer-events:auto}
-.quick-modal{
-  width:min(980px, 92vw); max-height:86vh;
-  background:#fff; border-radius:18px; border:1px solid #e2e8f0;
-  box-shadow:0 24px 64px rgba(15,23,42,0.24);
-  display:flex; flex-direction:column; overflow:hidden;
-  transform:translateY(10px) scale(.985); transition:transform .16s ease;
-}
-.quick-backdrop.open .quick-modal{transform:translateY(0) scale(1)}
-.quick-head{
-  padding:14px 20px; border-bottom:1px solid #e2e8f0; background:#f8fafc;
-  display:flex; align-items:center; justify-content:space-between; gap:12px;
-}
-.quick-title-wrap{min-width:0; display:flex; flex-direction:column; gap:3px}
-.quick-title{font-family:var(--mono); font-size:15.5px; font-weight:800; color:var(--ink)}
-.quick-sub{font-size:12px; color:var(--muted)}
-.quick-tabs{
-  display:flex; align-items:center; gap:8px; padding:10px 20px;
-  border-bottom:1px solid #e2e8f0; background:#fff; flex-wrap:wrap;
-}
+/* Unified Modal Tabs & Entity/Config/Enum Cards */
 .qtab{
-  display:inline-flex; align-items:center; gap:6px;
+  display:inline-flex; align-items:center; gap:5px;
   border:1px solid #cbd5e1; background:#f8fafc; color:var(--ink2);
-  border-radius:10px; padding:6px 13px; font-size:12.5px; font-weight:700;
+  border-radius:8px; padding:5px 12px; font-size:12px; font-weight:700;
   cursor:pointer; transition:all .14s;
 }
 .qtab:hover{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
+.qtab.active.dtl{background:#0f172a; border-color:#0f172a; color:#fff}
+.qtab.active.ent{background:#2563eb; border-color:#2563eb; color:#fff}
 .qtab.active.cfg{background:#d97706; border-color:#d97706; color:#fff}
 .qtab.active.enm{background:#0f766e; border-color:#0f766e; color:#fff}
-.quick-body{flex:1; min-height:0; overflow-y:auto; padding:16px 20px; background:#fafcff}
-.q-enum-card{
-  background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:13px 15px;
-  margin-bottom:12px; box-shadow:0 2px 6px rgba(15,23,42,0.03);
+.q-enum-card, .q-ent-card{
+  background:#fff; border:1px solid #e2e8f0; border-radius:11px; padding:12px 14px;
+  margin-bottom:10px; box-shadow:0 1px 4px rgba(15,23,42,0.03);
 }
-.q-enum-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap}
+.q-enum-card:last-child, .q-ent-card:last-child{margin-bottom:0}
+.q-enum-head, .q-ent-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap}
 .q-enum-name{font-family:var(--mono); font-size:14px; font-weight:800; color:#0f766e}
-.q-enum-alias{font-family:var(--mono); font-size:11.5px; color:#64748b; margin-left:6px}
+.q-ent-name{font-family:var(--mono); font-size:14px; font-weight:800; color:#1d4ed8}
+.q-enum-alias, .q-ent-alias{font-family:var(--mono); font-size:11.5px; color:#64748b; margin-left:6px}
+.q-ent-summary{font-size:12.5px; line-height:1.5; color:var(--ink2); margin-bottom:9px}
+.q-ent-sec-lbl{font-size:10.8px; font-weight:700; color:var(--muted); letter-spacing:.03em; margin:9px 0 5px}
+.q-loc-list{display:flex; flex-direction:column; gap:5px; margin-bottom:8px}
+.q-loc-row{
+  display:flex; align-items:center; gap:7px; flex-wrap:wrap;
+  background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
+  padding:5px 9px; font-size:12px; line-height:1.45; color:var(--ink2);
+}
+.q-loc-path{font-family:var(--mono); font-size:11.5px; font-weight:600; color:#0f172a; word-break:break-word}
+.q-loc-pk{font-family:var(--mono); font-size:11px; color:#475569; background:#fff; border:1px solid #e2e8f0; padding:1px 6px; border-radius:5px}
+.q-loc-sync{font-size:11.5px; color:#64748b; margin-left:auto}
+.q-field-wrap{overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px; background:#fff; margin-bottom:8px}
+.q-field-table{width:100%; border-collapse:collapse; font-size:12px}
+.q-field-table th, .q-field-table td{border-bottom:1px solid #f1f5f9; padding:5px 9px; text-align:left; vertical-align:top; line-height:1.45}
+.q-field-table tr:last-child td{border-bottom:none}
+.q-field-table th{background:#f8fafc; font-weight:700; color:var(--muted); font-size:11px; white-space:nowrap}
+.q-field-name{font-family:var(--mono); font-size:11.5px; font-weight:700; color:#0f172a; white-space:nowrap}
+.q-field-type{font-family:var(--mono); font-size:11px; color:#2563eb; white-space:nowrap}
+.q-layer-pill{
+  display:inline-block; font-size:10.5px; font-weight:700; padding:1px 7px;
+  border-radius:5px; white-space:nowrap; background:#e2e8f0; color:#334155;
+}
+.q-layer-pill.mysql{background:#dbeafe; color:#1d4ed8}
+.q-layer-pill.mongo{background:#dcfce7; color:#15803d}
+.q-layer-pill.doris{background:#f3e8ff; color:#7e22ce}
+.q-layer-pill.mem{background:#e0e7ff; color:#3730a3}
+.q-layer-pill.cdn{background:#ffedd5; color:#c2410c}
+.flow-nav-row{display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:2px}
+.flow-nav-chip{
+  border:1px solid #cbd5e1; background:#fff; color:var(--ink2);
+  border-radius:7px; padding:2px 8px; font-size:11px; font-weight:600;
+  cursor:pointer; transition:all .13s; white-space:nowrap;
+}
+.flow-nav-chip:hover{border-color:#2563eb; background:#eff6ff; color:#1d4ed8}
+.flow-nav-chip.next{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
+.flow-nav-chip.next:hover{background:#2563eb; border-color:#2563eb; color:#fff}
+.flow-nav-lbl{font-size:10.5px; font-weight:700; color:var(--muted)}
 </style>
 </head>
 <body>
@@ -640,6 +718,7 @@ svg{display:block; user-select:none}
   <span class="zoom-val" id="zoom-val">100%</span>
   <button class="btn" id="btn-zoom-in" title="放大">＋</button>
   <button class="btn" id="btn-fit">全图</button>
+  __MAINLINE_BTN__
   __LOGIC_BTN__
   __QUICK_TOGGLE_BTN__
   <button class="btn toggle-active" id="btn-toggle-services" title="显示或隐藏服务/模块虚线边界">隐藏服务</button>
@@ -682,25 +761,8 @@ svg{display:block; user-select:none}
   <div class="mini-body" id="mini-body" title="点击放大为完整弹窗"></div>
 </div>
 
-<div class="quick-backdrop" id="quick-backdrop" aria-hidden="true">
-  <div class="quick-modal" role="dialog" aria-modal="true">
-    <div class="quick-head">
-      <div class="quick-title-wrap">
-        <div class="quick-title" id="quick-title"></div>
-        <div class="quick-sub" id="quick-sub"></div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn" id="quick-open-node">节点完整详情 ↗</button>
-        <button class="btn-close" id="quick-close" title="关闭 (Esc)">✕</button>
-      </div>
-    </div>
-    <div class="quick-tabs" id="quick-tabs"></div>
-    <div class="quick-body" id="quick-body"></div>
-  </div>
-</div>
-
 <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
-  <div class="modal" role="dialog" aria-modal="true">
+  <div class="modal" id="detail-modal" role="dialog" aria-modal="true">
     <div class="modal-header">
       <div class="modal-title-group">
         <div class="modal-badges">
@@ -715,10 +777,12 @@ svg{display:block; user-select:none}
         <button class="btn-close" id="btn-close-modal" title="关闭 (Esc)">✕</button>
       </div>
     </div>
+    <div class="modal-tabs" id="modal-tabs"></div>
     <div class="modal-body">
       <div class="modal-col modal-col-left" id="col-left"></div>
       <div class="modal-col modal-col-right" id="col-right"></div>
     </div>
+    <div class="modal-tab-panel" id="modal-tab-panel"></div>
   </div>
 </div>
 
@@ -751,6 +815,9 @@ const edgeLabels = Array.from(document.querySelectorAll(".edge-label-btn"));
 const svcBadges = Array.from(document.querySelectorAll(".svc-badge"));
 
 const backdrop = document.getElementById("modal-backdrop");
+const detailModalEl = document.getElementById("detail-modal");
+const modalTabsEl = document.getElementById("modal-tabs");
+const modalTabPanelEl = document.getElementById("modal-tab-panel");
 const colLeft = document.getElementById("col-left");
 const colRight = document.getElementById("col-right");
 const dLane = document.getElementById("d-lane");
@@ -966,24 +1033,24 @@ function updateBackBtn(){
   backBtn.classList.toggle("show", historyStack.length > 0);
 }
 
-function navigateTo(type, id, pushHistory = true){
+function navigateTo(type, id, pushHistory = true, tab = "detail"){
   if(pushHistory && currentView && (currentView.type !== type || currentView.id !== id)){
-    historyStack.push(currentView);
+    historyStack.push({ ...currentView });
     if(historyStack.length > 25) historyStack.shift();
   }
-  currentView = { type, id };
+  currentView = { type, id, tab: type === "node" ? (tab || "detail") : "detail" };
   updateBackBtn();
   if(type === "concept") renderConceptModal(id);
   else if(type === "edge") renderEdgeModal(id);
   else if(type === "service") renderServiceModal(id);
-  else renderNodeModal(id);
+  else renderNodeModal(id, currentView.tab);
 }
 
 backBtn.addEventListener("click", () => {
   if(!historyStack.length) return;
   const prev = historyStack.pop();
   updateBackBtn();
-  navigateTo(prev.type, prev.id, false);
+  navigateTo(prev.type, prev.id, false, prev.tab || "detail");
 });
 
 function clearConceptHighlight(){
@@ -1049,8 +1116,34 @@ function renderFlowSection(title, flow, pseudocode){
         <div class="mf-smp-stack">${blocksHtml}</div>
       </div>`;
     }
+    let usesHtml = "";
+    if(Array.isArray(item.uses) && item.uses.length){
+      const rows = item.uses.map(u => {
+        const k = u.kind || "entity";
+        const ref = u.ref || "";
+        const ico = k === "config" ? "⚙" : (k === "enum" ? "☰" : "◫");
+        let label = u.label || ref;
+        if(!u.label){
+          if(k === "config"){
+            const entry = CONFIG_STORE[ref];
+            const cObj = CONCEPTS.find(c => c.id === ref);
+            label = entry ? ref : (cObj ? cObj.name : ref);
+          } else {
+            const cObj = CONCEPTS.find(c => c.id === ref);
+            if(cObj) label = cObj.name;
+          }
+        }
+        const opHtml = u.op ? `<span class="mf-use-op">${escHtml(u.op)}</span>` : "";
+        const noteHtml = u.note ? `<span class="mf-use-note">${linkifyText(u.note)}</span>` : "";
+        return `<div class="mf-use-row">
+          <button type="button" class="mf-use-pill ${escHtml(k)}" onclick="openStepUse('${escHtml(k)}','${escHtml(ref)}')" title="点击查看该${k === "config" ? "配置" : (k === "enum" ? "枚举" : "实体")}定义">${ico} ${escHtml(label)}</button>
+          ${opHtml}${noteHtml}
+        </div>`;
+      }).join("");
+      usesHtml = `<div class="mf-uses">${rows}</div>`;
+    }
     const arrow = (depth === 0 && nextDepth === 0) ? `<div class="mf-arrow">↓</div>` : "";
-    return `<div class="mf-step depth-${depth}"><div class="mf-step-row"><div class="mf-step-main">${prefix}${tagHtml}${linkifyText(item.text || "")}</div>${sampleBtn}</div>${sampleBox}</div>${arrow}`;
+    return `<div class="mf-step depth-${depth}"><div class="mf-step-row"><div class="mf-step-main">${prefix}${tagHtml}${linkifyText(item.text || "")}</div>${sampleBtn}</div>${usesHtml}${sampleBox}</div>${arrow}`;
   }).join("");
 
   if(pseudocode){
@@ -1083,8 +1176,36 @@ window.toggleStepSample = function(smpId, btn){
   if(btn) btn.classList.toggle("open", open);
 };
 
+window.openStepUse = function(kind, ref){
+  if(currentView && currentView.type === "node"){
+    const nid = currentView.id;
+    const qm = NODE_QUICK_MAP[nid] || { entities: [], configs: [], enums: [] };
+    if(kind === "entity" && (qm.entities || []).includes(ref)){
+      activateNodeModalTab(nid, "entity", ref);
+      return;
+    }
+    if(kind === "config" && (qm.configs || []).includes(ref)){
+      activateNodeModalTab(nid, "config", ref);
+      return;
+    }
+    if(kind === "enum" && (qm.enums || []).includes(ref)){
+      activateNodeModalTab(nid, "enum", ref);
+      return;
+    }
+  }
+  if(kind === "config"){
+    const byId = CONCEPTS.find(c => c.id === ref);
+    if(byId){ navigateTo("concept", byId.id); return; }
+    const byRef = CONCEPTS.find(c => c.configRef === ref || (Array.isArray(c.configRefs) && c.configRefs.includes(ref)));
+    if(byRef){ navigateTo("concept", byRef.id); return; }
+  }
+  const cObj = CONCEPTS.find(c => c.id === ref);
+  if(cObj) navigateTo("concept", cObj.id);
+};
+
 function openModalShell(){
   if(typeof closeLogicModal === "function") closeLogicModal();
+  if(typeof closeQuickModal === "function") closeQuickModal();
   colLeft.scrollTop = 0;
   colRight.scrollTop = 0;
   backdrop.classList.add("open");
@@ -1242,24 +1363,58 @@ function hydrateOpenFolds(root){
   root.querySelectorAll("details.cfg-fold[open]").forEach(el => hydrateCfgFold(el));
 }
 
-function renderRelatedCardsHtml(list, title = "涉及的实体 / 配置 / ID / 枚举 / 转换"){
+function getNodeNeighbors(nid){
+  const prev = [], next = [];
+  Object.values(EDGES).forEach(e => {
+    if(e.to === nid && e.from && NODES[e.from] && !prev.includes(e.from)) prev.push(e.from);
+    if(e.from === nid && e.to && NODES[e.to] && !next.includes(e.to)) next.push(e.to);
+  });
+  return { prev, next };
+}
+
+function renderFlowNavHtml(nid, mode = "modal"){
+  const { prev, next } = getNodeNeighbors(nid);
+  if(!prev.length && !next.length) return "";
+  const fn = mode === "overview" ? "stepOverviewNode" : "navigateToNodeStep";
+  const parts = [];
+  if(prev.length){
+    parts.push(`<span class="flow-nav-lbl">上游</span>` + prev.slice(0, 3).map(pid =>
+      `<button type="button" class="flow-nav-chip" onclick="event.stopPropagation();${fn}('${pid}')">← ${escHtml(NODES[pid].entity)}</button>`
+    ).join(""));
+  }
+  if(next.length){
+    parts.push(`<span class="flow-nav-lbl">下游</span>` + next.slice(0, 3).map(tid =>
+      `<button type="button" class="flow-nav-chip next" onclick="event.stopPropagation();${fn}('${tid}')">${escHtml(NODES[tid].entity)} →</button>`
+    ).join(""));
+  }
+  return `<div class="flow-nav-row">${parts.join("")}</div>`;
+}
+
+window.stepOverviewNode = function(nid){
+  showOverviewCard("node", nid);
+};
+window.navigateToNodeStep = function(nid){
+  navigateTo("node", nid);
+};
+
+function renderRelatedCardsHtml(list, title = "关联实体 / 配置 / ID / 枚举"){
   if(!list.length){
     return `<div class="sec"><div class="sec-label">${title}</div><div class="sec-val" style="color:var(--muted)">暂无额外关联概念</div></div>`;
   }
   const cards = list.map(c => {
     const cfg = CAT_CONFIG[c.cat] || { label: c.cat, bg: "#e2e8f0", fg: "#334155" };
     const codeHtml = renderCodeOrConfigsHtml(c, { compact: true, codeTitle: c.name });
+    const summaryText = c.plain || c.desc || "";
     return `<div class="rel-card">
       <div class="rel-head">
         <button class="rel-title-btn" onclick="navigateTo('concept','${c.id}')">
           <span class="rel-cat" style="background:${cfg.bg};color:${cfg.fg}">${escHtml(cfg.label)}</span>
           <span>${escHtml(c.name)}</span>
         </button>
-        <button class="rel-hl-btn" onclick="highlightAndClose('${c.id}')">画布高亮 (${(c.nodes || []).length})</button>
+        <button class="rel-hl-btn" onclick="highlightAndClose('${c.id}')">高亮 (${(c.nodes || []).length})</button>
       </div>
-      ${renderPlainBox(c.plain, true)}
       ${c.fromTo ? `<div class="tr-route">${escHtml(c.fromTo)}</div>` : ""}
-      <div class="rel-desc">${linkifyText(c.desc || "")}</div>
+      ${summaryText ? `<div class="rel-desc">${linkifyText(summaryText)}</div>` : ""}
       ${c.why ? `<div class="tr-why"><strong>演进原因：</strong>${escHtml(c.why)}</div>` : ""}
       ${codeHtml}
       ${c.values ? `<table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${c.values.map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${escHtml(v[2])}</td></tr>`).join("")}</tbody></table>` : ""}
@@ -1293,9 +1448,16 @@ function highlightServiceAndClose(svcId){
   highlightNodes(s.nodes || [], s.name);
 }
 
-function renderNodeModal(id){
+function resetModalTabs(){
+  if(detailModalEl) detailModalEl.classList.remove("tab-mode");
+  if(modalTabsEl){ modalTabsEl.classList.remove("show"); modalTabsEl.innerHTML = ""; }
+  if(modalTabPanelEl){ modalTabPanelEl.innerHTML = ""; modalTabPanelEl.scrollTop = 0; }
+}
+
+function renderNodeModal(id, activeTab = "detail"){
   const info = NODES[id];
   if(!info) return;
+  closeOverviewCard();
   clearActiveVisuals();
   nodes.forEach(x => x.classList.toggle("active", x.dataset.id === id));
 
@@ -1306,17 +1468,30 @@ function renderNodeModal(id){
   dName.textContent = info.name || "";
 
   let left = "";
+  const navHtml = renderFlowNavHtml(id, "modal");
+  if(navHtml) left += `<div class="sec">${navHtml}</div>`;
   if(info.plain) left += renderPlainBox(info.plain);
-  if(info.source) left += `<div class="sec"><div class="sec-label">事实源 / 代码位置</div><div class="sec-val"><code>${escHtml(info.source)}</code></div></div>`;
-  if(info.desc) left += `<div class="sec"><div class="sec-label">核心职责与说明</div><div class="sec-val">${linkifyText(info.desc)}</div></div>`;
+  if(info.source) left += `<div class="sec"><div class="sec-label">代码 / 表位置</div><div class="sec-val"><code>${escHtml(info.source)}</code></div></div>`;
+  const hasFlow = Boolean(info.flow && info.flow.length);
+  if(hasFlow){
+    left += renderFlowSection("处理步骤", info.flow, info.pseudocode || "");
+  } else {
+    const qmNode = NODE_QUICK_MAP[id];
+    if(qmNode && qmNode.entities && qmNode.entities.length){
+      const entObjs = qmNode.entities.map(eid => CONCEPTS.find(c => c.id === eid)).filter(c => c && Array.isArray(c.storage) && c.storage.length);
+      if(entObjs.length){
+        left += `<div class="sec"><div class="sec-label">关联实体保存位置</div>${entObjs.map(c =>
+          `<div style="margin-bottom:6px"><div style="font-family:var(--mono);font-size:12px;font-weight:700;color:#1d4ed8;margin-bottom:3px">${escHtml(c.name)}</div>${renderStorageTableHtml(c.storage, c.source)}</div>`
+        ).join("")}</div>`;
+      }
+    }
+  }
+  if(info.desc && info.desc !== info.plain) left += `<div class="sec"><div class="sec-label">核心职责</div><div class="sec-val">${linkifyText(info.desc)}</div></div>`;
   if(info.inputs || info.outputs){
     left += `<div class="sec"><div class="sec-label">上下游流向</div><div class="sec-val">`;
     if(info.inputs) left += `<div><strong>输入：</strong>${linkifyText(info.inputs)}</div>`;
     if(info.outputs) left += `<div><strong>输出：</strong>${linkifyText(info.outputs)}</div>`;
     left += `</div></div>`;
-  }
-  if(info.flow && info.flow.length){
-    left += renderFlowSection("处理步骤", info.flow, info.pseudocode || "");
   }
   if(info.details && info.details.length){
     left += `<div class="sec"><div class="sec-label">补充细节</div><ul class="sec-list">${info.details.map(d => `<li>${linkifyText(d)}</li>`).join("")}</ul></div>`;
@@ -1333,12 +1508,14 @@ function renderNodeModal(id){
   colLeft.innerHTML = left;
   colRight.innerHTML = right;
   hydrateOpenFolds(colRight);
+  setupNodeModalTabs(id, activeTab || "detail");
   openModalShell();
 }
 
 function renderEdgeModal(eid){
   const info = EDGES[eid];
   if(!info) return;
+  resetModalTabs();
   clearActiveVisuals();
   edgeGroups.forEach(g => g.classList.toggle("active-edge", g.dataset.edgeId === eid));
 
@@ -1373,6 +1550,7 @@ function renderEdgeModal(eid){
 function renderServiceModal(svcId){
   const s = SERVICES[svcId];
   if(!s) return;
+  resetModalTabs();
   clearActiveVisuals();
   const g = document.querySelector(`.svc-group[data-svc-id="${svcId}"]`);
   if(g) g.classList.add("active-svc");
@@ -1415,6 +1593,7 @@ function renderServiceModal(svcId){
 function renderConceptModal(cid){
   const c = CONCEPTS.find(x => x.id === cid);
   if(!c){ clearConceptHighlight(); return; }
+  resetModalTabs();
   clearActiveVisuals();
   svgRoot.classList.add("has-concept-filter");
   nodes.forEach(n => n.classList.toggle("concept-hit", (c.nodes || []).includes(n.dataset.id)));
@@ -1430,7 +1609,13 @@ function renderConceptModal(cid){
   let left = "";
   if(c.plain) left += renderPlainBox(c.plain);
   if(c.alias) left += `<div class="sec"><div class="sec-label">原代码 / 表字段别名</div><div class="sec-val"><code>${escHtml(c.alias)}</code></div></div>`;
-  if(c.source) left += `<div class="sec"><div class="sec-label">事实源 / 源码位置</div><div class="sec-val"><code>${escHtml(c.source)}</code></div></div>`;
+  if(c.source) left += `<div class="sec"><div class="sec-label">代码 / 表位置</div><div class="sec-val"><code>${escHtml(c.source)}</code></div></div>`;
+  if(Array.isArray(c.storage) && c.storage.length){
+    left += `<div class="sec"><div class="sec-label">保存位置</div>${renderStorageTableHtml(c.storage, c.source)}</div>`;
+  }
+  if(Array.isArray(c.fields) && c.fields.length){
+    left += `<div class="sec"><div class="sec-label">核心字段</div>${renderEntityFieldsHtml(c.fields)}</div>`;
+  }
   if(c.fromTo) left += `<div class="sec"><div class="sec-label">转换路径</div><div class="tr-route">${linkifyText(c.fromTo)}</div></div>`;
   if(c.why) left += `<div class="sec"><div class="sec-label">演进与转换原因</div><div class="tr-why">${linkifyText(c.why)}</div></div>`;
   left += `<div class="sec"><div class="sec-label">核心语义与说明</div><div class="sec-val">${linkifyText(c.desc || "")}</div></div>`;
@@ -1499,25 +1684,26 @@ function showOverviewCard(type, id){
     mKind.textContent = KIND_LABELS[info.kind] || info.kind || "节点";
     mEntity.textContent = info.entity || id;
     mSub.textContent = info.name || "";
-    if(info.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">大白话</span>${escHtml(info.plain)}</div>`;
+    if(info.plain) bodyHtml += `<div class="mini-desc">${escHtml(info.plain)}</div>`;
+    else if(info.desc) bodyHtml += `<div class="mini-desc">${escHtml(info.desc)}</div>`;
     if(info.source) bodyHtml += `<div class="mini-src">${escHtml(info.source)}</div>`;
-    const summary = info.desc || (info.details && info.details[0]) || flowTexts(info.flow).slice(0, 2).join(" → ") || "";
-    if(summary) bodyHtml += `<div class="mini-desc">${escHtml(summary)}</div>`;
-    const ioParts = [];
-    if(info.inputs) ioParts.push("入: " + info.inputs);
-    if(info.outputs) ioParts.push("出: " + info.outputs);
     const qmOv = NODE_QUICK_MAP[id];
-    if(qmOv && ((qmOv.configs && qmOv.configs.length) || (qmOv.enums && qmOv.enums.length))){
+    if(qmOv && ((qmOv.entities && qmOv.entities.length) || (qmOv.configs && qmOv.configs.length) || (qmOv.enums && qmOv.enums.length))){
       let qBtns = "";
+      if(qmOv.entities && qmOv.entities.length){
+        qBtns += `<button type="button" class="mini-qbtn ent" onclick="event.stopPropagation();openQuickModal('${id}','entity')">◫ 实体 (${qmOv.entities.length})</button>`;
+      }
       if(qmOv.configs && qmOv.configs.length){
-        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openQuickModal('${id}','config')">⚙ 真实配置 (${qmOv.configs.length})</button>`;
+        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openQuickModal('${id}','config')">⚙ 配置 (${qmOv.configs.length})</button>`;
       }
       if(qmOv.enums && qmOv.enums.length){
-        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openQuickModal('${id}','enum')">☰ 关联枚举 (${qmOv.enums.length})</button>`;
+        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openQuickModal('${id}','enum')">☰ 枚举 (${qmOv.enums.length})</button>`;
       }
       bodyHtml += `<div class="mini-quick-row">${qBtns}</div>`;
     }
-    footLeft = ioParts.join(" · ") || "节点概览";
+    const ovNav = renderFlowNavHtml(id, "overview");
+    if(ovNav) bodyHtml += ovNav;
+    footLeft = "节点概览";
   } else if(type === "edge"){
     const info = EDGES[id];
     if(!info) return;
@@ -1594,6 +1780,15 @@ if(toggleSvcBtn){
   });
 }
 
+const toggleMainlineBtn = document.getElementById("btn-toggle-mainline");
+if(toggleMainlineBtn){
+  toggleMainlineBtn.addEventListener("click", () => {
+    const on = svgRoot.classList.toggle("mainline-only");
+    toggleMainlineBtn.classList.toggle("toggle-active", on);
+    toggleMainlineBtn.textContent = on ? "显示全量" : "仅看主线";
+  });
+}
+
 let quickIconsBuilt = false;
 function ensureQuickIconsBuilt(){
   if(quickIconsBuilt) return;
@@ -1604,9 +1799,10 @@ function ensureQuickIconsBuilt(){
   Object.entries(NODE_QUICK_MAP).forEach(([nid, qm]) => {
     const n = NODES[nid];
     if(!n) return;
+    const nEnt = (qm.entities || []).length;
     const nCfg = (qm.configs || []).length;
     const nEnm = (qm.enums || []).length;
-    if(!nCfg && !nEnm) return;
+    if(!nEnt && !nCfg && !nEnm) return;
     const compact = n.h <= 40;
     const sz = compact ? 15 : 18;
     const rx = compact ? 4 : 5;
@@ -1614,11 +1810,14 @@ function ensureQuickIconsBuilt(){
     const x0 = n.x + n.w - sz - 3;
     const y0 = n.y - Math.floor(sz / 2);
     const tipParts = [];
+    if(nEnt) tipParts.push(`实体 ${nEnt} 个`);
     if(nCfg) tipParts.push(`配置 ${nCfg} 份`);
     if(nEnm) tipParts.push(`枚举 ${nEnm} 个`);
 
     const g = document.createElementNS(NS, "g");
-    g.setAttribute("class", "nq-btn");
+    const nodeDom = document.querySelector(`.node[data-id="${nid}"]`);
+    const isMl = nodeDom && nodeDom.classList.contains("is-mainline");
+    g.setAttribute("class", isMl ? "nq-btn is-mainline" : "nq-btn");
     g.dataset.nqNode = nid;
 
     const title = document.createElementNS(NS, "title");
@@ -1645,7 +1844,7 @@ function ensureQuickIconsBuilt(){
     g.addEventListener("click", e => {
       if(moved) return;
       e.stopPropagation();
-      openQuickModal(nid);
+      openQuickModal(nid, "detail");
     });
     frag.appendChild(g);
   });
@@ -1663,103 +1862,177 @@ if(toggleQuickBtn){
   });
 }
 
-const quickBackdrop = document.getElementById("quick-backdrop");
-const quickTitleEl = document.getElementById("quick-title");
-const quickSubEl = document.getElementById("quick-sub");
-const quickTabsEl = document.getElementById("quick-tabs");
-const quickBodyEl = document.getElementById("quick-body");
-const quickOpenNodeBtn = document.getElementById("quick-open-node");
-const quickCloseBtn = document.getElementById("quick-close");
-let quickState = { nodeId: null, tab: "config" };
+function classifyStorageLayer(layerStr){
+  const s = String(layerStr || "").toLowerCase();
+  if(s.includes("mysql") || s.includes("postgres") || s.includes("sqlite") || s.includes("rds") || s.includes("tidb") || s.includes("sql")) return "mysql";
+  if(s.includes("mongo") || s.includes("dynamo") || s.includes("elastic") || s.includes("cosmos")) return "mongo";
+  if(s.includes("doris") || s.includes("clickhouse") || s.includes("hive") || s.includes("bigquery") || s.includes("dws") || s.includes("olap") || s.includes("数仓")) return "doris";
+  if(s.includes("cdn") || s.includes("s3") || s.includes("oss") || s.includes("blob") || s.includes("对象存储") || s.includes("终端") || s.includes("webview") || s.includes("browser") || s.includes("客户端") || s.includes("client") || s.includes("http") || s.includes("rtb")) return "cdn";
+  if(s.includes("内存") || s.includes("memory") || s.includes("proto") || s.includes("redis") || s.includes("cache") || s.includes("缓存") || s.includes("kafka") || s.includes("mq") || s.includes("queue") || s.includes("进程") || s.includes("磁盘") || s.includes("文件") || s.includes("file") || s.includes("日志")) return "mem";
+  return "";
+}
 
-function renderQuickTabBody(){
-  const nid = quickState.nodeId;
-  const info = NODES[nid];
-  const qm = NODE_QUICK_MAP[nid] || { configs: [], enums: [] };
-  if(!info) return;
-  let html = info.plain ? renderPlainBox(info.plain) : "";
-  if(quickState.tab === "config"){
+function renderStorageTableHtml(storageList, fallbackSource){
+  if(Array.isArray(storageList) && storageList.length){
+    const rows = storageList.map(st => {
+      const layer = st.layer || "存储";
+      const cls = classifyStorageLayer(layer);
+      const loc = st.location || "";
+      const pk = st.pk ? `<span class="q-loc-pk">PK: ${linkifyText(st.pk)}</span>` : "";
+      const sync = (st.sync || st.note) ? `<span class="q-loc-sync">${linkifyText(st.sync || st.note)}</span>` : "";
+      return `<div class="q-loc-row">
+        <span class="q-layer-pill ${cls}">${escHtml(layer)}</span>
+        <span class="q-loc-path">${escHtml(loc)}</span>
+        ${pk}${sync}
+      </div>`;
+    }).join("");
+    return `<div class="q-loc-list">${rows}</div>`;
+  }
+  if(fallbackSource){
+    return `<div class="q-loc-list"><div class="q-loc-row"><span class="q-loc-path">${escHtml(fallbackSource)}</span></div></div>`;
+  }
+  return "";
+}
+
+function renderEntityFieldsHtml(fields){
+  if(!Array.isArray(fields) || !fields.length) return "";
+  const rows = fields.map(f =>
+    `<tr>
+      <td><span class="q-field-name">${escHtml(f[0] || "")}</span></td>
+      <td><span class="q-field-type">${escHtml(f[1] || "")}</span></td>
+      <td>${linkifyText(f[2] || "")}</td>
+    </tr>`
+  ).join("");
+  return `<div class="q-field-wrap"><table class="q-field-table">
+    <thead><tr><th>核心字段</th><th>类型</th><th>说明</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+}
+
+function renderNodeQuickTabPanel(nid, tab, focusRef = null){
+  const qm = NODE_QUICK_MAP[nid] || { entities: [], configs: [], enums: [] };
+  let html = "";
+  if(tab === "entity"){
+    const ents = (qm.entities || []).map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
+    if(!ents.length){
+      html = `<div class="sec-val" style="color:var(--muted)">该节点无独立实体定义。</div>`;
+    } else {
+      ents.forEach(c => {
+        const storageHtml = renderStorageTableHtml(c.storage, c.source);
+        const fieldsHtml = renderEntityFieldsHtml(c.fields);
+        const hasFields = Boolean(fieldsHtml);
+        let defHtml = "";
+        if(c.code){
+          const lines = String(c.code).split("\n").length;
+          defHtml = renderCfgFoldHtml(
+            { title: `源码定义（Struct / Proto）`, source: c.source || "", content: c.code },
+            { open: !hasFields && (ents.length === 1 || lines <= 24) }
+          );
+        }
+        const summary = c.plain || c.desc || "";
+        html += `<div class="q-ent-card" data-use-ref="${escHtml(c.id)}">
+          <div class="q-ent-head">
+            <div><span class="q-ent-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-ent-alias">${escHtml(c.alias)}</span>` : ""}</div>
+            <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
+          </div>
+          ${summary ? `<div class="q-ent-summary">${linkifyText(summary)}</div>` : ""}
+          <div class="q-ent-sec-lbl">保存位置</div>
+          ${storageHtml}
+          ${hasFields ? `<div class="q-ent-sec-lbl">核心字段</div>${fieldsHtml}` : ""}
+          ${defHtml}
+        </div>`;
+      });
+    }
+  } else if(tab === "config"){
     const cfgs = (qm.configs || []).filter(k => CONFIG_STORE[k]);
     if(!cfgs.length){
-      html += `<div class="sec-val" style="color:var(--muted)">该节点无独立配置表。</div>`;
+      html = `<div class="sec-val" style="color:var(--muted)">该节点无独立配置表。</div>`;
     } else {
       cfgs.forEach(k => {
         const entry = CONFIG_STORE[k];
         const lines = String(entry.content || "").split("\n").length;
-        html += renderCfgFoldHtml(entry, { storeKey: k, open: cfgs.length === 1 && lines <= 45 });
+        html += `<div data-use-ref="${escHtml(k)}">` + renderCfgFoldHtml(entry, { storeKey: k, open: (focusRef === k) || (cfgs.length === 1 && lines <= 45) }) + `</div>`;
       });
     }
-  } else {
+  } else if(tab === "enum"){
     const enums = (qm.enums || []).map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
     if(!enums.length){
-      html += `<div class="sec-val" style="color:var(--muted)">该节点无关联枚举。</div>`;
+      html = `<div class="sec-val" style="color:var(--muted)">该节点无关联枚举。</div>`;
     } else {
       enums.forEach(c => {
         const rows = (c.values || []).map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${linkifyText(v[2] || "")}</td></tr>`).join("");
-        html += `<div class="q-enum-card">
+        const note = c.plain || c.desc || "";
+        html += `<div class="q-enum-card" data-use-ref="${escHtml(c.id)}">
           <div class="q-enum-head">
             <div><span class="q-enum-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-enum-alias">${escHtml(c.alias)}</span>` : ""}</div>
-            <button class="rel-hl-btn" onclick="closeQuickModal(); navigateTo('concept','${c.id}')">完整概念卡 ↗</button>
+            <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
           </div>
-          ${c.plain ? renderPlainBox(c.plain, true) : ""}
-          ${c.source ? `<div class="mini-src" style="margin-bottom:8px">${escHtml(c.source)}</div>` : ""}
+          ${note ? `<div class="q-ent-summary">${linkifyText(note)}</div>` : ""}
           <table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
         </div>`;
       });
     }
   }
-  quickBodyEl.innerHTML = html;
-  hydrateOpenFolds(quickBodyEl);
+  modalTabPanelEl.innerHTML = html;
+  modalTabPanelEl.scrollTop = 0;
+  hydrateOpenFolds(modalTabPanelEl);
 }
 
-window.openQuickModal = function(nodeId, tab = "config"){
-  const info = NODES[nodeId];
-  if(!info) return;
-  closeOverviewCard();
-  closeModal();
-  closeLogicModal();
-  clearActiveVisuals();
-  const nEl = document.querySelector(`.node[data-id="${nodeId}"]`);
-  if(nEl) nEl.classList.add("active");
-  const qm = NODE_QUICK_MAP[nodeId] || { configs: [], enums: [] };
+function activateNodeModalTab(nid, tab, focusRef = null){
+  if(currentView && currentView.type === "node" && currentView.id === nid){
+    currentView.tab = tab;
+  }
+  modalTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b.dataset.mtab === tab));
+  if(tab === "detail"){
+    detailModalEl.classList.remove("tab-mode");
+  } else {
+    renderNodeQuickTabPanel(nid, tab, focusRef);
+    detailModalEl.classList.add("tab-mode");
+    if(focusRef){
+      const targetEl = modalTabPanelEl.querySelector(`[data-use-ref="${CSS.escape(focusRef)}"]`);
+      if(targetEl){
+        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        targetEl.classList.add("q-focus-flash");
+        setTimeout(() => targetEl.classList.remove("q-focus-flash"), 1400);
+      }
+    }
+  }
+}
+
+function setupNodeModalTabs(nid, initialTab = "detail"){
+  const qm = NODE_QUICK_MAP[nid] || { entities: [], configs: [], enums: [] };
+  const nEnt = (qm.entities || []).filter(eid => CONCEPTS.some(c => c.id === eid)).length;
   const nCfg = (qm.configs || []).filter(k => CONFIG_STORE[k]).length;
   const nEnm = (qm.enums || []).length;
-  quickState = { nodeId, tab: (tab === "enum" && nEnm) || !nCfg ? "enum" : "config" };
-  quickTitleEl.textContent = `${info.entity} · 快捷配置与枚举`;
-  quickSubEl.textContent = `${info.name || ""}${info.source ? "  |  " + info.source : ""}`;
-  let tabsHtml = "";
-  if(nCfg) tabsHtml += `<button class="qtab cfg${quickState.tab === "config" ? " active" : ""}" data-qtab="config">⚙ 真实全量配置 (${nCfg})</button>`;
-  if(nEnm) tabsHtml += `<button class="qtab enm${quickState.tab === "enum" ? " active" : ""}" data-qtab="enum">☰ 关联枚举字典 (${nEnm})</button>`;
-  quickTabsEl.innerHTML = tabsHtml;
-  quickTabsEl.querySelectorAll(".qtab").forEach(btn => {
-    btn.addEventListener("click", () => {
-      quickState.tab = btn.dataset.qtab;
-      quickTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b === btn));
-      renderQuickTabBody();
-    });
+  if(!nEnt && !nCfg && !nEnm){
+    resetModalTabs();
+    return;
+  }
+  let targetTab = "detail";
+  if(initialTab === "entity" && nEnt) targetTab = "entity";
+  else if(initialTab === "config" && nCfg) targetTab = "config";
+  else if(initialTab === "enum" && nEnm) targetTab = "enum";
+
+  let tabsHtml = `<button class="qtab dtl" data-mtab="detail">◉ 详情</button>`;
+  if(nEnt) tabsHtml += `<button class="qtab ent" data-mtab="entity">◫ 实体与存储 (${nEnt})</button>`;
+  if(nCfg) tabsHtml += `<button class="qtab cfg" data-mtab="config">⚙ 配置 (${nCfg})</button>`;
+  if(nEnm) tabsHtml += `<button class="qtab enm" data-mtab="enum">☰ 枚举 (${nEnm})</button>`;
+  modalTabsEl.innerHTML = tabsHtml;
+  modalTabsEl.classList.add("show");
+  modalTabsEl.querySelectorAll(".qtab").forEach(btn => {
+    btn.addEventListener("click", () => activateNodeModalTab(nid, btn.dataset.mtab));
   });
-  renderQuickTabBody();
-  quickBackdrop.classList.add("open");
-  quickBackdrop.setAttribute("aria-hidden", "false");
-};
+  activateNodeModalTab(nid, targetTab);
+}
 
-window.closeQuickModal = function(){
-  if(!quickBackdrop) return;
-  quickBackdrop.classList.remove("open");
-  quickBackdrop.setAttribute("aria-hidden", "true");
+window.openQuickModal = function(nodeId, tab = "detail"){
+  navigateTo("node", nodeId, true, tab || "detail");
 };
-
-if(quickCloseBtn) quickCloseBtn.addEventListener("click", closeQuickModal);
-if(quickBackdrop) quickBackdrop.addEventListener("click", e => { if(e.target === quickBackdrop) closeQuickModal(); });
-if(quickOpenNodeBtn) quickOpenNodeBtn.addEventListener("click", () => {
-  const nid = quickState.nodeId;
-  closeQuickModal();
-  if(nid) navigateTo("node", nid);
-});
+window.closeQuickModal = function(){};
 
 backdrop.addEventListener("click", e => { if(e.target === backdrop) closeModal(); });
 document.getElementById("btn-close-modal").addEventListener("click", closeModal);
-window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); closeQuickModal(); } });
+window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewCard(); closeModal(); closeLogicModal(); } });
 
 // Core Logic Explainer modal logic (mounted lazily after payload unpack)
 let logicBackdrop = null;

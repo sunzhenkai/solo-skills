@@ -24,7 +24,7 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由�
   - **大白话（`plain`）**：所有 `entity`、`config`、`id`、`enum`、`transform` 及核心 `node` 均写 1~3 句大白话，说清「是什么、归谁控、与易混概念的区别」，前端置顶展示。
   - `entity`：读真实 struct / proto / 表定义，记录文件路径或表名，核实字段类型与主键。
   - `config`：收拢到顶层 `configs{}` 去重仓库，通过 `configRef` / `configRefs[]` 引用；写明物理位置（`source`：库表 + id / Mongo 集合 + key / 配置中心 namespace / 词表路径）、`verifiedAt: YYYY-MM-DD` 与**真实全量正文**（`content`，默认折叠并附一键复制）。若无法只读获取或现网为 0 条，在 `note` 与 `content` 如实记录。
-  - `process`：梳理输入、3~6 步核心处理与输出；含循环/回调/分支/嵌套时使用结构化缩进 `flow[]`（`depth: 0..3` + `tag`）并附标准中文伪代码（`pseudocode`）；关键数据形态转换步挂 `sample` 前后对照。
+  - `process`：梳理输入、3~6 步核心处理与输出；含循环/回调/分支/嵌套时使用结构化缩进 `flow[]`（`depth: 0..3` + `tag`）并附标准中文伪代码（`pseudocode`）；每步挂 `uses[]` 明确标出所用 `entity`/`config`/`enum` 及操作说明（`op` + `note`，点击直达对应 Tab/概念卡）；关键数据形态转换步挂 `sample` 前后对照。
   - `edge`：凡涉转换、映射、过滤或同步的连线，均写清上游到下游的处理步骤与标准伪代码。
   - `concepts`：盘点 `entity`、`config`、`id`、`enum`（含完整取值）、`transform`（含路径与演进原因）。保持单一粒度：独立实体逐一拆分，标量 ID/Key 与索引 Map 分开登记，路径与行号放 `source` 而非 `alias`。
   - `logicExplainers`（复杂系统推荐）：把启动期装配、嵌套回调、跨段 ID 接力、缓存延迟、新旧对照或降级门禁拆成多 Tab 白话解读（`tldr` + 分步卡 + 白板推演 + `foldableConfigs[]` + 误区对照 + 跳转）。
@@ -47,8 +47,8 @@ python3 <skill-dir>/scripts/validate_flow.py .tmp/<slug>.spec.json
 python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html [--plain]
 ```
 
-- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickConfigs`/`quickEnums`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
-- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、节点统一快捷速查图标与双 Tab 弹窗（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickConfigs[]`/`quickEnums[]`）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
+- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、服务框重叠与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickEntities`/`quickConfigs`/`quickEnums`/`flow[].uses[]`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、`flow[]` 缩进与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
+- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、`仅看主线` 模式、上下游步进导航、节点统一快捷图标（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickEntities[]`/`quickConfigs[]`/`quickEnums[]`；点击快捷图标直接打开融合后的大尺寸详情弹窗并默认落「详情」Tab，与「实体与存储 / 配置 / 枚举」Tab 共用同一大弹窗，点击节点/连线仍保持右下角概述卡）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
 
 ### 4. 交付、知识导出与验收
 

@@ -45,7 +45,7 @@ def check_fake_config(owner_label, text, warnings):
             return
 
 
-def validate_flow_and_pseudocode(owner_label, obj, errors, warnings):
+def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_pool=None, entity_ids=None, enum_ids=None, config_concept_ids=None):
     flow = obj.get("flow")
     if flow is not None:
         if not isinstance(flow, list):
@@ -61,6 +61,31 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings):
                     depth = step.get("depth", 0)
                     if not isinstance(depth, int) or isinstance(depth, bool) or not (0 <= depth <= 3):
                         errors.append(f"{owner_label} flow[{idx}] invalid 'depth'={depth!r} (expected int 0..3)")
+                    uses = step.get("uses")
+                    if uses is not None:
+                        if not isinstance(uses, list):
+                            errors.append(f"{owner_label} flow[{idx}].uses must be a list")
+                        else:
+                            for uidx, u in enumerate(uses):
+                                if not isinstance(u, dict):
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] must be an object")
+                                    continue
+                                ukind = u.get("kind")
+                                uref = u.get("ref")
+                                if ukind not in ("entity", "config", "enum"):
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] invalid kind={ukind!r} (expected entity|config|enum)")
+                                    continue
+                                if not str(uref or "").strip():
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] missing 'ref'")
+                                    continue
+                                if ukind == "entity" and entity_ids is not None and uref not in entity_ids:
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown entity ref '{uref}'")
+                                elif ukind == "enum" and enum_ids is not None and uref not in enum_ids:
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown enum ref '{uref}'")
+                                elif ukind == "config" and configs_pool is not None and uref not in configs_pool and (config_concept_ids is None or uref not in config_concept_ids):
+                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown config ref '{uref}'")
+                                if not str(u.get("note", "")).strip():
+                                    warnings.append(f"{owner_label} flow[{idx}].uses[{uidx}] missing usage 'note'")
                     sample = step.get("sample")
                     if sample is not None:
                         if not isinstance(sample, dict) or not isinstance(sample.get("blocks"), list) or not sample["blocks"]:
@@ -261,6 +286,10 @@ def validate(spec_path: Path):
     if not nodes:
         errors.append("at least 1 node is required in nodes[]")
 
+    entity_ids_all = {c.get("id") for c in concepts if c.get("cat") == "entity" and c.get("id")}
+    enum_ids_all = {c.get("id") for c in concepts if c.get("cat") == "enum" and c.get("id")}
+    config_concept_ids_all = {c.get("id") for c in concepts if c.get("cat") == "config" and c.get("id")}
+
     # 1. Node uniqueness, required fields & text-fit check
     node_ids = {}
     for n in nodes:
@@ -278,6 +307,14 @@ def validate(spec_path: Path):
             if bad in str(n.get("entity", "")) or bad in str(n.get("subtitle", "")):
                 errors.append(f"node {nid} contains forbidden canvas badge '{bad}' — move details into modal")
         n_refs = _check_cfg_refs(f"node {nid}", n)
+        if "quickEntities" in n:
+            if not isinstance(n["quickEntities"], list):
+                errors.append(f"node {nid} 'quickEntities' must be a list")
+            else:
+                entity_id_pool = {c.get("id") for c in concepts if c.get("cat") == "entity"}
+                for qent in n["quickEntities"]:
+                    if qent not in entity_id_pool:
+                        errors.append(f"node {nid} quickEntities references unknown entity concept '{qent}'")
         if "quickConfigs" in n:
             if not isinstance(n["quickConfigs"], list):
                 errors.append(f"node {nid} 'quickConfigs' must be a list")
@@ -311,7 +348,11 @@ def validate(spec_path: Path):
                 sub_w = est_text_width(n["subtitle"], 10) + 18
                 if sub_w > n["w"] - 12:
                     warnings.append(f"node {nid} subtitle '{n['subtitle']}' (~{sub_w:.0f}px) overflows box width {n['w']}px")
-        validate_flow_and_pseudocode(f"node {nid}", n, errors, warnings)
+        validate_flow_and_pseudocode(
+            f"node {nid}", n, errors, warnings,
+            configs_pool=configs, entity_ids=entity_ids_all,
+            enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+        )
 
     # 2. Sibling node overlap & breathing spacing check
     n_list = list(node_ids.values())
@@ -373,7 +414,11 @@ def validate(spec_path: Path):
             continue
         if not e.get("flow") and not e.get("desc"):
             warnings.append(f"edge {eid} has neither 'flow' steps nor 'desc' — consider adding transformation logic")
-        validate_flow_and_pseudocode(f"edge {eid}", e, errors, warnings)
+        validate_flow_and_pseudocode(
+            f"edge {eid}", e, errors, warnings,
+            configs_pool=configs, entity_ids=entity_ids_all,
+            enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+        )
 
         pts = e.get("points") or auto_edge_points(node_ids[e["from"]], node_ids[e["to"]])
         for i in range(len(pts) - 1):
@@ -490,6 +535,20 @@ def validate(spec_path: Path):
             warnings.append(f"concept '{c.get('name', cid)}' missing 'plain' (plain-language explanation)")
         if c.get("cat") == "entity" and not c.get("source"):
             warnings.append(f"entity concept '{c.get('name')}' missing 'source' (file/table definition)")
+        if "storage" in c:
+            if not isinstance(c["storage"], list):
+                errors.append(f"concept '{cid}' 'storage' must be a list")
+            else:
+                for sidx, st in enumerate(c["storage"]):
+                    if not isinstance(st, dict) or not str(st.get("location", "")).strip():
+                        errors.append(f"concept '{cid}' storage[{sidx}] must be an object with non-empty 'location'")
+        if "fields" in c:
+            if not isinstance(c["fields"], list):
+                errors.append(f"concept '{cid}' 'fields' must be a list of [name, type, desc]")
+            else:
+                for fidx, row in enumerate(c["fields"]):
+                    if not isinstance(row, list) or len(row) < 2 or not str(row[0]).strip():
+                        errors.append(f"concept '{cid}' fields[{fidx}] must be [field, type, desc]")
         if c.get("cat") == "config":
             if not str(c.get("source", "")).strip() and not c_refs:
                 errors.append(f"config concept '{c.get('name')}' missing 'source' (must specify concrete storage location)")
@@ -609,7 +668,11 @@ def validate(spec_path: Path):
             if code_val and "\n" not in code_val and len(code_val) > 60 and code_val.startswith(("{", "[")):
                 warnings.append(f"{group_name} '{obj.get('id')}' has single-line minified JSON in 'code' (render_flow.py will auto-format)")
 
-    all_blob = json.dumps({"n": nodes, "e": edges, "c": concepts}, ensure_ascii=False).replace("\\n", " ").replace("\\t", " ")
+    concepts_for_id_scan = [
+        ({k: v for k, v in c.items() if k not in ("code", "fields")} if c.get("cat") == "entity" else c)
+        for c in concepts
+    ]
+    all_blob = json.dumps({"n": nodes, "e": edges, "c": concepts_for_id_scan}, ensure_ascii=False).replace("\\n", " ").replace("\\t", " ")
     alias_blob = " ".join(f"{c.get('name','')} {c.get('alias','')}" for c in concepts).lower()
     known_ids = set(node_ids) | set(edge_ids) | set(concept_ids)
     unregistered_ids = [
