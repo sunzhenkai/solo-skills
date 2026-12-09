@@ -34,6 +34,40 @@ FAKE_CONFIG_PATTERNS = (
     (r"\bexample\.com\b", "placeholder domain 'example.com'"),
     (r"\bTODO\b", "unfinished 'TODO' marker"),
 )
+SECRET_URI_RE = re.compile(
+    r"\b(?:mongodb(?:\+srv)?|mysql|postgres(?:ql)?|redis(?:s)?|amqp(?:s)?)://([^/\s:@\"']+):([^/\s@\"']+)@",
+    re.I,
+)
+SECRET_PLACEHOLDER_RE = re.compile(
+    r"^(?:<[^>]+>|\$\{[^}]+\}|\{\{[^}]+\}\}|\*{3,}|x{3,}|redacted|masked|secret|password|pass|pwd|changeme|placeholder|your[_-].+)$",
+    re.I,
+)
+SECRET_LITERAL_PATTERNS = (
+    (r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", "embedded PEM private key"),
+    (r"\bAKIA[0-9A-Z]{16}\b", "AWS access key id (AKIA...)"),
+    (r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", "GitHub personal/OAuth token"),
+    (r"\bsk-[A-Za-z0-9_-]{20,}\b", "API secret key (sk-...)"),
+    (r"\bBearer\s+(?!<[^>]+>|\$\{|\{\{|\*{3,}|your[_-]|redacted|token\b)[A-Za-z0-9._~+/=-]{20,}", "plaintext Bearer token"),
+)
+
+
+def check_secret_leak(owner_label, text, errors):
+    """Hard-block high-confidence plaintext credentials before embedding into standalone HTML."""
+    if not text:
+        return
+    for m in SECRET_URI_RE.finditer(text):
+        pwd = m.group(2).strip()
+        if pwd and not SECRET_PLACEHOLDER_RE.match(pwd):
+            errors.append(
+                f"{owner_label} contains plaintext credential in connection URI — replace password with a placeholder such as '<redacted>'"
+            )
+            return
+    for pat, reason in SECRET_LITERAL_PATTERNS:
+        if re.search(pat, text):
+            errors.append(
+                f"{owner_label} contains {reason} — redact sensitive credentials before rendering shareable HTML"
+            )
+            return
 
 
 def check_fake_config(owner_label, text, warnings):
@@ -51,16 +85,32 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
         if not isinstance(flow, list):
             errors.append(f"{owner_label} 'flow' must be a list")
         else:
+            prev_depth = 0
             for idx, step in enumerate(flow):
                 if isinstance(step, str):
                     if not step.strip():
                         warnings.append(f"{owner_label} flow[{idx}] is empty string")
+                    if re.search(r"\bStep\s*\d+\b", step):
+                        warnings.append(f"{owner_label} flow[{idx}] uses meaningless 'StepN' label — replace with domain-meaningful name")
+                    prev_depth = 0
                 elif isinstance(step, dict):
-                    if not str(step.get("text", "")).strip():
+                    step_text = str(step.get("text", "")).strip()
+                    step_tag = str(step.get("tag", "")).strip()
+                    if not step_text:
                         errors.append(f"{owner_label} flow[{idx}] missing non-empty 'text'")
                     depth = step.get("depth", 0)
                     if not isinstance(depth, int) or isinstance(depth, bool) or not (0 <= depth <= 3):
                         errors.append(f"{owner_label} flow[{idx}] invalid 'depth'={depth!r} (expected int 0..3)")
+                    else:
+                        if idx == 0 and depth > 0:
+                            warnings.append(f"{owner_label} flow[0] starts with depth={depth} (>0) — first step should be depth=0")
+                        elif idx > 0 and depth > prev_depth + 1:
+                            warnings.append(f"{owner_label} flow[{idx}] jumps depth {prev_depth}->{depth} — indent by at most 1 level per loop/branch")
+                        if depth > 0 and re.search(r"在?迭代器回调内|回调内(?:紧接)?执行", step_text):
+                            warnings.append(f"{owner_label} flow[{idx}] repeats iterator-callback phrasing inside indented loop body — declare the iterator as the loop header")
+                        prev_depth = depth
+                    if re.search(r"\bStep\s*\d+\b", f"{step_tag} {step_text}"):
+                        warnings.append(f"{owner_label} flow[{idx}] uses meaningless 'StepN' label — replace with domain-meaningful name")
                     uses = step.get("uses")
                     if uses is not None:
                         if not isinstance(uses, list):
@@ -94,6 +144,8 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
                             for bidx, blk in enumerate(sample["blocks"]):
                                 if not isinstance(blk, dict) or not str(blk.get("label", "")).strip() or not str(blk.get("code", "")).strip():
                                     errors.append(f"{owner_label} flow[{idx}].sample.blocks[{bidx}] requires non-empty 'label' and 'code'")
+                                else:
+                                    check_secret_leak(f"{owner_label} flow[{idx}].sample.blocks[{bidx}]", str(blk.get("code", "")), errors)
                 else:
                     errors.append(f"{owner_label} flow[{idx}] must be string or object")
 
@@ -265,6 +317,7 @@ def validate(spec_path: Path):
         if not content_val:
             errors.append(f"configs['{ck}'] missing non-empty 'content'")
         else:
+            check_secret_leak(f"configs['{ck}']", content_val, errors)
             check_fake_config(f"configs['{ck}']", content_val, warnings)
 
     def _check_cfg_refs(owner_label, obj):
@@ -291,6 +344,7 @@ def validate(spec_path: Path):
     config_concept_ids_all = {c.get("id") for c in concepts if c.get("cat") == "config" and c.get("id")}
 
     # 1. Node uniqueness, required fields & text-fit check
+    has_explicit_mainline = any("mainline" in n for n in nodes)
     node_ids = {}
     for n in nodes:
         nid = n.get("id")
@@ -340,6 +394,14 @@ def validate(spec_path: Path):
                 check_fake_config(f"config node {nid}", code_val, warnings)
         if not str(n.get("plain", "")).strip() and not n.get("container"):
             warnings.append(f"node {nid} missing 'plain' (plain-language explanation)")
+        if re.search(r"\bStep\s*\d+\b", f"{n.get('plain', '')} {n.get('desc', '')}"):
+            warnings.append(f"node {nid} plain/desc uses meaningless 'StepN' label — replace with domain-meaningful name")
+        is_mainline_node = bool(n.get("mainline")) if has_explicit_mainline else (n.get("kind") != "config")
+        if is_mainline_node and n.get("kind") == "process" and not n.get("container"):
+            if not n.get("flow"):
+                warnings.append(f"mainline process node {nid} missing 'flow' steps")
+            if not str(n.get("inputs", "")).strip() or not str(n.get("outputs", "")).strip():
+                warnings.append(f"mainline process node {nid} missing 'inputs' or 'outputs' handoff")
         if "w" in n:
             ent_w = est_text_width(n.get("entity", ""), 12)
             if ent_w > n["w"] - 14:
@@ -480,9 +542,24 @@ def validate(spec_path: Path):
         # Include floating top badge protrusion for collision/gap checks
         outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
         svc_boxes.append((sid, outer, (sx, sy, sw, sh)))
-        need_bw = est_text_width(s.get("name", ""), 9.5) + 18
+        svc_name = str(s.get("name", ""))
+        svc_repo_outer = re.sub(r"\([^)]*\)|（[^）]*）", "", str(s.get("repo", "")))
+        member_kinds = {node_ids[nid].get("kind") for nid in s.get("nodes", []) if nid in node_ids}
+        has_mixed_svc_name = bool(
+            re.search(r"[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\s*[/+]\s*[A-Za-z0-9_-]+", svc_name, re.I)
+            or re.search(r"[A-Za-z0-9_-]+\s*[/+]\s*[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\b", svc_name, re.I)
+        )
+        has_mixed_repo = bool(
+            "process" in member_kinds
+            and re.search(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\s+\+\s+[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", svc_repo_outer)
+        )
+        if has_mixed_svc_name or has_mixed_repo:
+            warnings.append(
+                f"service {sid} name '{svc_name}' appears to mix multiple deployed services — split into one dashed box per deployed service"
+            )
+        need_bw = est_text_width(svc_name, 9.5) + 18
         if need_bw > sw - 8:
-            warnings.append(f"service {sid} badge '{s.get('name')}' (~{need_bw:.0f}px) overflows box width {sw}px")
+            warnings.append(f"service {sid} badge '{svc_name}' (~{need_bw:.0f}px) overflows box width {sw}px")
 
     for i in range(len(svc_boxes)):
         for j in range(i + 1, len(svc_boxes)):
@@ -535,6 +612,12 @@ def validate(spec_path: Path):
             warnings.append(f"concept '{c.get('name', cid)}' missing 'plain' (plain-language explanation)")
         if c.get("cat") == "entity" and not c.get("source"):
             warnings.append(f"entity concept '{c.get('name')}' missing 'source' (file/table definition)")
+        if c.get("cat") == "entity" and re.search(r"Id$", str(c.get("name", ""))):
+            ent_blob = f"{c.get('plain', '')} {c.get('desc', '')} {c.get('code', '')}"
+            if re.search(r"\b(?:map\[|Map<|dict\[|HashMap<)", ent_blob):
+                warnings.append(
+                    f"entity concept '{c.get('name')}' ends with 'Id' but describes a Map — normalize name (e.g. *Map/*Index) and keep legacy code var in 'alias'"
+                )
         if "storage" in c:
             if not isinstance(c["storage"], list):
                 errors.append(f"concept '{cid}' 'storage' must be a list")
@@ -661,10 +744,12 @@ def validate(spec_path: Path):
                     )
                     break
 
-    # 6. Check for single-line minified JSON blocks & unregistered *_id tokens in code/text
+    # 6. Check for plaintext secrets & single-line minified JSON blocks in code/text
     for group_name, group in (("node", nodes), ("edge", edges), ("concept", concepts)):
         for obj in group:
             code_val = str(obj.get("code", "")).strip()
+            if code_val:
+                check_secret_leak(f"{group_name} '{obj.get('id')}' code", code_val, errors)
             if code_val and "\n" not in code_val and len(code_val) > 60 and code_val.startswith(("{", "[")):
                 warnings.append(f"{group_name} '{obj.get('id')}' has single-line minified JSON in 'code' (render_flow.py will auto-format)")
 

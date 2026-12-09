@@ -48,6 +48,26 @@ class FlowAtlasContractTest(unittest.TestCase):
         self.assertIn("export_md.py", text)
         self.assertIn("verify_html.py", text)
 
+    def test_open_source_docs_are_domain_agnostic(self) -> None:
+        doc_paths = [
+            SKILL_DIR / "SKILL.md",
+            SKILL_DIR / "README.md",
+            SKILL_DIR / "references" / "spec-schema.md",
+            SKILL_DIR / "references" / "ui-principles.md",
+            EXAMPLE_SPEC,
+        ]
+        forbidden_patterns = (
+            r"\b[a-z0-9-]+\.lan\b",
+            r"\b(?:10|192\.168)\.\d+\.\d+\.\d+\b",
+            r"gh[pousr]_[A-Za-z0-9]{20,}",
+            r"AKIA[0-9A-Z]{16}",
+        )
+        import re as _re
+        for p in doc_paths:
+            txt = p.read_text(encoding="utf-8")
+            for pat in forbidden_patterns:
+                self.assertIsNone(_re.search(pat, txt), f"{p.name} 包含疑似内网地址或密钥模式: {pat}")
+
 
 class FlowAtlasPipelineTest(unittest.TestCase):
     def test_example_spec_passes_validation_with_zero_warnings(self) -> None:
@@ -70,6 +90,10 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             self.assertIn('id="modal-tabs"', content_gz)
             self.assertIn('id="btn-toggle-mainline"', content_gz)
             self.assertNotIn('id="quick-backdrop"', content_gz)
+            self.assertIn("cfg-tbtn", content_gz)
+            self.assertIn("仅看命中", content_gz)
+            self.assertIn("op-out", content_gz)
+            self.assertIn("上下游流向", content_gz)
             for placeholder in (
                 "__TITLE__",
                 "__SVG_CONTENT__",
@@ -96,7 +120,17 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             self.assertTrue(index_path.is_file())
             index_text = index_path.read_text(encoding="utf-8")
             self.assertIn("[OrderDraft](entities/order-draft.md)", index_text)
-            self.assertTrue((out_dir / "entities" / "order-draft.md").is_file())
+            ent_page = out_dir / "entities" / "order-draft.md"
+            self.assertTrue(ent_page.is_file())
+            ent_text = ent_page.read_text(encoding="utf-8")
+            self.assertIn("## 保存位置", ent_text)
+            self.assertIn("commerce.orders", ent_text)
+            self.assertIn("## 核心字段", ent_text)
+            self.assertIn("`payable_cents`", ent_text)
+            svc_flow_text = (out_dir / "order-payment-flow-services-and-flow.md").read_text(encoding="utf-8")
+            self.assertIn("## 核心节点处理步骤", svc_flow_text)
+            self.assertIn("`[产出]`", svc_flow_text)
+            self.assertIn("[OrderDraft](entities/order-draft.md)", svc_flow_text)
             self.assertTrue((out_dir / "order-payment-flow-core-logic.md").is_file())
 
             wiki_dir = Path(tmp) / "bundle-wiki"
@@ -169,6 +203,74 @@ class FlowAtlasPipelineTest(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, f"{name} 应当校验失败")
                 for tok in expected_tokens:
                     self.assertIn(tok, res.stderr, f"{name} 缺少预期错误 '{tok}':\n{res.stderr}")
+
+    def test_validator_warns_on_quality_antipatterns(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        bad_q = copy.deepcopy(base)
+        # 1. Mixed deployed services in one box
+        bad_q["services"][0]["name"] = "order-service + payment-service"
+        # 2. Meaningless StepN label, depth jump (0 -> 2), and redundant iterator-callback phrasing
+        bad_q["nodes"][0]["flow"] = [
+            {"depth": 0, "tag": "Step1", "text": "先读取上游请求"},
+            {"depth": 2, "tag": "内层处理", "text": "在迭代器回调内执行核价"},
+        ]
+        # 3. Mainline process missing flow
+        bad_q["nodes"][3].pop("flow", None)
+        # 4. Misleading *Id concept name describing a Map
+        bad_q["concepts"].append(
+            {
+                "id": "c_bad_map_name",
+                "cat": "entity",
+                "name": "ValidRuleId",
+                "alias": "valid_rule_map",
+                "source": "internal/rule/index.go",
+                "nodes": ["order_draft"],
+                "plain": "运行期规则映射表（map[string]*Rule）",
+                "desc": "以规则键为索引的内存映射表",
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "quality_warn.json"
+            p.write_text(json.dumps(bad_q, ensure_ascii=False), encoding="utf-8")
+            res = run_py("validate_flow.py", str(p))
+            self.assertEqual(res.returncode, 0, f"质量告警不应阻断退出码:\n{res.stderr}")
+            for tok in (
+                "appears to mix multiple deployed services",
+                "jumps depth 0->2",
+                "repeats iterator-callback phrasing",
+                "meaningless 'StepN' label",
+                "mainline process node inventory_lock missing 'flow'",
+                "ends with 'Id' but describes a Map",
+            ):
+                self.assertIn(tok, res.stdout, f"缺少预期质量告警 '{tok}':\n{res.stdout}")
+
+    def test_validator_blocks_plaintext_secrets_and_allows_redacted(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+
+        leaked = copy.deepcopy(base)
+        leaked["configs"]["promo_rules"]["content"] = (
+            '{"dsn":"mongodb://appuser:S3cr3tPass99@10.0.0.8:27017/commerce"}'
+        )
+        leaked["nodes"][0]["code"] = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig"
+
+        redacted = copy.deepcopy(base)
+        redacted["configs"]["promo_rules"]["content"] = (
+            '{"dsn":"mongodb://appuser:<redacted>@10.0.0.8:27017/commerce"}'
+        )
+        redacted["nodes"][0]["code"] = "Authorization: Bearer <redacted>"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_bad = Path(tmp) / "leaked.json"
+            p_bad.write_text(json.dumps(leaked, ensure_ascii=False), encoding="utf-8")
+            res_bad = run_py("validate_flow.py", str(p_bad))
+            self.assertNotEqual(res_bad.returncode, 0, "明文凭据应当触发硬 ERROR")
+            self.assertIn("plaintext credential in connection URI", res_bad.stderr)
+            self.assertIn("plaintext Bearer token", res_bad.stderr)
+
+            p_ok = Path(tmp) / "redacted.json"
+            p_ok.write_text(json.dumps(redacted, ensure_ascii=False), encoding="utf-8")
+            res_ok = run_py("validate_flow.py", str(p_ok))
+            self.assertEqual(res_ok.returncode, 0, f"脱敏占位符不应误报:\n{res_ok.stderr}")
 
 
 

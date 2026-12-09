@@ -94,7 +94,7 @@ def run_chrome(html: Path, shot: Path, width: int, height: int, extra_args):
     if not binary:
         return None, f"no Chrome/Chromium binary on PATH (tried: {', '.join(CHROME_BINARIES)})"
     uri = html.resolve().as_uri()
-    base = [binary, "--headless", "--disable-gpu", *extra_args]
+    base = [binary, "--headless=new", "--disable-gpu", *extra_args]
     try:
         dom = subprocess.run(
             [*base, "--enable-logging=stderr", "--v=0", "--virtual-time-budget=5000", "--dump-dom", uri],
@@ -109,7 +109,12 @@ def run_chrome(html: Path, shot: Path, width: int, height: int, extra_args):
     if dom.returncode != 0 and not dom.stdout.strip():
         return None, f"chrome exited {dom.returncode}: {dom.stderr.strip().splitlines()[-1] if dom.stderr.strip() else 'no output'}"
 
-    errors = [ln.strip() for ln in dom.stderr.splitlines() if "Uncaught" in ln]
+    errors = [
+        ln.strip()
+        for ln in dom.stderr.splitlines()
+        if "Uncaught" in ln
+        or (":CONSOLE(" in ln and re.search(r"\b(?:error|exception|failed|syntaxerror|typeerror|referenceerror)\b", ln, re.I))
+    ]
     m = re.search(r'id="cnt-all"[^>]*>\s*([^<]*)<', dom.stdout)
     cnt = m.group(1).strip() if m else None
     return {"engine": "chrome", "errors": errors, "concept_count": cnt, "hud_overlaps": [], "hud_checked": False}, None

@@ -65,10 +65,22 @@ def linkify_entities(text: str, entity_links: dict[str, str], link_style: str = 
     return pat.sub(lambda m: f"[{m.group(1)}]({entity_links[m.group(1)]})", text)
 
 
-def format_flow_md(flow: list, entity_links: dict[str, str], link_style: str) -> list[str]:
-    """Render both flat string and structured nested {depth, tag, text, sample} flow lists."""
+def md_cell(val: object) -> str:
+    return str(val or "").replace("\n", " ").replace("|", "\\|").strip()
+
+
+def format_flow_md(
+    flow: list,
+    entity_links: dict[str, str],
+    link_style: str,
+    concepts_by_id: dict[str, dict] | None = None,
+    configs_store: dict[str, dict] | None = None,
+) -> list[str]:
+    """Render flat string and structured nested {depth, tag, text, uses, sample} flow lists."""
     out: list[str] = []
     top_idx = 0
+    concepts_by_id = concepts_by_id or {}
+    configs_store = configs_store or {}
     for step in flow or []:
         if isinstance(step, str):
             top_idx += 1
@@ -83,6 +95,31 @@ def format_flow_md(flow: list, entity_links: dict[str, str], link_style: str) ->
             else:
                 indent = "  " * depth
                 out.append(f"{indent}- {tag}{text}")
+            uses = step.get("uses")
+            if isinstance(uses, list) and uses:
+                indent = "  " * (depth + 1)
+                for u in uses:
+                    if not isinstance(u, dict):
+                        continue
+                    ukind = str(u.get("kind", "")).strip()
+                    uref = str(u.get("ref", "")).strip()
+                    uop = str(u.get("op", "")).strip() or "引用"
+                    unote = linkify_entities(str(u.get("note", "")).strip(), entity_links, link_style)
+                    ref_label = uref
+                    if ukind in ("entity", "enum") and uref in concepts_by_id:
+                        cname = concepts_by_id[uref].get("name", uref)
+                        ref_label = linkify_entities(cname, entity_links, link_style) if ukind == "entity" else f"`{cname}`"
+                    elif ukind == "config":
+                        if uref in concepts_by_id:
+                            ref_label = f"`{concepts_by_id[uref].get('name', uref)}`"
+                        elif uref in configs_store:
+                            ref_label = f"`{configs_store[uref].get('title', uref)}`"
+                        else:
+                            ref_label = f"`{uref}`"
+                    else:
+                        ref_label = f"`{uref}`"
+                    suffix = f"：{unote}" if unote else ""
+                    out.append(f"{indent}- `[{uop}]` {ref_label}{suffix}")
             sample = step.get("sample")
             if isinstance(sample, dict) and sample.get("blocks"):
                 indent = "  " * (depth + 1)
@@ -107,6 +144,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
     edges = spec.get("edges", [])
     services = spec.get("services", [])
     concepts = spec.get("concepts", [])
+    concepts_by_id = {c["id"]: c for c in concepts if c.get("id")}
     configs_store = spec.get("configs", {}) or {}
     nodes_by_id = {n["id"]: n for n in nodes}
 
@@ -147,6 +185,31 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
             f"## 事实源与代码位置\n\n- **来源**：`{ent.get('source', '待核实')}`",
             f"- **别名**：`{ent.get('alias', '-')}`\n",
         ])
+        if ent.get("storage"):
+            st_lines = [
+                "## 保存位置\n",
+                "| 存储层 | 位置 | 主键 / 索引键 | 同步 / 生命周期 |",
+                "|---|---|---|---|",
+            ]
+            for st in ent["storage"]:
+                if isinstance(st, dict):
+                    st_lines.append(
+                        f"| {md_cell(st.get('layer', '-'))} | `{md_cell(st.get('location', '-'))}` | `{md_cell(st.get('pk', '-'))}` | {md_cell(st.get('sync', '-'))} |"
+                    )
+            body.append("\n".join(st_lines) + "\n")
+        if ent.get("fields"):
+            fld_lines = [
+                "## 核心字段\n",
+                "| 字段 | 类型 | 说明 |",
+                "|---|---|---|",
+            ]
+            for row in ent["fields"]:
+                if isinstance(row, list) and len(row) >= 2:
+                    f_name = md_cell(row[0])
+                    f_type = md_cell(row[1])
+                    f_desc = md_cell(row[2] if len(row) > 2 else "")
+                    fld_lines.append(f"| `{f_name}` | `{f_type}` | {f_desc} |")
+            body.append("\n".join(fld_lines) + "\n")
         if ent.get("code"):
             body.append(f"## 结构定义\n\n```\n{ent['code']}\n```\n")
         if rel_nodes:
@@ -220,8 +283,9 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
                     secs.append("")
         write_synthesis(f"{slug_prefix}-ids-and-enums", f"{title}：核心 ID 与枚举字典", secs, ["id", "enum"])
 
-    # 5. Services & end-to-end edge transitions
-    if services or edges:
+    # 5. Services, node flows & end-to-end edge transitions
+    nodes_with_flow = [n for n in nodes if n.get("flow") or n.get("pseudocode")]
+    if services or nodes_with_flow or edges:
         secs = []
         if services:
             secs.append("## 服务与模块边界\n")
@@ -234,6 +298,25 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
                 if s.get("files"):
                     secs.append("- **关键文件**：" + " · ".join(f"`{f}`" for f in s["files"]))
                 secs.append("")
+        if nodes_with_flow:
+            secs.append("## 核心节点处理步骤\n")
+            for n in nodes_with_flow:
+                title_part = f"{n['entity']}（{n['name']}）" if n.get("name") else n["entity"]
+                secs.append(f"### {title_part}\n")
+                if n.get("plain"):
+                    secs.append(f"> **大白话**：{linkify_entities(n['plain'], entity_links, link_style)}\n")
+                if n.get("source"):
+                    secs.append(f"- **实现位置**：`{n['source']}`")
+                if n.get("inputs"):
+                    secs.append(f"- **上游输入**：{linkify_entities(n['inputs'], entity_links, link_style)}")
+                if n.get("outputs"):
+                    secs.append(f"- **下游输出**：{linkify_entities(n['outputs'], entity_links, link_style)}")
+                if n.get("flow"):
+                    secs.append("")
+                    secs.extend(format_flow_md(n["flow"], entity_links, link_style, concepts_by_id, configs_store))
+                if n.get("pseudocode"):
+                    secs.append(f"\n```text\n{n['pseudocode']}\n```")
+                secs.append("")
         if edges:
             secs.append("## 关键链路转换步骤\n")
             for e in edges:
@@ -243,7 +326,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
                 if e.get("source"):
                     secs.append(f"- **实现位置**：`{e['source']}`")
                 if e.get("flow"):
-                    secs.extend(format_flow_md(e["flow"], entity_links, link_style))
+                    secs.extend(format_flow_md(e["flow"], entity_links, link_style, concepts_by_id, configs_store))
                 elif e.get("desc"):
                     secs.append(linkify_entities(e["desc"], entity_links, link_style))
                 if e.get("pseudocode"):

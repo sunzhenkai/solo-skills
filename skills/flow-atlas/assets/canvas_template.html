@@ -326,8 +326,11 @@ svg{display:block; user-select:none}
 .mf-use-pill.enum:hover{background:#0f766e; border-color:#0f766e; color:#fff}
 .mf-use-op{
   font-size:10.2px; font-weight:700; padding:0 5px; border-radius:4px;
-  background:#e2e8f0; color:#334155; white-space:nowrap;
+  background:#e2e8f0; color:#334155; border:1px solid transparent; white-space:nowrap;
 }
+.mf-use-op.op-out{background:#dcfce7; color:#15803d; border-color:#86efac}
+.mf-use-op.op-in{background:#dbeafe; color:#1d4ed8; border-color:#93c5fd}
+.mf-use-op.op-cfg{background:#fef3c7; color:#b45309; border-color:#fcd34d}
 .mf-use-note{color:#475569; font-size:11.5px}
 .q-focus-flash{outline:2px solid #2563eb; outline-offset:2px; border-radius:11px}
 .mf-sample-btn{
@@ -421,6 +424,55 @@ svg{display:block; user-select:none}
   font-size:11.5px; color:#475569; line-height:1.5; word-break:break-all;
 }
 .cfg-meta-bar code{font-family:var(--mono); font-size:11px; color:#0f172a}
+.cfg-tools{
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  padding:6px 10px; background:#1e293b; border-bottom:1px solid #334155;
+}
+.cfg-find-input{
+  flex:1; min-width:140px; max-width:260px;
+  background:#0f172a; color:#f1f5f9; border:1px solid #475569; border-radius:6px;
+  padding:3px 8px; font-family:var(--mono); font-size:11.5px; outline:none;
+}
+.cfg-find-input:focus{border-color:#60a5fa; box-shadow:0 0 0 2px rgba(96,165,250,.22)}
+.cfg-find-input::placeholder{color:#64748b}
+.cfg-find-cnt{font-family:var(--mono); font-size:11px; color:#94a3b8; min-width:34px; text-align:center}
+.cfg-tbtn{
+  border:1px solid #475569; background:#0f172a; color:#cbd5e1; border-radius:6px;
+  padding:2px 7px; font-size:11px; font-weight:600; cursor:pointer; white-space:nowrap;
+}
+.cfg-tbtn:hover{border-color:#60a5fa; color:#fff; background:#1e3a5f}
+.cfg-tbtn.active{background:#2563eb; border-color:#2563eb; color:#fff}
+.cfg-tree-wrap{
+  margin:0; font-family:var(--mono); font-size:11.5px; line-height:1.54;
+  background:#0f172a; color:#e2e8f0; padding:10px 12px;
+  overflow:auto; max-height:460px;
+}
+.jt-node{margin-left:14px}
+.jt-root{margin-left:0}
+.jt-details > summary{
+  list-style:none; cursor:pointer; user-select:none; border-radius:4px; padding:1px 4px; margin-left:-4px;
+  display:flex; align-items:baseline; gap:5px; flex-wrap:wrap;
+}
+.jt-details > summary::-webkit-details-marker{display:none}
+.jt-details > summary:hover{background:rgba(148,163,184,.14)}
+.jt-caret{color:#64748b; display:inline-block; width:11px; text-align:center; flex-shrink:0; transition:transform .12s}
+.jt-details[open] > summary > .jt-caret{transform:rotate(90deg); color:#93c5fd}
+.jt-details[open] > summary > .jt-preview{display:none}
+.jt-preview{color:#94a3b8; font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%}
+.jt-leaf{padding:1px 4px; margin-left:11px; word-break:break-all}
+.jt-key{color:#93c5fd}
+.jt-idx{color:#64748b; font-size:10.5px}
+.jt-str{color:#86efac}
+.jt-num{color:#fbbf24}
+.jt-bool{color:#c084fc}
+.jt-null{color:#94a3b8; font-style:italic}
+.jt-punc{color:#64748b}
+.jt-close{color:#64748b; margin-left:11px}
+.jt-hidden{display:none !important}
+.cfg-hit{background:#f59e0b; color:#0f172a; border-radius:2px; padding:0 1px; font-weight:700}
+.cfg-hit.active{background:#38bdf8; color:#0f172a; outline:1px solid #fff}
+.cfg-line{display:block; padding:0 4px; border-radius:3px}
+.cfg-ln{display:inline-block; min-width:36px; color:#475569; user-select:none; text-align:right; margin-right:10px}
 .cfg-body-pre{
   margin:0; font-family:var(--mono); font-size:11.5px; line-height:1.52;
   background:#0f172a; color:#e2e8f0; padding:11px 13px;
@@ -1133,10 +1185,15 @@ function renderFlowSection(title, flow, pseudocode){
             if(cObj) label = cObj.name;
           }
         }
-        const opHtml = u.op ? `<span class="mf-use-op">${escHtml(u.op)}</span>` : "";
+        const opStr = String(u.op || "");
+        let opCls = "";
+        if(/产出|输出|写|构建|组装|回填|同步|赋值|生成|更新|唤醒|追加|发布|缓存/.test(opStr)) opCls = " op-out";
+        else if(/读|查|校验|过滤|消费|加载|索引|联表|引用|输入|遍历|判断|播放|归因|反哺|运行|上报/.test(opStr)) opCls = " op-in";
+        else if(opStr) opCls = " op-cfg";
+        const opHtml = opStr ? `<span class="mf-use-op${opCls}">${escHtml(opStr)}</span>` : "";
         const noteHtml = u.note ? `<span class="mf-use-note">${linkifyText(u.note)}</span>` : "";
         return `<div class="mf-use-row">
-          <button type="button" class="mf-use-pill ${escHtml(k)}" onclick="openStepUse('${escHtml(k)}','${escHtml(ref)}')" title="点击查看该${k === "config" ? "配置" : (k === "enum" ? "枚举" : "实体")}定义">${ico} ${escHtml(label)}</button>
+          <button type="button" class="mf-use-pill ${escHtml(k)}" onclick="openStepUse('${escHtml(k)}','${escHtml(ref)}')" title="点击查看该${k === "config" ? "配置" : (k === "enum" ? "枚举" : "对象")}定义">${ico} ${escHtml(label)}</button>
           ${opHtml}${noteHtml}
         </div>`;
       }).join("");
@@ -1285,6 +1342,8 @@ function renderCfgFoldHtml(cfg, opts = {}){
       </span>
     </summary>
     ${metaHtml}
+    <div class="cfg-tools" style="display:none"></div>
+    <div class="cfg-tree-wrap" style="display:none"></div>
     <pre class="cfg-body-pre" data-hydrated="0"></pre>
   </details>`;
 }
@@ -1297,6 +1356,344 @@ function getCfgRawByCacheId(cacheId){
   return INLINE_CFG_CACHE.get(cacheId) || "";
 }
 
+const JT_SUMMARY_KEYS = [
+  "id", "key", "code", "name", "title", "type", "kind",
+  "rule_code", "template_id", "status", "enabled", "desc", "description"
+];
+
+function jtShortVal(v){
+  if(v === null) return "null";
+  if(typeof v === "string") return v.length > 26 ? `"${v.slice(0, 24)}…"` : `"${v}"`;
+  if(typeof v === "number" || typeof v === "boolean") return String(v);
+  if(Array.isArray(v)){
+    if(v.length <= 3 && v.every(x => x === null || typeof x !== "object")) return "[" + v.map(jtShortVal).join(",") + "]";
+    return `[${v.length}项]`;
+  }
+  const ks = Object.keys(v);
+  return `{${ks.length}键}`;
+}
+
+function jtPreviewText(val){
+  if(Array.isArray(val)){
+    if(val.length === 0) return "]";
+    if(val.length <= 5 && val.every(x => x === null || typeof x !== "object")){
+      return " " + val.map(jtShortVal).join(", ") + " ]";
+    }
+    return ` ${val.length} 项 ]`;
+  }
+  const keys = Object.keys(val);
+  if(!keys.length) return "}";
+  const picked = [];
+  JT_SUMMARY_KEYS.forEach(k => { if(Object.prototype.hasOwnProperty.call(val, k) && picked.length < 3) picked.push(k); });
+  for(const k of keys){
+    if(picked.length >= 4) break;
+    if(!picked.includes(k)) picked.push(k);
+  }
+  const parts = picked.map(k => `${k}: ${jtShortVal(val[k])}`);
+  const more = keys.length > picked.length ? `, +${keys.length - picked.length}` : "";
+  return ` ${parts.join(", ")}${more} }`;
+}
+
+function jtFormatScalar(val){
+  if(val === null) return `<span class="jt-null">null</span>`;
+  if(typeof val === "string") return `<span class="jt-str">${escHtml(JSON.stringify(val))}</span>`;
+  if(typeof val === "number") return `<span class="jt-num">${val}</span>`;
+  if(typeof val === "boolean") return `<span class="jt-bool">${val}</span>`;
+  return escHtml(String(val));
+}
+
+function buildJsonTreeHtml(val, keyLabel, depth, defaultOpenDepth, isArrayItem, budget){
+  if(budget.count++ > 6000){
+    return `<div class="jt-leaf"><span class="jt-null">…（节点过多，切「原文」或搜索查看）</span></div>`;
+  }
+  const keyPrefix = keyLabel === null ? "" : (
+    isArrayItem
+      ? `<span class="jt-idx">[${keyLabel}]</span> `
+      : `<span class="jt-key">"${escHtml(keyLabel)}"</span><span class="jt-punc">:</span> `
+  );
+  if(val === null || typeof val !== "object"){
+    const searchStr = (keyLabel === null ? "" : String(keyLabel) + " ") + (typeof val === "string" ? val : JSON.stringify(val));
+    return `<div class="jt-leaf" data-jtxt="${escHtml(searchStr.toLowerCase())}">${keyPrefix}${jtFormatScalar(val)}</div>`;
+  }
+  const isArr = Array.isArray(val);
+  const entries = isArr ? val.map((v, i) => [i, v]) : Object.entries(val);
+  if(!entries.length){
+    return `<div class="jt-leaf" data-jtxt="${escHtml(String(keyLabel || "").toLowerCase())}">${keyPrefix}<span class="jt-punc">${isArr ? "[]" : "{}"}</span></div>`;
+  }
+  // 小型纯标量数组直接单行展示，避免无意义折叠
+  if(isArr && val.length <= 8 && val.every(x => x === null || typeof x !== "object")){
+    const inlineTxt = val.map(jtFormatScalar).join(`<span class="jt-punc">, </span>`);
+    const searchStr = (keyLabel === null ? "" : String(keyLabel) + " ") + JSON.stringify(val);
+    return `<div class="jt-leaf" data-jtxt="${escHtml(searchStr.toLowerCase())}">${keyPrefix}<span class="jt-punc">[</span>${inlineTxt}<span class="jt-punc">]</span></div>`;
+  }
+  // 单一顶层数组/对象自动多展一层，直接看到数组里的每一项折叠摘要
+  let open = depth < defaultOpenDepth;
+  if(depth === 1 && isArr && entries.length <= 200) open = true;
+  const openBrace = isArr ? "[" : "{";
+  const closeBrace = isArr ? "]" : "}";
+  const childrenHtml = entries.map(([k, v]) => buildJsonTreeHtml(v, k, depth + 1, defaultOpenDepth, isArr, budget)).join("");
+  const preview = jtPreviewText(val);
+  return `<details class="jt-details ${depth === 0 ? "jt-root" : "jt-node"}" data-jdepth="${depth}"${open ? " open" : ""}>
+    <summary data-jkey="${escHtml(String(keyLabel === null ? "" : keyLabel).toLowerCase())}">
+      <span class="jt-caret">▸</span>${keyPrefix}<span class="jt-punc">${openBrace}</span>
+      <span class="jt-preview">${escHtml(preview)}</span>
+    </summary>
+    ${childrenHtml}
+    <div class="jt-close">${closeBrace}</div>
+  </details>`;
+}
+
+function tryParseJsonCfg(raw){
+  const t = raw.trim();
+  if(!t || (t[0] !== "{" && t[0] !== "[")) return null;
+  try{
+    const parsed = JSON.parse(t);
+    if(parsed && typeof parsed === "object") return parsed;
+  }catch(_e){}
+  return null;
+}
+
+function highlightEscHtml(text, q){
+  if(!q) return escHtml(text);
+  const low = text.toLowerCase();
+  const ql = q.toLowerCase();
+  let out = "", pos = 0, idx;
+  while((idx = low.indexOf(ql, pos)) !== -1){
+    out += escHtml(text.slice(pos, idx)) + `<mark class="cfg-hit">` + escHtml(text.slice(idx, idx + ql.length)) + `</mark>`;
+    pos = idx + ql.length;
+  }
+  return out + escHtml(text.slice(pos));
+}
+
+function setupCfgViewer(detailsEl, raw){
+  const toolsEl = detailsEl.querySelector(".cfg-tools");
+  const treeEl = detailsEl.querySelector(".cfg-tree-wrap");
+  const preEl = detailsEl.querySelector(".cfg-body-pre");
+  const lineCount = raw ? raw.split("\n").length : 0;
+  const parsedJson = lineCount > 16 ? tryParseJsonCfg(raw) : null;
+  const useToolbar = !!parsedJson || lineCount > 25;
+
+  if(!useToolbar){
+    preEl.innerHTML = raw.length <= 40000 ? linkifyCode(raw) : escHtml(raw);
+    preEl.dataset.hydrated = "1";
+    return;
+  }
+
+  let mode = parsedJson ? "tree" : "text";
+  let onlyMatch = false;
+  let hits = [];
+  let hitIdx = -1;
+  let treeBuilt = false;
+
+  toolsEl.style.display = "flex";
+  toolsEl.innerHTML = `
+    <input type="search" class="cfg-find-input" placeholder="查字段名或值（回车跳转）" autocomplete="off" />
+    <span class="cfg-find-cnt">0/0</span>
+    <button type="button" class="cfg-tbtn" data-act="prev" title="上一个匹配">▲</button>
+    <button type="button" class="cfg-tbtn" data-act="next" title="下一个匹配">▼</button>
+    <button type="button" class="cfg-tbtn" data-act="only" title="仅显示命中分支或命中行">仅看命中</button>
+    ${parsedJson ? `
+      <button type="button" class="cfg-tbtn" data-act="fold" title="折叠到条目摘要">折叠条目</button>
+      <button type="button" class="cfg-tbtn" data-act="expand" title="全部展开">全展</button>
+      <button type="button" class="cfg-tbtn" data-act="raw" title="切换树形折叠 / 原文">原文</button>
+    ` : ""}
+  `;
+
+  const inputEl = toolsEl.querySelector(".cfg-find-input");
+  const cntEl = toolsEl.querySelector(".cfg-find-cnt");
+  const onlyBtn = toolsEl.querySelector('[data-act="only"]');
+  const rawBtn = toolsEl.querySelector('[data-act="raw"]');
+
+  function ensureTree(){
+    if(treeBuilt || !parsedJson) return;
+    const defaultDepth = lineCount > 45 ? 1 : 2;
+    treeEl.innerHTML = buildJsonTreeHtml(parsedJson, null, 0, defaultDepth, false, { count: 0 });
+    treeBuilt = true;
+  }
+
+  function renderTextLines(q){
+    const lines = raw.split("\n");
+    const ql = (q || "").trim().toLowerCase();
+    const matchedLineIdx = new Set();
+    if(ql){
+      lines.forEach((ln, i) => { if(ln.toLowerCase().includes(ql)) matchedLineIdx.add(i); });
+    }
+    const visible = new Set();
+    if(ql && onlyMatch){
+      matchedLineIdx.forEach(i => {
+        for(let d = -2; d <= 2; d++){
+          if(i + d >= 0 && i + d < lines.length) visible.add(i + d);
+        }
+      });
+    }
+    if(!ql && raw.length <= 40000){
+      preEl.innerHTML = linkifyCode(raw);
+      return;
+    }
+    if(!ql){
+      preEl.innerHTML = escHtml(raw);
+      return;
+    }
+    const parts = [];
+    let lastShown = -1;
+    for(let i = 0; i < lines.length; i++){
+      if(onlyMatch && !visible.has(i)) continue;
+      if(onlyMatch && lastShown !== -1 && i > lastShown + 1){
+        parts.push(`<span class="cfg-line" style="color:#64748b">    …（省略 ${i - lastShown - 1} 行）…</span>`);
+      }
+      parts.push(`<span class="cfg-line"><span class="cfg-ln">${i + 1}</span>${highlightEscHtml(lines[i], ql)}</span>`);
+      lastShown = i;
+    }
+    if(onlyMatch && !parts.length){
+      parts.push(`<span class="cfg-line" style="color:#94a3b8">未找到匹配「${escHtml(q)}」的行</span>`);
+    }
+    preEl.innerHTML = parts.join("");
+  }
+
+  function clearTreeMarks(){
+    treeEl.querySelectorAll("mark.cfg-hit").forEach(m => {
+      m.replaceWith(document.createTextNode(m.textContent));
+    });
+    treeEl.querySelectorAll(".jt-hidden").forEach(el => el.classList.remove("jt-hidden"));
+  }
+
+  function markTextNodes(container, ql){
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n;
+    while((n = walker.nextNode())){
+      if(n.nodeValue && n.nodeValue.toLowerCase().includes(ql)) nodes.push(n);
+    }
+    nodes.forEach(tn => {
+      const span = document.createElement("span");
+      span.innerHTML = highlightEscHtml(tn.nodeValue, ql);
+      tn.replaceWith(...span.childNodes);
+    });
+  }
+
+  function runSearch(jumpFirst = true){
+    const q = (inputEl.value || "").trim();
+    const ql = q.toLowerCase();
+    hits = [];
+    hitIdx = -1;
+
+    if(mode === "tree"){
+      ensureTree();
+      clearTreeMarks();
+      if(ql){
+        const matchedDetails = new Set();
+        treeEl.querySelectorAll(".jt-leaf").forEach(leaf => {
+          const txt = leaf.dataset.jtxt || leaf.textContent.toLowerCase();
+          if(txt.includes(ql)){
+            markTextNodes(leaf, ql);
+            let p = leaf.parentElement;
+            while(p && p !== treeEl){
+              if(p.tagName === "DETAILS"){ p.open = true; matchedDetails.add(p); }
+              p = p.parentElement;
+            }
+          }
+        });
+        treeEl.querySelectorAll("details.jt-details > summary").forEach(sum => {
+          const k = sum.dataset.jkey || "";
+          if(k && k.includes(ql)){
+            markTextNodes(sum, ql);
+            let p = sum.parentElement;
+            while(p && p !== treeEl){
+              if(p.tagName === "DETAILS"){ p.open = true; matchedDetails.add(p); }
+              p = p.parentElement;
+            }
+          }
+        });
+        if(onlyMatch){
+          // 保留命中对象及其完整子树，只隐藏未命中的兄弟分支与未命中的直接子项
+          treeEl.querySelectorAll("details.jt-details").forEach(d => {
+            if(!matchedDetails.has(d)){
+              // 若父节点本身直接命中了关键字段（如 id / type），保留其子分支可展开查看
+              const parentD = d.parentElement && d.parentElement.closest("details.jt-details");
+              const parentHasDirectLeafHit = parentD && Array.from(parentD.children).some(ch => ch.classList && ch.classList.contains("jt-leaf") && ch.querySelector("mark.cfg-hit"));
+              if(!parentHasDirectLeafHit) d.classList.add("jt-hidden");
+            }
+          });
+        }
+        hits = Array.from(treeEl.querySelectorAll("mark.cfg-hit"));
+      }
+    } else {
+      renderTextLines(q);
+      if(ql) hits = Array.from(preEl.querySelectorAll("mark.cfg-hit"));
+    }
+
+    if(hits.length && jumpFirst){
+      jumpHit(0);
+    } else {
+      cntEl.textContent = hits.length ? `1/${hits.length}` : "0/0";
+    }
+  }
+
+  function jumpHit(idx){
+    if(!hits.length){ cntEl.textContent = "0/0"; return; }
+    hits.forEach(h => h.classList.remove("active"));
+    hitIdx = ((idx % hits.length) + hits.length) % hits.length;
+    const cur = hits[hitIdx];
+    cur.classList.add("active");
+    cntEl.textContent = `${hitIdx + 1}/${hits.length}`;
+    cur.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function applyMode(){
+    if(mode === "tree"){
+      ensureTree();
+      treeEl.style.display = "block";
+      preEl.style.display = "none";
+      if(rawBtn) rawBtn.classList.remove("active");
+    } else {
+      treeEl.style.display = "none";
+      preEl.style.display = "block";
+      if(rawBtn) rawBtn.classList.add("active");
+    }
+    runSearch(false);
+  }
+
+  let timer = null;
+  inputEl.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => runSearch(true), 120);
+  });
+  inputEl.addEventListener("keydown", e => {
+    if(e.key === "Enter"){
+      e.preventDefault();
+      if(!hits.length) runSearch(true);
+      else jumpHit(hitIdx + (e.shiftKey ? -1 : 1));
+    }
+  });
+  toolsEl.addEventListener("click", e => {
+    const btn = e.target.closest(".cfg-tbtn");
+    if(!btn) return;
+    const act = btn.dataset.act;
+    if(act === "prev") jumpHit(hitIdx - 1);
+    else if(act === "next") jumpHit(hitIdx + 1);
+    else if(act === "only"){
+      onlyMatch = !onlyMatch;
+      onlyBtn.classList.toggle("active", onlyMatch);
+      runSearch(true);
+    } else if(act === "fold"){
+      if(mode !== "tree"){ mode = "tree"; applyMode(); }
+      treeEl.querySelectorAll("details.jt-details").forEach(d => {
+        const dp = Number(d.dataset.jdepth || 0);
+        d.open = dp === 0 || (dp === 1 && d.querySelector(":scope > summary > .jt-punc")?.textContent === "[");
+      });
+    } else if(act === "expand"){
+      if(mode !== "tree"){ mode = "tree"; applyMode(); }
+      treeEl.querySelectorAll("details.jt-details").forEach(d => { d.open = true; });
+    } else if(act === "raw"){
+      mode = mode === "tree" ? "text" : "tree";
+      applyMode();
+    }
+  });
+
+  applyMode();
+  preEl.dataset.hydrated = "1";
+}
+
 window.hydrateCfgFold = function(detailsEl){
   if(!detailsEl || !detailsEl.open) return;
   const pre = detailsEl.querySelector(".cfg-body-pre");
@@ -1304,9 +1701,7 @@ window.hydrateCfgFold = function(detailsEl){
   const refKey = detailsEl.dataset.cfgRef;
   const cacheId = detailsEl.dataset.cfgCache || (refKey ? ("store:" + refKey) : "");
   const raw = getCfgRawByCacheId(cacheId);
-  // 大于 40KB 的配置直接转义纯文本，避免巨型词表触发正则卡顿
-  pre.innerHTML = raw.length <= 40000 ? linkifyCode(raw) : escHtml(raw);
-  pre.dataset.hydrated = "1";
+  setupCfgViewer(detailsEl, raw);
 };
 
 window.copyCfgFold = function(ev, cacheId, btn){
@@ -1471,6 +1866,12 @@ function renderNodeModal(id, activeTab = "detail"){
   const navHtml = renderFlowNavHtml(id, "modal");
   if(navHtml) left += `<div class="sec">${navHtml}</div>`;
   if(info.plain) left += renderPlainBox(info.plain);
+  if(info.inputs || info.outputs){
+    left += `<div class="sec"><div class="sec-label">上下游流向</div><div class="sec-val">`;
+    if(info.inputs) left += `<div><strong>输入：</strong>${linkifyText(info.inputs)}</div>`;
+    if(info.outputs) left += `<div><strong>输出：</strong>${linkifyText(info.outputs)}</div>`;
+    left += `</div></div>`;
+  }
   if(info.source) left += `<div class="sec"><div class="sec-label">代码 / 表位置</div><div class="sec-val"><code>${escHtml(info.source)}</code></div></div>`;
   const hasFlow = Boolean(info.flow && info.flow.length);
   if(hasFlow){
@@ -1487,12 +1888,6 @@ function renderNodeModal(id, activeTab = "detail"){
     }
   }
   if(info.desc && info.desc !== info.plain) left += `<div class="sec"><div class="sec-label">核心职责</div><div class="sec-val">${linkifyText(info.desc)}</div></div>`;
-  if(info.inputs || info.outputs){
-    left += `<div class="sec"><div class="sec-label">上下游流向</div><div class="sec-val">`;
-    if(info.inputs) left += `<div><strong>输入：</strong>${linkifyText(info.inputs)}</div>`;
-    if(info.outputs) left += `<div><strong>输出：</strong>${linkifyText(info.outputs)}</div>`;
-    left += `</div></div>`;
-  }
   if(info.details && info.details.length){
     left += `<div class="sec"><div class="sec-label">补充细节</div><ul class="sec-list">${info.details.map(d => `<li>${linkifyText(d)}</li>`).join("")}</ul></div>`;
   }

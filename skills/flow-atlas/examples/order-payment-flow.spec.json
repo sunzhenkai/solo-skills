@@ -287,12 +287,19 @@
         {
           "depth": 0,
           "tag": "优惠试算",
-          "text": "遍历 PromoRuleConfig 筛选满足门槛的规则，取最大立减额计算应付净额"
+          "text": "遍历 PromoRuleConfig 调用 MatchBestPromo(OrderDraft.TotalCents, PromoRuleConfig) → bestDiscount，取满足门槛的最大立减额",
+          "uses": [
+            { "kind": "config", "ref": "promo_rules", "op": "读", "note": "读取内存只读满减规则计算应付净额" }
+          ]
         },
         {
           "depth": 0,
           "tag": "事务落库",
-          "text": "生成 OrderId 并在同一事务写入订单表与本地 Outbox 消息表"
+          "text": "调用 CreateOrderWithOutbox(Snapshot, bestDiscount) → *OrderDraft，在同一事务写入订单表（OrderStatus=10）与本地 Outbox 表",
+          "uses": [
+            { "kind": "entity", "ref": "c_order_draft", "op": "产出", "note": "落库待付订单主记录并锁定 PayableCents" },
+            { "kind": "enum", "ref": "c_order_status", "op": "写", "note": "初始化为 10（待支付）" }
+          ]
         }
       ],
       "pseudocode": "算法 CreateOrderDraft(Snapshot, PromoRuleConfig)\n输入: Snapshot, PromoRuleConfig\n输出: OrderDraft\n    BestDiscount ← 0\n    对于 PromoRuleConfig 中每个 rule 执行\n        如果 Snapshot.TotalCents ≥ rule.MinAmountCents and rule.DiscountCents > BestDiscount 则\n            BestDiscount ← rule.DiscountCents\n        结束如果\n    结束对于\n\n    PayableCents ← Snapshot.TotalCents - BestDiscount\n    OrderDraft ← 写入订单与Outbox(OrderStatus ← 10, PayableCents)\n    返回 OrderDraft\n结束算法"
@@ -308,11 +315,26 @@
       "y": 500,
       "w": 210,
       "h": 68,
-      "plain": "为这笔 OrderDraft 临时占住货架上的商品 15 分钟，避免别人抢光；超时不付款会自动退回库存。",
+      "plain": "为这笔 OrderDraft 临时锁定对应 SKU 的可售库存 15 分钟，避免超卖；超时不付款会自动释放库存。",
       "source": "inventory-service/internal/inventory/reserve.go",
       "desc": "以 OrderId 为幂等键扣减可售库存并写入预占 TTL；支付成功后转为实扣。",
       "inputs": "OrderDraft 的 OrderId 与 SKU 数量",
-      "outputs": "预占回执（成功 / 失败回滚订单）"
+      "outputs": "预占回执（成功 / 失败回滚订单）",
+      "flow": [
+        {
+          "depth": 0,
+          "tag": "遍历 SKU 预占库存",
+          "text": "遍历 OrderDraft.Items（逐个 SKU 行项目）调用 ReserveStock(OrderId, item.Sku, item.Qty, ttl=15m) → ReserveReceipt",
+          "uses": [
+            { "kind": "entity", "ref": "c_order_draft", "op": "读", "note": "按 OrderId 幂等锁定每个 SKU 的可售库存" }
+          ]
+        },
+        {
+          "depth": 1,
+          "tag": "任一 SKU 不足回滚",
+          "text": "若任一 SKU 可售库存不足，立刻释放已预占行项目并返回缺货错误触发订单取消"
+        }
+      ]
     },
     {
       "id": "order_event_bus",
@@ -325,11 +347,23 @@
       "y": 330,
       "w": 212,
       "h": 74,
-      "plain": "连接下单和支付的中转邮局：下单服务把“新订单创建”投进去，支付服务按顺序取走，两边互不拖慢。",
+      "plain": "连接下单和支付的异步事件总线：下单服务把“新订单创建”投进去，支付服务按 OrderId 分区有序消费，两边互不阻塞。",
       "source": "Kafka topic: commerce.order.events (partition key: order_id)",
       "desc": "由 Outbox Relay 保证至少一次投递，下游消费者按 OrderId 幂等建单。",
       "inputs": "OrderDraft Outbox 事件",
-      "outputs": "支付服务消费创建 PaymentIntent"
+      "outputs": "支付服务消费创建 PaymentIntent",
+      "flow": [
+        {
+          "depth": 0,
+          "tag": "Outbox 轮询投递",
+          "text": "Outbox Relay 按 OrderId 分区投递 OrderCreated 事件至 Kafka，保证同订单事件严格有序"
+        },
+        {
+          "depth": 0,
+          "tag": "下游幂等消费",
+          "text": "payment-service 消费事件并按 OrderId 唯一键防重，进入 PaymentIntent 建单与风控"
+        }
+      ]
     },
     {
       "id": "risk_limit_cfg",
@@ -403,7 +437,23 @@
       "source": "gateway-adapter/internal/gateway/webhook.go",
       "desc": "校验渠道签名、按外部流水号去重并映射为内部 PaymentStatus 后回调 PaymentIntent。",
       "inputs": "外部支付渠道 Webhook HTTP POST",
-      "outputs": "验签通过的内部状态回执 → PaymentIntent"
+      "outputs": "验签通过的内部状态回执 → PaymentIntent",
+      "flow": [
+        {
+          "depth": 0,
+          "tag": "验签与流水去重",
+          "text": "调用 VerifyChannelSignature(headers, rawBody) → bool 校验渠道签名，并按外部流水号去重防止重复通知"
+        },
+        {
+          "depth": 0,
+          "tag": "状态归一并回推",
+          "text": "调用 MapChannelStatus(tradeState) → PaymentStatus 将渠道终态归一为 20（成功）或 30（失败），回推 payment-service 推进 PaymentIntent",
+          "uses": [
+            { "kind": "enum", "ref": "c_payment_status", "op": "映射", "note": "将渠道状态词归一为内部 PaymentStatus 20/30" },
+            { "kind": "entity", "ref": "c_payment_intent", "op": "写", "note": "通知支付服务 CAS 更新对应 PaymentIntent 状态" }
+          ]
+        }
+      ]
     },
     {
       "id": "ledger_entry",
@@ -546,7 +596,16 @@
       "source": "MySQL commerce.orders",
       "nodes": ["order_draft"],
       "plain": "用户下单后落库的交易主单，锁定了买什么、优惠多少和应付金额。",
-      "desc": "交易域核心聚合根，以 OrderId 为主键，状态由 OrderStatus 枚举控制。"
+      "desc": "交易域核心聚合根，以 OrderId 为主键，状态由 OrderStatus 枚举控制。",
+      "storage": [
+        { "layer": "MySQL", "location": "commerce.orders", "pk": "order_id", "sync": "同步事务落库（同事务写 Outbox）" },
+        { "layer": "Redis", "location": "idemp:checkout:{key}", "pk": "idempotency_key", "sync": "TTL 24h 防重复下单" }
+      ],
+      "fields": [
+        ["order_id", "int64", "雪花算法生成的全局唯一订单主键"],
+        ["payable_cents", "int64", "核价并扣除满减后的应付金额（分）"],
+        ["order_status", "OrderStatus", "订单生命周期状态（10 待支付 / 20 已支付 / 30 已取消）"]
+      ]
     },
     {
       "id": "c_payment_intent",
@@ -556,7 +615,15 @@
       "source": "MySQL payment.payment_intents",
       "nodes": ["payment_intent"],
       "plain": "支付域的扣款单，和 OrderDraft 一对多关联，方便一次下单失败后换卡重试。",
-      "desc": "记录单次收款尝试的金额、风控决策、渠道流水与 PaymentStatus。"
+      "desc": "记录单次收款尝试的金额、风控决策、渠道流水与 PaymentStatus。",
+      "storage": [
+        { "layer": "MySQL", "location": "payment.payment_intents", "pk": "payment_id", "sync": "消费 OrderEventBus 按 (order_id, attempt_no) 唯一约束落库" }
+      ],
+      "fields": [
+        ["payment_id", "int64", "单次扣款尝试主键，透传至外部渠道"],
+        ["order_id", "int64", "关联的 OrderDraft 主键"],
+        ["payment_status", "PaymentStatus", "扣款单状态（10 处理中 / 20 成功 / 30 失败）"]
+      ]
     },
     {
       "id": "c_ledger_entry",
@@ -566,7 +633,15 @@
       "source": "MySQL ledger.journal_entries",
       "nodes": ["ledger_entry"],
       "plain": "财务底账里的只增不改分录，每笔实收款成对记一借一贷。",
-      "desc": "遵循复式记账约束，单笔 PaymentId 的借方总额严格等于贷方总额。"
+      "desc": "遵循复式记账约束，单笔 PaymentId 的借方总额严格等于贷方总额。",
+      "storage": [
+        { "layer": "MySQL", "location": "ledger.journal_entries", "pk": "(payment_id, side)", "sync": "收到支付成功事件后单事务追加借/贷双边分录" }
+      ],
+      "fields": [
+        ["payment_id", "int64", "入账幂等键，关联已确认的 PaymentIntent"],
+        ["side", "string", "记账方向（DEBIT 渠道应收 / CREDIT 商户待结算）"],
+        ["amount_cents", "int64", "分录金额（分），同笔借贷合计严格相等"]
+      ]
     },
     {
       "id": "c_promo_rules",
