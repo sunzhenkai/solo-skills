@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Shared pure-stdlib geometry helpers for Flow Atlas layout, validation, and rendering."""
+from __future__ import annotations
+
 import math
 
 SVC_PAD_X = 20

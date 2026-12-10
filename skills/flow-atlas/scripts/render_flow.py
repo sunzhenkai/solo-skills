@@ -5,6 +5,8 @@ Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
 Usage:
   python3 render_flow.py <spec.json> <output.html> [--plain] [--auto-layout] [--force-layout]
 """
+from __future__ import annotations
+
 import argparse
 import base64
 import copy

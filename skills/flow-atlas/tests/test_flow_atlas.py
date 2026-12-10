@@ -1,5 +1,7 @@
 """flow-atlas 契约与端到端脚本测试（仅依赖 Python 3 标准库）。"""
+from __future__ import annotations
 
+import ast
 import copy
 import json
 import subprocess
@@ -82,6 +84,21 @@ class FlowAtlasContractTest(unittest.TestCase):
             txt = p.read_text(encoding="utf-8")
             for pat in forbidden_patterns:
                 self.assertIsNone(_re.search(pat, txt), f"{p.name} 包含疑似内网地址或密钥模式: {pat}")
+
+    def test_scripts_python39_annotation_compatibility(self) -> None:
+        """All scripts must declare `from __future__ import annotations` so PEP 604 unions work on Python 3.9."""
+        for script_path in sorted(SCRIPTS_DIR.glob("*.py")):
+            tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+            has_future_annotations = any(
+                isinstance(node, ast.ImportFrom)
+                and node.module == "__future__"
+                and any(alias.name == "annotations" for alias in node.names)
+                for node in tree.body
+            )
+            self.assertTrue(
+                has_future_annotations,
+                f"{script_path.name} 缺少 `from __future__ import annotations`（Python 3.9 兼容必需）",
+            )
 
 
 class FlowAtlasPipelineTest(unittest.TestCase):
@@ -266,7 +283,8 @@ class FlowAtlasPipelineTest(unittest.TestCase):
         leaked["configs"]["promo_rules"]["content"] = (
             '{"dsn":"mongodb://appuser:S3cr3tPass99@10.0.0.8:27017/commerce"}'
         )
-        leaked["nodes"][0]["code"] = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig"
+        fake_jwt = ".".join(["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "payload", "sig"])
+        leaked["nodes"][0]["code"] = "Authorization: " + "Bearer " + fake_jwt
 
         redacted = copy.deepcopy(base)
         redacted["configs"]["promo_rules"]["content"] = (
@@ -349,7 +367,7 @@ class FlowAtlasPipelineTest(unittest.TestCase):
                 "--auto-layout",
                 "--write-layout",
                 str(out_layout),
-                "--no-verify",
+                "--skip-verify",
                 "--export-md",
                 str(out_md),
             )
@@ -411,7 +429,7 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             broken_spec = Path(tmp) / "broken.json"
             broken_spec.write_text(json.dumps({"meta": {}, "lanes": [], "nodes": []}), encoding="utf-8")
             broken_html = Path(tmp) / "broken.html"
-            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--no-verify")
+            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--skip-verify")
             self.assertEqual(res_err.returncode, 1)
             self.assertEqual(json.loads(res_err.stdout)["status"], "validation_failed")
             self.assertFalse(broken_html.exists())

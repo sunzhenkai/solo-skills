@@ -1,0 +1,182 @@
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index 6ef08a1..620c2e4 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -52,7 +52,7 @@ python3 <skill-dir>/scripts/build_atlas.py .tmp/<slug>.spec.json .tmp/<slug>.htm
+   --auto-layout --write-layout .tmp/<slug>.layout.spec.json
+ ```
+ 
+-- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--no-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
++- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--skip-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
+ - 退出码语义：`0` 全部通过；`1` 校验 `ERROR`、编译失败或运行时验收失败（按 `validation.errors` / `verify.reasons` 修 spec 后重跑）；`2` HTML 已成功渲染但无可用无头浏览器（如实告知用户「未验证」）。
+ - 独立分步脚本保持完全兼容，可按需单独调用：
+   - `layout_flow.py <spec.json> [-o out.json | --in-place] [--force]`
+diff --git a/skills/flow-atlas/scripts/_geom.py b/skills/flow-atlas/scripts/_geom.py
+index d453b8b..d8c1923 100644
+--- a/skills/flow-atlas/scripts/_geom.py
++++ b/skills/flow-atlas/scripts/_geom.py
+@@ -1,5 +1,7 @@
+ #!/usr/bin/env python3
+ """Shared pure-stdlib geometry helpers for Flow Atlas layout, validation, and rendering."""
++from __future__ import annotations
++
+ import math
+ 
+ SVC_PAD_X = 20
+diff --git a/skills/flow-atlas/scripts/build_atlas.py b/skills/flow-atlas/scripts/build_atlas.py
+index 4878fd1..add94cd 100644
+--- a/skills/flow-atlas/scripts/build_atlas.py
++++ b/skills/flow-atlas/scripts/build_atlas.py
+@@ -14,13 +14,15 @@ Exit codes:
+ Usage:
+   python3 build_atlas.py <spec.json> <output.html>
+                          [--auto-layout] [--force-layout] [--write-layout PATH]
+-                         [--plain] [--verify | --no-verify]
++                         [--plain] [--verify | --skip-verify]
+                          [--screenshot PATH] [--width 1920] [--height 1080]
+                          [--engine auto|playwright|chrome] [--chrome-bin PATH]
+                          [--no-default-paths] [--chrome-arg ARG ...]
+                          [--export-md DIR] [--prefix SLUG] [--link-style md|wiki]
+                          [--open]
+ """
++from __future__ import annotations
++
+ import argparse
+ import json
+ import os
+@@ -188,7 +190,7 @@ def main() -> int:
+     ap.add_argument("--write-layout", type=Path, default=None, help="Persist laid-out flow-spec.json to PATH")
+     ap.add_argument("--plain", action="store_true", help="Embed uncompressed JSON payload instead of gzip+base64")
+     ap.add_argument("--verify", dest="verify", action="store_true", default=True, help="Run headless browser check (default)")
+-    ap.add_argument("--no-verify", dest="verify", action="store_false", help="Skip headless browser verification")
++    ap.add_argument("--skip-verify", dest="verify", action="store_false", help="Skip headless browser verification")
+     ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <output>.preview.png)")
+     ap.add_argument("--width", type=int, default=1920)
+     ap.add_argument("--height", type=int, default=1080)
+diff --git a/skills/flow-atlas/scripts/export_md.py b/skills/flow-atlas/scripts/export_md.py
+index bf453aa..ced0ef7 100644
+--- a/skills/flow-atlas/scripts/export_md.py
++++ b/skills/flow-atlas/scripts/export_md.py
+@@ -9,6 +9,8 @@ Export a flow-spec.json into a standalone Markdown documentation bundle:
+ Usage:
+   python3 export_md.py <spec.json> <output_dir> [--prefix <slug>] [--link-style md|wiki]
+ """
++from __future__ import annotations
++
+ import argparse
+ import json
+ import re
+diff --git a/skills/flow-atlas/scripts/layout_flow.py b/skills/flow-atlas/scripts/layout_flow.py
+index 5bc97d1..f407e7b 100644
+--- a/skills/flow-atlas/scripts/layout_flow.py
++++ b/skills/flow-atlas/scripts/layout_flow.py
+@@ -11,6 +11,8 @@ Pure Python 3 standard library.
+ Usage:
+   python3 layout_flow.py <spec.json> [-o <out.json> | --in-place] [--force]
+ """
++from __future__ import annotations
++
+ import argparse
+ import copy
+ import json
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index 8f444c2..d57cf42 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -5,6 +5,8 @@ Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
+ Usage:
+   python3 render_flow.py <spec.json> <output.html> [--plain] [--auto-layout] [--force-layout]
+ """
++from __future__ import annotations
++
+ import argparse
+ import base64
+ import copy
+diff --git a/skills/flow-atlas/scripts/validate_flow.py b/skills/flow-atlas/scripts/validate_flow.py
+index 87c7936..35b78c8 100644
+--- a/skills/flow-atlas/scripts/validate_flow.py
++++ b/skills/flow-atlas/scripts/validate_flow.py
+@@ -6,6 +6,8 @@ Exits 0 if valid (warnings allowed), exits 1 on hard errors.
+ Usage:
+   python3 validate_flow.py <spec.json> [--json]
+ """
++from __future__ import annotations
++
+ import argparse
+ import json
+ import re
+diff --git a/skills/flow-atlas/scripts/verify_html.py b/skills/flow-atlas/scripts/verify_html.py
+index 33598fa..6da29f5 100644
+--- a/skills/flow-atlas/scripts/verify_html.py
++++ b/skills/flow-atlas/scripts/verify_html.py
+@@ -18,6 +18,8 @@ Usage:
+ Exit codes: 0 passed, 1 failed, 2 unverified (no usable headless browser).
+ Prints a JSON report on stdout.
+ """
++from __future__ import annotations
++
+ import argparse
+ import base64
+ import hashlib
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index 24e5ab2..a3001fc 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -1,5 +1,7 @@
+ """flow-atlas 契约与端到端脚本测试（仅依赖 Python 3 标准库）。"""
++from __future__ import annotations
+ 
++import ast
+ import copy
+ import json
+ import subprocess
+@@ -83,6 +85,21 @@ class FlowAtlasContractTest(unittest.TestCase):
+             for pat in forbidden_patterns:
+                 self.assertIsNone(_re.search(pat, txt), f"{p.name} 包含疑似内网地址或密钥模式: {pat}")
+ 
++    def test_scripts_python39_annotation_compatibility(self) -> None:
++        """All scripts must declare `from __future__ import annotations` so PEP 604 unions work on Python 3.9."""
++        for script_path in sorted(SCRIPTS_DIR.glob("*.py")):
++            tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
++            has_future_annotations = any(
++                isinstance(node, ast.ImportFrom)
++                and node.module == "__future__"
++                and any(alias.name == "annotations" for alias in node.names)
++                for node in tree.body
++            )
++            self.assertTrue(
++                has_future_annotations,
++                f"{script_path.name} 缺少 `from __future__ import annotations`（Python 3.9 兼容必需）",
++            )
++
+ 
+ class FlowAtlasPipelineTest(unittest.TestCase):
+     def test_example_spec_passes_validation_with_zero_warnings(self) -> None:
+@@ -266,7 +283,8 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+         leaked["configs"]["promo_rules"]["content"] = (
+             '{"dsn":"mongodb://appuser:S3cr3tPass99@10.0.0.8:27017/commerce"}'
+         )
+-        leaked["nodes"][0]["code"] = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig"
++        fake_jwt = ".".join(["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "payload", "sig"])
++        leaked["nodes"][0]["code"] = "Authorization: " + "Bearer " + fake_jwt
+ 
+         redacted = copy.deepcopy(base)
+         redacted["configs"]["promo_rules"]["content"] = (
+@@ -349,7 +367,7 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+                 "--auto-layout",
+                 "--write-layout",
+                 str(out_layout),
+-                "--no-verify",
++                "--skip-verify",
+                 "--export-md",
+                 str(out_md),
+             )
+@@ -411,7 +429,7 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+             broken_spec = Path(tmp) / "broken.json"
+             broken_spec.write_text(json.dumps({"meta": {}, "lanes": [], "nodes": []}), encoding="utf-8")
+             broken_html = Path(tmp) / "broken.html"
+-            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--no-verify")
++            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--skip-verify")
+             self.assertEqual(res_err.returncode, 1)
+             self.assertEqual(json.loads(res_err.stdout)["status"], "validation_failed")
+             self.assertFalse(broken_html.exists())

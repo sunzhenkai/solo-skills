@@ -18,6 +18,8 @@ Usage:
 Exit codes: 0 passed, 1 failed, 2 unverified (no usable headless browser).
 Prints a JSON report on stdout.
 """
+from __future__ import annotations
+
 import argparse
 import base64
 import hashlib

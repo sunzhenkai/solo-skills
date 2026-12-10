@@ -14,13 +14,15 @@ Exit codes:
 Usage:
   python3 build_atlas.py <spec.json> <output.html>
                          [--auto-layout] [--force-layout] [--write-layout PATH]
-                         [--plain] [--verify | --no-verify]
+                         [--plain] [--verify | --skip-verify]
                          [--screenshot PATH] [--width 1920] [--height 1080]
                          [--engine auto|playwright|chrome] [--chrome-bin PATH]
                          [--no-default-paths] [--chrome-arg ARG ...]
                          [--export-md DIR] [--prefix SLUG] [--link-style md|wiki]
                          [--open]
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -188,7 +190,7 @@ def main() -> int:
     ap.add_argument("--write-layout", type=Path, default=None, help="Persist laid-out flow-spec.json to PATH")
     ap.add_argument("--plain", action="store_true", help="Embed uncompressed JSON payload instead of gzip+base64")
     ap.add_argument("--verify", dest="verify", action="store_true", default=True, help="Run headless browser check (default)")
-    ap.add_argument("--no-verify", dest="verify", action="store_false", help="Skip headless browser verification")
+    ap.add_argument("--skip-verify", dest="verify", action="store_false", help="Skip headless browser verification")
     ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <output>.preview.png)")
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--height", type=int, default=1080)

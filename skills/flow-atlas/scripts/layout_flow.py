@@ -11,6 +11,8 @@ Pure Python 3 standard library.
 Usage:
   python3 layout_flow.py <spec.json> [-o <out.json> | --in-place] [--force]
 """
+from __future__ import annotations
+
 import argparse
 import copy
 import json

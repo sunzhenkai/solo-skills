@@ -9,6 +9,8 @@ Export a flow-spec.json into a standalone Markdown documentation bundle:
 Usage:
   python3 export_md.py <spec.json> <output_dir> [--prefix <slug>] [--link-style md|wiki]
 """
+from __future__ import annotations
+
 import argparse
 import json
 import re

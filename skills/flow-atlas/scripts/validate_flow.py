@@ -6,6 +6,8 @@ Exits 0 if valid (warnings allowed), exits 1 on hard errors.
 Usage:
   python3 validate_flow.py <spec.json> [--json]
 """
+from __future__ import annotations
+
 import argparse
 import json
 import re
