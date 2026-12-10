@@ -6,67 +6,63 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由�
 
 # Flow Atlas
 
-将复杂系统的数据流、架构流或状态流梳理为**单页全屏交互式 HTML 图谱**。数据建模与前端渲染解耦：agent 产出结构化 `flow-spec.json`，由纯标准库 Python 脚本校验并编译为零外部依赖的单文件 HTML。
+将复杂系统的数据流、架构流或状态流梳理为**单页全屏交互式 HTML 图谱**。数据建模、确定性布局与前端渲染解耦：agent 只需产出逻辑拓扑 `flow-spec.json`，由纯 Python 3 标准库脚本自动布局、机械校验并编译为零外部依赖的单文件 HTML。
 
 本 skill 面向单页全景交互图谱（区别于通用多图编排或项目静态文档站）；默认输出到本地文件（`.tmp/<slug>.html` 或用户指定路径），仅在用户明确指定目标时再执行外部发布或入库。
+
+## 档位选择（`meta.mode`）
+
+优先按场景选择输出档位并写入 `meta.mode`，细则对照见 [references/spec-schema.md](references/spec-schema.md)：
+
+- **`standard`（默认，面向日常出图与评审，目标 3~5 分钟）**：完整主干拓扑、泳道/服务边界与核心实体/配置/枚举；核心或里程碑节点配齐 `plain`、`inputs`/`outputs` 与关键 `flow[]`；仅复杂状态机/算法节点写 `pseudocode`；普通同服务直连边写 `plain` 或 `desc` 即可；`logicExplainers` 保留 0~2 个高价值核心机制 Tab。
+- **`deep`（用户明确要求详尽、深度梳理或归档 Markdown 知识库时）**：全主线 `process`/`hub` 配齐嵌套 `flow[]`、`uses[]`、`inputs`/`outputs`、`pseudocode` 与关键 `sample`；关键内存中间对象建独立 `entity`（附 `storage[]`/`fields[]`）；复杂系统可按泳道分块采证并脚本拼装，避免单次巨型 JSON 输出超时。
 
 ## 执行闭环
 
 ### 1. 确立主视角与一手采证
 
-- **锁定主视角**：以主数据流或主状态流作为画布主干；辅助视角（如召回、排障、审计视角）仅用于补全缺失环节。
+- **锁定主视角**：以主数据流或主状态流作为左→右水平主干；辅助视角（召回、排障、审计）用于补全环节。
 - **逐环节源码核实**：
-  - 每条连线与配置挂载点都须核对真实源码入口与调用链，区分前置实体规则与下游组装规则，按真实归属连线。
-  - 已注释关闭、现网停用或 0 条生效数据的旧逻辑/配置，在文案中显式标注「已停用 / 现网 0 条」，将其与现网活跃主路径区分开。
-  - 不同业务枚举共用相同数值码（如两套状态枚举均含 `100`/`101`）时，在对应枚举的 `plain` 字段中显式提醒区分。
-  - 无法从本地代码或参考材料核实的细节明确标注「待核实」，以事实为准。
-- **按节点类型采证**：
-  - **通俗直白、严禁生造黑话与无语义序号（`plain` 与 `flow[]`）**：所有 `entity`、`config`、`id`、`enum`、`transform` 及核心 `node` 均写 1~3 句直白说明，讲清「是什么、归谁控、与易混概念的区别」；**严禁使用生造比喻或黑话**（如「套餐 / 抽屉 / 排班表 / 骨架 / 通行证 / 开奖 / 货架 / 身份证 / 搭顺风车」），**也严禁用无语义序号或内部期数代指环节**（如「Step1 / Step4 / 阶段 A / 二期改动」），一律直接写真实对象名、配置层级字段与有明确业务含义的环节名称。
-  - **索引键维度与过滤时机显式化**：凡涉及内存索引、多级缓存或分片/队列查找，须写清**真实主键维度**（哪些维度进了索引/队列键、哪些常见业务维度**未**进键），并写清每个过滤条件发生在**排序/打分/下游 RPC 之前（前置裁剪）**还是**遍历结果时（后置过滤）**，禁止笼统写成「按条件查询并过滤」。
-  - **批量作用域与配额/熔断边界显式化**：凡涉及批量对象、多队列或扇出遍历，须拆清**请求级共享预计算**与**逐项独立循环体**（循环头标明按什么键逐项遍历）；在 `flow[]` 或 `logicExplainers` 中同时交代**单项上限**、**跨项总上限**（若源码无总上限须直写「无跨项总上限」）及超时/降级熔断门槛。
-  - `entity`（含核心步骤中间对象）：不仅建模持久化表/协议实体，**凡被核心处理步骤产出并被下游步骤消费的关键内存/中间数据结构**（如倒排索引 `Map`、请求级过滤集合、缓存表、规则链表、宽表投影等）同样须建模为独立 `entity` 概念，写清真实类型签名（`map[K]V` / `struct`）、存储/生命周期（启动期全局内存 / 请求级局部对象 / 增量索引）、字段说明与 1 行具体值样例。
-  - `config`：收拢到顶层 `configs{}` 去重仓库，通过 `configRef` / `configRefs[]` 引用；写明物理位置（`source`：库表 + id / Mongo 集合 + key / 配置中心 namespace / 词表路径）、`verifiedAt: YYYY-MM-DD` 与**真实全量正文**（`content`，默认折叠；大于 16 行的 JSON 自动支持树形条目折叠与字段快搜，大文本配置支持按行搜索/仅看命中并保留全量一键复制）。嵌入前必须对连接串密码、私钥、API Token 等敏感凭据做占位脱敏（如 `<redacted>`），保留结构与非敏字段完整；若无法只读获取或现网为 0 条，在 `note` 与 `content` 如实记录。
-  - `process` & 主线 `hub` / 聚合节点：**全链所有 `process`、主线 `hub` 及含业务逻辑的聚合节点都须写 `flow[]`，全部主线节点须配齐显式 `inputs` 与 `outputs`（标明上一站交接物/事件/调用 → 本站产物 → 下一站入口），确保从头到尾能无缝串通**；**凡涉及遍历/循环（含迭代器 `Iterator` / `ForEach` 回调）的步骤，循环头必须显式写明被遍历的集合对象与单项具体实体名（禁止用「组件 / 骨架 / 条目」等泛称替代，也不在循环体内重复写「在迭代器回调内」），循环体必须缩进一级（`depth: 0 → 1 → 2 → 3`）**；**凡步骤涉及函数或下游调用，须用 `Fn(核心入参...) → 返回对象` 标清入参与返回值**；附标准中文伪代码（`pseudocode`）；**每步的输入/产出对象在 `uses[]` 中双向挂接**（生产步标 `op: "产出"` 绿标，消费步标 `op: "读"/"校验"` 蓝标，并在 `note` 写清类型与 1 行值样例，点击直达该对象定义卡）；关键数据形态转换步挂 `sample` 前后对照。
-  - `edge`：凡涉转换、映射、过滤或同步的连线，均写清上游到下游的处理步骤与标准伪代码。
-  - `concepts`：盘点 `entity`、`config`、`id`、`enum`（含完整取值）、`transform`（含路径与演进原因）。保持单一粒度：独立实体逐一拆分，标量 ID/Key 与索引 Map 分开登记，路径与行号放 `source` 而非 `alias`。
-  - `logicExplainers`（复杂系统推荐）：把启动期装配、跨段 ID 接力、循环嵌套、缓存生效窗口、多路径差异对照（推荐用 `demos[].table` 按 `环节 | 关系(相同/差异) | 路径 A | 路径 B` 并排展示）或降级门禁拆成多 Tab 白话解读（`tldr` + 分步卡 + 白板推演 + `foldableConfigs[]` + 误区对照 + 跳转）。
+  - 核对真实源码入口、调用链与配置挂载点，区分前置实体规则与下游组装规则。
+  - 已停用或现网 0 条生效数据的旧逻辑/配置，显式标注「已停用 / 现网 0 条」；无法从本地材料核实的细节标注「待核实」。
+  - 跨枚举共用相同数值码时，在对应枚举的 `plain` 中显式说明区分方式。
+  - 凡涉内存索引、缓存或分片查找，写清真实索引键维度与过滤时机（前置裁剪 vs 后置过滤）；批量遍历写清请求级预计算、逐项循环体与单项/总上限。
+- **直白表达与概念归一化**：
+  - `plain` 与 `flow[]` 直接写真实对象名、配置字段与清晰业务环节名，用直白业务语言讲清「是什么、归谁控、与易混对象的区别」，避免生造比喻与 `Step1`/`二期` 等无语义序号。
+  - 概念名按真实数据结构归一化（Map 用 `*Map`/`*Index`、集合用 `*Set`、缓存用 `*Cache`），真实代码变量名记入 `alias` 并在 `plain` 注明原变量名；保持单一粒度与 1:1 别名，文件路径放 `source`。
+- **关键对象采证**：
+  - `configs{}`：去重收拢至顶层，记录物理位置 `source`、`verifiedAt` 与真实全量 `content`；嵌入前须将连接串密码、私钥、API Token 等凭据替换为 `<redacted>` 占位符。
+  - `flow[]` 与 `pseudocode`：迭代器/循环头写明遍历集合与单项实体名，循环体按 `depth: 0..3` 逐级缩进，关键调用标明 `Fn(核心入参...) → 返回对象`；`pseudocode` 采用语言无关标准中文伪代码。
 
-### 2. 编写 `flow-spec.json`
+### 2. 编写逻辑拓扑 `flow-spec.json`
 
-先阅读 [references/spec-schema.md](references/spec-schema.md)（数据结构与伪代码规范）和 [references/ui-principles.md](references/ui-principles.md)（布局密度与交互原则），将采证结果写入 `.tmp/<slug>.spec.json`（或用户指定路径）。
+先阅读 [references/spec-schema.md](references/spec-schema.md)（字段契约、双档对照与伪代码规范）和 [references/ui-principles.md](references/ui-principles.md)（布局密度、圆角路由与交互原则），写入 `.tmp/<slug>.spec.json`。
 
-核心建模约束：
-- **水平主干脊柱**：核心数据流沿同一水平中轴从左到右单向贯通，配置表、词表、旁路分支放主干上方或下方辅助位；跨阶段共享存储或消息总线收拢为独立枢纽列。
-- **阶段导览与层次**：复杂多阶段链路在顶层声明 `spine[]` 顶部阶段进度条（点击聚焦泳道）；关键核心实体标 `milestone: true`（暖橙加粗框）；存在包含关系的环节使用 `container: true` 父容器套子项。
-- **服务虚线框（按真实部署服务拆分）**：在 `services[]` 声明服务/模块名、代码仓、职责与成员 `nodes`；**每个虚线框须对应单一真实部署服务/进程**（可在标题括号标明进程内核心库，如 `order-service · 计价引擎（pricing-lib）`），**禁止把多个独立服务混画在同一个虚线框内**（避免读者无法对应实际代码仓与 RPC 边界）；同一服务跨多段出现时使用同色系虚线框体现归属；省略坐标时自动按成员包络计算。
-- **命名与零冲突（概念归一化，禁止照搬误导性代码名）**：
-  - 概念与画布 `entity` 名必须准确表达其真实数据结构与领域语义（Map 叫 `*Map` / `*Index`、集合叫 `*Set`、缓存叫 `*Cache`、单 ID 才叫 `*Id`）；**不得照搬代码中的误导性历史命名**（例如把 `map[RuleKey]*Rule` 叫成 `ValidRuleId`，或把内部物料字典叫成与业务枚举同名的 `ItemTypeMap`）。
-  - 真实代码变量/字段名写入该概念卡的 `alias`、`source` 与 `code`，并在 `plain` 注明「代码原变量为 `...`」，兼顾理解清晰与源码可检索。
-  - 英文标识符统一 `UpperCamelCase`，画布节点只保留规范名称，补充说明写入弹窗；**`alias` 只允许填 1:1 等价的真实别名，严禁把不同粒度的对象、容器与元素（如 `Map` 与元素 `Struct`）、或内部子字段塞进同一个概念的 `alias`**，否则点击符号会错跳到别的对象（`transform` 的 `alias` 仅作摘要展示）。
-- **舒朗布局**：叶子节点占画布面积 ≤ 28%、单列 ≤ 5 节点、服务框 ≤ 16 个；列距 ≥ 84~112px、同服务行距 ≥ 32px、跨服务框净距 ≥ 24px；仅对跨阶段/分支/核心转换连线贴画布短标签（≤ 40%），复杂跨列连线用显式 `points` 绕开节点与标题；文字宽度匹配节点宽。
+核心建模要点：
+- **逻辑定位代替手算像素**：默认省略 `lanes[]`/`nodes[]` 的 `x/y/w/h` 与 `edges[]` 的 `points`/`labelPos`，仅声明 `lane`、可选 `col`（逻辑列号，省略时按拓扑自动推导）、`tier`（`config` / `main` / `aux`）、`order` 与 `parent`（父容器 `container: true`），交由 `layout_flow.py` 确定性排布并自动避障路由。确需局部微调时再对单个对象补充显式坐标。
+- **单一服务虚线框**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条。
+- **克制画布信息密度**：仅给跨阶段、分支或核心转换连线贴短标签（≤ 40%）；节点画布只保留规范 `UpperCamelCase` 实体名与简短副标题，补充说明收入弹窗详情。
 
-### 3. 校验 → 自修 → 编译
+### 3. 一键布局 → 校验 → 编译 → 验收
+
+优先使用统一流水线单次完成全流程，输出结构化 JSON 报告（含阶段耗时、告警、体积与截图路径）：
 
 ```bash
-python3 <skill-dir>/scripts/validate_flow.py .tmp/<slug>.spec.json
-python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html [--plain]
+python3 <skill-dir>/scripts/build_atlas.py .tmp/<slug>.spec.json .tmp/<slug>.html \
+  --auto-layout --write-layout .tmp/<slug>.layout.spec.json
 ```
 
-- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、明文凭据/密钥泄露（ERROR）、服务框重叠/混框与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickEntities`/`quickConfigs`/`quickEnums`/`flow[].uses[]`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、误导性概念命名（如以 `Id` 命名 Map）、主线 `process` 步骤完整度、`flow[]` 缩进跳级/无语义 `StepN`/冗余迭代器描述与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
-- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、`仅看主线` 模式、上下游步进导航、节点统一快捷图标（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickEntities[]`/`quickConfigs[]`/`quickEnums[]`；点击快捷图标直接打开融合后的大尺寸详情弹窗并默认落「详情」Tab，与「实体与存储 / 配置 / 枚举」Tab 共用同一大弹窗，点击节点/连线仍保持右下角概述卡）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
+- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--no-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
+- 退出码语义：`0` 全部通过；`1` 校验 `ERROR`、编译失败或运行时验收失败（按 `validation.errors` / `verify.reasons` 修 spec 后重跑）；`2` HTML 已成功渲染但无可用无头浏览器（如实告知用户「未验证」）。
+- 独立分步脚本保持完全兼容，可按需单独调用：
+  - `layout_flow.py <spec.json> [-o out.json | --in-place] [--force]`
+  - `validate_flow.py <spec.json> [--json]`（校验节点/服务/泳道/标牌碰撞、连线穿节点、明文凭据、符号 0 冲突与按 `meta.mode` 分级的规范项）
+  - `render_flow.py <spec.json> <out.html> [--plain] [--auto-layout]`
+  - `verify_html.py <out.html> [--engine auto|playwright|chrome] [--chrome-bin PATH]`（自动适配 Playwright 与 macOS/Windows/Linux 本机 Chrome 单进程 CDP 验收）
+  - `export_md.py <spec.json> <out_dir> [--prefix <slug>] [--link-style md|wiki]`
 
-### 4. 交付、知识导出与验收
+### 4. 视觉复查与交付
 
-1. **脚本退出码**：确认 `validate_flow.py` 与 `render_flow.py` 均以退出码 0 完成（0 ERROR、0 符号冲突），输出 HTML 非空且完整包含全部泳道、服务、节点、连线、概念、配置与逻辑解读 Tab。
-2. **可选 Markdown 知识导出**：当用户要求同步归档为 Markdown 文档或知识库（如 Git 仓文档 / Obsidian）时，从同一份 `flow-spec.json` 一键生成 `INDEX.md` + 原子实体页 + 主题综合页：
-   ```bash
-   python3 <skill-dir>/scripts/export_md.py .tmp/<slug>.spec.json .tmp/<slug>-docs \
-     [--prefix <slug>] [--link-style md|wiki]
-   ```
-3. **增量迭代**：优先修改 `flow-spec.json` 并重新编译；若确需手工调整生成 HTML，新增 DOM 放在内联 `<script>` 之前，或将脚本块置于 `</body>` 前，确保初始化时全部 DOM 节点就绪。
-4. **运行时与截图肉眼验收**（交互页面必做）：
-   ```bash
-   python3 <skill-dir>/scripts/verify_html.py .tmp/<slug>.html
-   ```
-   脚本自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏三块不重叠，并输出截图路径。退出码 `0` 通过、`1` 失败（按 `reasons` 修 spec 后重编译）、`2` 未验证（无可用无头浏览器，如实告知用户，不视为通过）。通过后用图像读取工具打开截图肉眼审查，确认主干从左到右清晰贯通、连线标签无压字后再交付。
-5. **汇报摘要**：给出输出文件路径及统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与文件体积）。
+1. **截图肉眼复查**（交互页面必做）：当 `verify.status` 为 `passed` 时，用图像读取工具打开 `verify.screenshot`，确认主干左→右贯通、泳道/服务标与边标签无压字后再交付；若为 `unverified`（退出码 `2`），如实向用户说明未完成浏览器验收。
+2. **增量迭代**：优先修改逻辑 `flow-spec.json` 或 `--write-layout` 落盘的布局 spec 后重跑 `build_atlas.py`。
+3. **汇报摘要**：给出输出 HTML 路径、运行模式（`standard`/`deep`）、统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与体积）及验收状态。

@@ -1,0 +1,493 @@
+{
+  "meta": {
+    "title": "订单与支付数据流全景（逻辑拓扑自动布局版）",
+    "subtitle": "standard 模式 · 无手算坐标 · 确定性自动布局与避障路由示例",
+    "mode": "standard"
+  },
+  "configs": {
+    "promo_rules": {
+      "title": "promo_rules（MySQL commerce.config_system id=101）",
+      "source": "MySQL commerce.config_system (id=101, key=promo_rules)",
+      "verifiedAt": "2026-12-10",
+      "format": "json",
+      "content": "[{\"rule_code\":\"VIP_TIER_1\",\"min_amount_cents\":10000,\"discount_cents\":1500,\"stackable\":false},{\"rule_code\":\"NEW_USER_20\",\"min_amount_cents\":5000,\"discount_cents\":2000,\"stackable\":false}]",
+      "note": "示例满减配置表，下单服务每 60 秒全量刷新至本地只读内存快照。"
+    },
+    "risk_limits": {
+      "title": "risk_limits（Config Center namespace=payment.risk）",
+      "source": "Config Center payment.risk (key=channel_limits.json)",
+      "verifiedAt": "2026-12-10",
+      "format": "json",
+      "content": "{\"single_tx_max_cents\":500000,\"daily_user_max_cents\":2000000,\"require_3ds_above_cents\":100000,\"blocked_channels\":[]}",
+      "note": "支付风控限额阈值，变更后经长轮询实时推送生效。"
+    }
+  },
+  "spine": [
+    {
+      "title": "❶ 下单侧：购物车 → 待付订单",
+      "sub": "校验库存 · 满减试算 · 预占库存",
+      "lane": "lane_order"
+    },
+    {
+      "title": "❷ 共享枢纽：订单事件总线",
+      "sub": "幂等广播 · 解耦下单与支付",
+      "lane": "lane_hub"
+    },
+    {
+      "title": "❸ 支付侧：扣款 → 复式入账",
+      "sub": "风控拦截 · 异步回调 · 账本确认",
+      "lane": "lane_pay"
+    }
+  ],
+  "lanes": [
+    {
+      "id": "lane_order",
+      "label": "下单阶段",
+      "shortLabel": "下单",
+      "bg": "#f8fafc",
+      "border": "#cbd5e1",
+      "badgeBg": "#dbeafe",
+      "badgeFg": "#1d4ed8"
+    },
+    {
+      "id": "lane_hub",
+      "label": "消息与状态枢纽",
+      "shortLabel": "枢纽",
+      "bg": "#f0fdfa",
+      "border": "#99f6e4",
+      "badgeBg": "#ccfbf1",
+      "badgeFg": "#0f766e"
+    },
+    {
+      "id": "lane_pay",
+      "label": "支付与清算阶段",
+      "shortLabel": "支付",
+      "bg": "#fffbeb",
+      "border": "#fde68a",
+      "badgeBg": "#fef3c7",
+      "badgeFg": "#b45309"
+    }
+  ],
+  "services": [
+    {
+      "id": "svc_order",
+      "name": "order-service",
+      "tag": "Go · 下单与状态机",
+      "lane": "下单阶段",
+      "repo": "commerce/order-service",
+      "desc": "接收购物车结算请求、读取 PromoRuleConfig 试算优惠并持久化 OrderDraft。",
+      "nodes": ["cart_checkout", "promo_rule_cfg", "order_draft"],
+      "stroke": "#3b82f6",
+      "fill": "rgba(59,130,246,0.04)",
+      "badgeBg": "#dbeafe",
+      "badgeFg": "#1d4ed8"
+    },
+    {
+      "id": "svc_inventory",
+      "name": "inventory-service",
+      "tag": "Go · 库存预占",
+      "lane": "下单阶段",
+      "repo": "commerce/inventory-service",
+      "desc": "按 SKU 与数量执行原子库存预占，超时未支付自动释放。",
+      "nodes": ["inventory_lock"],
+      "stroke": "#0f766e",
+      "fill": "rgba(15,118,110,0.04)",
+      "badgeBg": "#ccfbf1",
+      "badgeFg": "#0f766e"
+    },
+    {
+      "id": "svc_hub",
+      "name": "event-bus",
+      "tag": "Kafka · 订单事件总线",
+      "lane": "消息与状态枢纽",
+      "repo": "platform/event-schemas",
+      "desc": "以 OrderId 作为分区键承载跨阶段异步事件，确保同订单有序投递。",
+      "nodes": ["order_event_bus"],
+      "stroke": "#0891b2",
+      "fill": "rgba(8,145,178,0.05)",
+      "badgeBg": "#cffafe",
+      "badgeFg": "#155e75"
+    },
+    {
+      "id": "svc_payment",
+      "name": "payment-service",
+      "tag": "Go · 风控与支付编排",
+      "lane": "支付与清算阶段",
+      "repo": "commerce/payment-service",
+      "desc": "消费订单事件创建 PaymentIntent，按 RiskLimitConfig 执行限额风控并推进扣款状态机。",
+      "nodes": ["risk_limit_cfg", "payment_intent"],
+      "stroke": "#d97706",
+      "fill": "rgba(217,119,6,0.04)",
+      "badgeBg": "#fef3c7",
+      "badgeFg": "#b45309"
+    },
+    {
+      "id": "svc_gateway",
+      "name": "gateway-adapter",
+      "tag": "Go · 渠道回调适配",
+      "lane": "支付与清算阶段",
+      "repo": "commerce/gateway-adapter",
+      "desc": "接收外部支付渠道异步通知，验签并归一为内部 PaymentStatus 后回推支付服务。",
+      "nodes": ["payment_callback"],
+      "stroke": "#7c3aed",
+      "fill": "rgba(124,58,237,0.04)",
+      "badgeBg": "#ede9fe",
+      "badgeFg": "#6d28d9"
+    },
+    {
+      "id": "svc_ledger",
+      "name": "ledger-service",
+      "tag": "Go · 复式记账",
+      "lane": "支付与清算阶段",
+      "repo": "commerce/ledger-service",
+      "desc": "根据已确认的 PaymentIntent 写入不可变借贷双边分录 LedgerEntry。",
+      "nodes": ["ledger_entry"],
+      "stroke": "#15803d",
+      "fill": "rgba(21,128,61,0.04)",
+      "badgeBg": "#dcfce7",
+      "badgeFg": "#15803d"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cart_checkout",
+      "entity": "CartCheckout",
+      "name": "购物车结算请求",
+      "subtitle": "校验商品与单价",
+      "kind": "process",
+      "lane": "lane_order",
+      "col": 0,
+      "tier": "main",
+      "plain": "用户点击结算提交的购物清单，仅用于核价与库存预检，尚未生成正式订单。",
+      "source": "order-service/internal/order/checkout.go",
+      "desc": "校验幂等键、商品上架状态与服务端实时单价，汇总原始金额。"
+    },
+    {
+      "id": "promo_rule_cfg",
+      "entity": "PromoRuleConfig",
+      "name": "满减促销规则配置",
+      "subtitle": "满减门槛与立减",
+      "kind": "config",
+      "lane": "lane_order",
+      "col": 1,
+      "tier": "config",
+      "plain": "运营维护的满减规则表，每分钟全量刷新到下单服务只读内存快照。",
+      "source": "MySQL commerce.config_system (id=101, key=promo_rules)",
+      "desc": "下单试算时匹配不可叠加的最优满减规则。",
+      "configRef": "promo_rules"
+    },
+    {
+      "id": "order_draft",
+      "entity": "OrderDraft",
+      "name": "待支付订单主记录",
+      "subtitle": "落库生成待付单",
+      "kind": "entity",
+      "lane": "lane_order",
+      "col": 1,
+      "tier": "main",
+      "milestone": true,
+      "plain": "正式落库的交易单据，拥有全局唯一 OrderId 与 OrderStatus，从此刻起锁定价格与优惠。",
+      "source": "MySQL commerce.orders (primary key: order_id)",
+      "desc": "结合 PromoRuleConfig 计算应付金额并同事务写入 Outbox 表。",
+      "inputs": "CartCheckout + PromoRuleConfig",
+      "outputs": "InventoryLock 预占 + OrderEventBus 事件",
+      "flow": [
+        {
+          "depth": 0,
+          "tag": "优惠试算",
+          "text": "调用 MatchBestPromo(Snapshot.TotalCents, PromoRuleConfig) → bestDiscount 计算最优立减",
+          "uses": [
+            { "kind": "config", "ref": "promo_rules", "op": "读", "note": "从内存只读满减表选取最大立减" }
+          ]
+        },
+        {
+          "depth": 0,
+          "tag": "事务落库",
+          "text": "同事务写入 OrderDraft（OrderStatus=10）与本地 Outbox 事件记录",
+          "uses": [
+            { "kind": "entity", "ref": "c_order_draft", "op": "产出", "note": "生成待支付订单主记录" },
+            { "kind": "enum", "ref": "c_order_status", "op": "写", "note": "初始化为 10（待支付）" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inventory_lock",
+      "entity": "InventoryLock",
+      "name": "库存预占记录",
+      "subtitle": "15 分钟锁定释放",
+      "kind": "process",
+      "lane": "lane_order",
+      "col": 1,
+      "tier": "aux",
+      "plain": "为 OrderDraft 临时锁定对应 SKU 的可售库存 15 分钟，防止超卖；支付成功后转为实扣。",
+      "source": "inventory-service/internal/inventory/reserve.go",
+      "desc": "以 OrderId 为幂等键扣减可售库存并设置过期 TTL。"
+    },
+    {
+      "id": "order_event_bus",
+      "entity": "OrderEventBus",
+      "name": "订单事件总线",
+      "subtitle": "按 OrderId 分区",
+      "kind": "hub",
+      "lane": "lane_hub",
+      "col": 0,
+      "tier": "main",
+      "plain": "连接下单与支付的异步事件总线，按 OrderId 分区投递，保证同订单事件有序。",
+      "source": "Kafka topic: commerce.order.events",
+      "desc": "由 Outbox Relay 保证至少一次投递，下游按 OrderId 幂等消费。"
+    },
+    {
+      "id": "risk_limit_cfg",
+      "entity": "RiskLimitConfig",
+      "name": "支付风控限额配置",
+      "subtitle": "单笔与日累计上限",
+      "kind": "config",
+      "lane": "lane_pay",
+      "col": 0,
+      "tier": "config",
+      "plain": "风控团队维护的金额红线配置，决定单笔最高支付额与二次验证门槛。",
+      "source": "Config Center payment.risk (key=channel_limits.json)",
+      "desc": "扣款前执行同步限额与黑名单校验。",
+      "configRef": "risk_limits"
+    },
+    {
+      "id": "payment_intent",
+      "entity": "PaymentIntent",
+      "name": "支付意图与扣款单",
+      "subtitle": "风控与渠道扣款",
+      "kind": "entity",
+      "lane": "lane_pay",
+      "col": 0,
+      "tier": "main",
+      "milestone": true,
+      "plain": "记录单次收款尝试的支付单，关联 OrderId 并拥有独立 PaymentId 与 PaymentStatus，便于失败重试。",
+      "source": "MySQL payment.payment_intents (primary key: payment_id)",
+      "desc": "按 RiskLimitConfig 校验限额后发起渠道扣款，收到回调后 CAS 推进终态。",
+      "inputs": "OrderEventBus + RiskLimitConfig + PaymentCallback",
+      "outputs": "扣款成功确认 → LedgerEntry",
+      "flow": [
+        {
+          "depth": 0,
+          "tag": "幂等建单与风控",
+          "text": "以 OrderId 唯一键创建 PaymentIntent（PaymentStatus=10），对照 RiskLimitConfig 核验单笔上限与 3DS 阈值",
+          "uses": [
+            { "kind": "config", "ref": "risk_limits", "op": "读", "note": "核验单笔限额与 3DS 门槛" },
+            { "kind": "enum", "ref": "c_payment_status", "op": "写", "note": "初始化为 10（待扣款）" }
+          ]
+        },
+        {
+          "depth": 0,
+          "tag": "回调确认推进",
+          "text": "收到 PaymentCallback 后 CAS 将 PaymentStatus 从 10 推进至 20 并触发入账"
+        }
+      ],
+      "pseudocode": "算法 ExecutePayment(OrderEvent, RiskLimitConfig)\n输入: OrderEvent, RiskLimitConfig\n输出: PaymentIntent\n    Intent ← 按 OrderId 幂等创建(PaymentStatus ← 10)\n    如果 OrderEvent.PayableCents > RiskLimitConfig.SingleTxMaxCents 则\n        更新状态(Intent, PaymentStatus ← 30)\n        返回 Intent\n    结束如果\n    Need3DS ← OrderEvent.PayableCents > RiskLimitConfig.Require3dsAboveCents\n    提交渠道扣款(Intent.PaymentId, OrderEvent.PayableCents, Need3DS)\n    返回 Intent\n结束算法"
+    },
+    {
+      "id": "payment_callback",
+      "entity": "PaymentCallback",
+      "name": "渠道异步回调通知",
+      "subtitle": "验签与状态归一",
+      "kind": "process",
+      "lane": "lane_pay",
+      "col": 0,
+      "tier": "aux",
+      "plain": "外部支付渠道扣款完成后发回的到账回执，验签防伪后归一为内部 PaymentStatus。",
+      "source": "gateway-adapter/internal/gateway/webhook.go",
+      "desc": "校验渠道签名、按外部流水号去重并回推 payment-service。"
+    },
+    {
+      "id": "ledger_entry",
+      "entity": "LedgerEntry",
+      "name": "复式记账分录",
+      "subtitle": "借贷平衡入账",
+      "kind": "entity",
+      "lane": "lane_pay",
+      "col": 1,
+      "tier": "main",
+      "plain": "财务底账里的正式记账记录，一笔成功收款同时写入借贷双边不可变分录。",
+      "source": "MySQL ledger.journal_entries (unique: payment_id + side)",
+      "desc": "按 PaymentId 幂等写入借贷双边分录，供对账与 T+1 结算使用。"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_cart_to_order",
+      "from": "cart_checkout",
+      "to": "order_draft",
+      "plain": "商品与单价校验通过后生成待付订单。"
+    },
+    {
+      "id": "e_promo_to_order",
+      "from": "promo_rule_cfg",
+      "to": "order_draft",
+      "dashed": true,
+      "color": "#0891b2"
+    },
+    {
+      "id": "e_order_to_inv",
+      "from": "order_draft",
+      "to": "inventory_lock",
+      "label": "预占库存",
+      "plain": "订单落库后按 OrderId 锁定 SKU 库存 15 分钟。"
+    },
+    {
+      "id": "e_order_to_bus",
+      "from": "order_draft",
+      "to": "order_event_bus",
+      "label": "Outbox 投递",
+      "color": "#0891b2",
+      "plain": "Outbox Relay 按 OrderId 分区投递订单创建事件。"
+    },
+    {
+      "id": "e_bus_to_pay",
+      "from": "order_event_bus",
+      "to": "payment_intent",
+      "label": "幂等建单",
+      "color": "#0891b2",
+      "plain": "支付服务消费订单创建事件并按 OrderId 幂等创建 PaymentIntent。"
+    },
+    {
+      "id": "e_risk_to_pay",
+      "from": "risk_limit_cfg",
+      "to": "payment_intent",
+      "dashed": true,
+      "color": "#0891b2"
+    },
+    {
+      "id": "e_cb_to_pay",
+      "from": "payment_callback",
+      "to": "payment_intent",
+      "label": "验签回推",
+      "color": "#ea580c",
+      "plain": "渠道回调验签并将终态回推给支付服务推进状态。"
+    },
+    {
+      "id": "e_pay_to_ledger",
+      "from": "payment_intent",
+      "to": "ledger_entry",
+      "label": "复式入账",
+      "plain": "支付成功后按 PaymentId 幂等写入借贷双边分录。"
+    },
+    {
+      "id": "e_ledger_to_inv_confirm",
+      "from": "ledger_entry",
+      "to": "inventory_lock",
+      "label": "入账转实扣",
+      "dashed": true,
+      "color": "#ea580c",
+      "plain": "跨泳道回流：复式入账确认后通知库存服务将预占库存转为实扣。"
+    }
+  ],
+  "concepts": [
+    {
+      "id": "c_order_draft",
+      "cat": "entity",
+      "name": "OrderDraft",
+      "alias": "orders",
+      "source": "MySQL commerce.orders",
+      "nodes": ["order_draft"],
+      "plain": "正式生成的交易单据，锁定应付金额与商品明细，等待支付。",
+      "desc": "以 OrderId 为主键的待付订单主记录。"
+    },
+    {
+      "id": "c_payment_intent",
+      "cat": "entity",
+      "name": "PaymentIntent",
+      "alias": "payment_intents",
+      "source": "MySQL payment.payment_intents",
+      "nodes": ["payment_intent"],
+      "plain": "单次扣款尝试记录，支持同一订单多次重试而不覆盖原订单号。",
+      "desc": "承载渠道扣款与风控状态的支付意图记录。"
+    },
+    {
+      "id": "c_promo_rules",
+      "cat": "config",
+      "name": "PromoRuleConfig",
+      "alias": "promo_rules",
+      "source": "MySQL commerce.config_system (id=101)",
+      "nodes": ["promo_rule_cfg", "order_draft"],
+      "plain": "运营维护的满减规则表，定时刷新到下单服务只读内存。",
+      "desc": "按门槛计算立减优惠的配置表。",
+      "configRef": "promo_rules"
+    },
+    {
+      "id": "c_risk_limits",
+      "cat": "config",
+      "name": "RiskLimitConfig",
+      "alias": "channel_limits",
+      "source": "Config Center payment.risk",
+      "nodes": ["risk_limit_cfg", "payment_intent"],
+      "plain": "支付风控金额上限配置，实时推送生效。",
+      "desc": "控制单笔最高金额与二次验证门槛的配置。",
+      "configRef": "risk_limits"
+    },
+    {
+      "id": "c_order_id",
+      "cat": "id",
+      "name": "OrderId",
+      "alias": "order_id",
+      "source": "order-service/internal/order/id.go",
+      "nodes": ["order_draft", "inventory_lock", "order_event_bus", "payment_intent"],
+      "plain": "交易订单的全局唯一编号，串联下单、库存预占、事件分区与支付建单。",
+      "desc": "跨服务全局交易幂等键与 Kafka 分区键。"
+    },
+    {
+      "id": "c_payment_id",
+      "cat": "id",
+      "name": "PaymentId",
+      "alias": "payment_id",
+      "source": "payment-service/internal/payment/id.go",
+      "nodes": ["payment_intent", "payment_callback", "ledger_entry"],
+      "plain": "单次支付尝试编号，一笔订单失败重试可对应多个 PaymentId。",
+      "desc": "支付渠道对账与复式记账幂等主键。"
+    },
+    {
+      "id": "c_order_status",
+      "cat": "enum",
+      "name": "OrderStatus",
+      "alias": "order_status",
+      "source": "order-service/internal/order/status.go",
+      "nodes": ["order_draft"],
+      "plain": "订单主状态枚举（10/20/30），与 PaymentStatus 数值重号但属于不同状态机，注意区分不要混用。",
+      "desc": "描述交易单据生命周期的业务状态机。",
+      "values": [
+        ["10", "PENDING_PAY", "待支付"],
+        ["20", "PAID", "已支付"],
+        ["30", "CANCELLED", "已取消"]
+      ]
+    },
+    {
+      "id": "c_payment_status",
+      "cat": "enum",
+      "name": "PaymentStatus",
+      "alias": "payment_status",
+      "source": "payment-service/internal/payment/status.go",
+      "nodes": ["payment_intent", "payment_callback"],
+      "plain": "支付单扣款状态枚举（10/20/30），与 OrderStatus 是两套独立状态机、数值重号但语义不同，切勿混用。",
+      "desc": "描述单次支付渠道扣款生命周期的状态机。",
+      "values": [
+        ["10", "PENDING", "待扣款"],
+        ["20", "SUCCEEDED", "扣款成功"],
+        ["30", "FAILED", "扣款失败"]
+      ]
+    }
+  ],
+  "logicExplainers": [
+    {
+      "id": "order-pay-decouple",
+      "tab": "1. 下单与支付异步解耦",
+      "tldr": "OrderDraft 与 PaymentIntent 通过 Outbox + OrderEventBus 异步解耦，并用 OrderId 与 PaymentId 分离交易与重试边界。",
+      "steps": [
+        { "badge": "①", "title": "本地事务写 Outbox", "body": "下单写入 OrderDraft 与 Outbox 同库同事务，避免发消息丢单。" },
+        { "badge": "②", "title": "分区有序消费", "body": "OrderEventBus 按 OrderId 分区，支付服务幂等建 PaymentIntent。" },
+        { "badge": "③", "title": "入账回流实扣", "body": "LedgerEntry 确认后跨泳道通知 InventoryLock 将预占库存转为实扣。" }
+      ],
+      "jumps": [
+        { "type": "node", "id": "order_draft", "label": "节点 OrderDraft" },
+        { "type": "node", "id": "payment_intent", "label": "节点 PaymentIntent" }
+      ]
+    }
+  ]
+}

@@ -4,19 +4,37 @@ Validate a flow-spec.json before rendering to HTML.
 Exits 0 if valid (warnings allowed), exits 1 on hard errors.
 
 Usage:
-  python3 validate_flow.py <spec.json>
+  python3 validate_flow.py <spec.json> [--json]
 """
+import argparse
 import json
-import math
 import re
 import sys
 from pathlib import Path
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from _geom import (  # noqa: E402
+    SVC_BADGE_PROTRUSION,
+    auto_edge_points,
+    best_label_pos,
+    compute_service_box,
+    edge_label_rect,
+    est_text_width,
+    host_segment_for_label,
+    lane_badge_rect,
+    rect_contains,
+    rect_gap,
+    rects_overlap,
+    seg_crosses_rect,
+    service_badge_rect,
+    spine_capsule_rect,
+)
+
 FORBIDDEN_BADGES = ("[补]", "[旧]", "[待]", "[TBD]", "TODO")
-SVC_PAD_X = 20
-SVC_PAD_TOP = 36
-SVC_PAD_BOT = 18
-SVC_BADGE_PROTRUSION = 11
+VALID_MODES = ("standard", "deep")
 STOP_ALIAS = {
     "id", "txt", "go", "php", "proto", "html", "conf", "yaml", "yml",
     "key", "value", "type", "status", "name", "url", "code", "json",
@@ -162,140 +180,19 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
                     break
 
 
-def est_text_width(text, font_size):
-    """Estimate rendered pixel width with distinct CJK full-width vs ASCII advance."""
-    total = 0.0
-    for ch in str(text or ""):
-        code = ord(ch)
-        if code > 0x2E7F or ch in "→←↔×·—–…":
-            total += font_size * 1.02
-        elif ch.isupper():
-            total += font_size * 0.64
-        elif ch in " iltfrjI1.,:;|!":
-            total += font_size * 0.36
-        else:
-            total += font_size * 0.56
-    return total
-
-
-def rects_overlap(a, b, tol=2):
-    return not (
-        a[0] + a[2] <= b[0] + tol
-        or b[0] + b[2] <= a[0] + tol
-        or a[1] + a[3] <= b[1] + tol
-        or b[1] + b[3] <= a[1] + tol
-    )
-
-
-def rect_gap(a, b):
-    """Minimum axis-aligned gap between two non-overlapping rects (0 if touching/overlapping)."""
-    dx = max(0, max(a[0] - (b[0] + b[2]), b[0] - (a[0] + a[2])))
-    dy = max(0, max(a[1] - (b[1] + b[3]), b[1] - (a[1] + a[3])))
-    return math.hypot(dx, dy)
-
-
-def rect_contains(outer, inner):
-    return (
-        inner[0] >= outer[0]
-        and inner[1] >= outer[1]
-        and inner[0] + inner[2] <= outer[0] + outer[2]
-        and inner[1] + inner[3] <= outer[1] + outer[3]
-    )
-
-
-def auto_edge_points(src, dst):
-    """Mirror render_flow.py orthogonal elbow routing for geometric validation."""
-    sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
-    dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
-    scx, scy = sx + sw / 2, sy + sh / 2
-    dcx, dcy = dx + dw / 2, dy + dh / 2
-
-    if dx >= sx + sw - 4:
-        p0, p3 = [sx + sw, scy], [dx, dcy]
-        if abs(scy - dcy) < 4:
-            return [p0, p3]
-        mx = (p0[0] + p3[0]) / 2
-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
-    if sx >= dx + dw - 4:
-        p0, p3 = [sx, scy], [dx + dw, dcy]
-        if abs(scy - dcy) < 4:
-            return [p0, p3]
-        mx = (p0[0] + p3[0]) / 2
-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
-    if dy >= sy + sh - 4:
-        p0, p3 = [scx, sy + sh], [dcx, dy]
-        if abs(scx - dcx) < 4:
-            return [p0, p3]
-        my = (p0[1] + p3[1]) / 2
-        return [p0, [p0[0], my], [p3[0], my], p3]
-    p0, p3 = [scx, sy], [dcx, dy + dh]
-    if abs(scx - dcx) < 4:
-        return [p0, p3]
-    my = (p0[1] + p3[1]) / 2
-    return [p0, [p0[0], my], [p3[0], my], p3]
-
-
-def best_label_pos(pts):
-    if not pts:
-        return [0, 0]
-    if len(pts) == 1:
-        return pts[0]
-    best_seg = (pts[0], pts[1])
-    best_len = -1.0
-    for i in range(len(pts) - 1):
-        p0, p1 = pts[i], pts[i + 1]
-        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        if seg_len > best_len:
-            best_len = seg_len
-            best_seg = (p0, p1)
-    return [(best_seg[0][0] + best_seg[1][0]) / 2.0, (best_seg[0][1] + best_seg[1][1]) / 2.0]
-
-
-def seg_crosses_rect(p1, p2, rect, inset=3):
-    """Detect axis-aligned or diagonal segment intersecting a rect interior."""
-    rx, ry, rw, rh = rect
-    x_min, x_max = rx + inset, rx + rw - inset
-    y_min, y_max = ry + inset, ry + rh - inset
-    if x_min >= x_max or y_min >= y_max:
-        return False
-
-    x1, y1 = p1
-    x2, y2 = p2
-    dx, dy = x2 - x1, y2 - y1
-    # Liang-Barsky clipping
-    t0, t1 = 0.0, 1.0
-    for p, q in ((-dx, x1 - x_min), (dx, x_max - x1), (-dy, y1 - y_min), (dy, y_max - y1)):
-        if abs(p) < 1e-9:
-            if q < 0:
-                return False
-        else:
-            t = q / p
-            if p < 0:
-                if t > t1:
-                    return False
-                if t > t0:
-                    t0 = t
-            else:
-                if t < t0:
-                    return False
-                if t < t1:
-                    t1 = t
-    return t0 < t1
-
-
-def validate(spec_path: Path):
+def validate_spec(spec: dict) -> dict:
+    """Validate an in-memory flow-spec dict and return a structured report."""
     errors = []
     warnings = []
-
-    try:
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    except Exception as ex:
-        print(f"ERROR: invalid JSON: {ex}", file=sys.stderr)
-        return 1
 
     meta = spec.get("meta") or {}
     if not meta.get("title"):
         errors.append("meta.title is required")
+
+    mode = meta.get("mode", "standard")
+    if mode not in VALID_MODES:
+        errors.append(f"meta.mode must be one of {VALID_MODES}, got {mode!r}")
+        mode = "standard"
 
     nodes = spec.get("nodes", [])
     edges = spec.get("edges", [])
@@ -303,6 +200,7 @@ def validate(spec_path: Path):
     concepts = spec.get("concepts", [])
     lanes = spec.get("lanes", [])
     configs = spec.get("configs") or {}
+    spine_list = spec.get("spine", []) or []
 
     if configs and not isinstance(configs, dict):
         errors.append("top-level 'configs' must be an object mapping key -> config entry")
@@ -339,9 +237,31 @@ def validate(spec_path: Path):
     if not nodes:
         errors.append("at least 1 node is required in nodes[]")
 
+    lanes_by_id = {}
+    lanes_by_label = {}
+    for l in lanes:
+        lid = l.get("id")
+        if not lid:
+            errors.append("lane missing id")
+            continue
+        for req in ("label", "x", "y", "w", "h"):
+            if req not in l:
+                errors.append(f"lane {lid} missing required field '{req}' (run layout_flow.py or build_atlas.py --auto-layout)")
+        lanes_by_id[lid] = l
+        if l.get("label"):
+            lanes_by_label[l["label"]] = l
+
     entity_ids_all = {c.get("id") for c in concepts if c.get("cat") == "entity" and c.get("id")}
     enum_ids_all = {c.get("id") for c in concepts if c.get("cat") == "enum" and c.get("id")}
     config_concept_ids_all = {c.get("id") for c in concepts if c.get("cat") == "config" and c.get("id")}
+
+    # Map node -> service id for cross-service edge detection
+    node_to_svc = {}
+    for s in services:
+        sid = s.get("id")
+        if sid:
+            for nid in s.get("nodes", []) or []:
+                node_to_svc[nid] = sid
 
     # 1. Node uniqueness, required fields & text-fit check
     has_explicit_mainline = any("mainline" in n for n in nodes)
@@ -356,7 +276,8 @@ def validate(spec_path: Path):
         node_ids[nid] = n
         for req in ("entity", "name", "kind", "x", "y", "w", "h"):
             if req not in n:
-                errors.append(f"node {nid} missing required field '{req}'")
+                hint = " (run layout_flow.py or build_atlas.py --auto-layout)" if req in ("x", "y", "w", "h") else ""
+                errors.append(f"node {nid} missing required field '{req}'{hint}")
         for bad in FORBIDDEN_BADGES:
             if bad in str(n.get("entity", "")) or bad in str(n.get("subtitle", "")):
                 errors.append(f"node {nid} contains forbidden canvas badge '{bad}' — move details into modal")
@@ -365,9 +286,8 @@ def validate(spec_path: Path):
             if not isinstance(n["quickEntities"], list):
                 errors.append(f"node {nid} 'quickEntities' must be a list")
             else:
-                entity_id_pool = {c.get("id") for c in concepts if c.get("cat") == "entity"}
                 for qent in n["quickEntities"]:
-                    if qent not in entity_id_pool:
+                    if qent not in entity_ids_all:
                         errors.append(f"node {nid} quickEntities references unknown entity concept '{qent}'")
         if "quickConfigs" in n:
             if not isinstance(n["quickConfigs"], list):
@@ -380,9 +300,8 @@ def validate(spec_path: Path):
             if not isinstance(n["quickEnums"], list):
                 errors.append(f"node {nid} 'quickEnums' must be a list")
             else:
-                enum_id_pool = {c.get("id") for c in concepts if c.get("cat") == "enum"}
                 for qe in n["quickEnums"]:
-                    if qe not in enum_id_pool:
+                    if qe not in enum_ids_all:
                         errors.append(f"node {nid} quickEnums references unknown enum concept '{qe}'")
         if n.get("kind") == "config":
             if not str(n.get("source", "")).strip() and not n_refs:
@@ -393,15 +312,18 @@ def validate(spec_path: Path):
             elif code_val:
                 check_fake_config(f"config node {nid}", code_val, warnings)
         if not str(n.get("plain", "")).strip() and not n.get("container"):
-            warnings.append(f"node {nid} missing 'plain' (plain-language explanation)")
+            if mode == "deep" or n.get("milestone") or n.get("kind") in ("entity", "config", "hub"):
+                warnings.append(f"node {nid} missing 'plain' (plain-language explanation)")
         if re.search(r"\bStep\s*\d+\b", f"{n.get('plain', '')} {n.get('desc', '')}"):
             warnings.append(f"node {nid} plain/desc uses meaningless 'StepN' label — replace with domain-meaningful name")
         is_mainline_node = bool(n.get("mainline")) if has_explicit_mainline else (n.get("kind") != "config")
         if is_mainline_node and n.get("kind") == "process" and not n.get("container"):
-            if not n.get("flow"):
-                warnings.append(f"mainline process node {nid} missing 'flow' steps")
-            if not str(n.get("inputs", "")).strip() or not str(n.get("outputs", "")).strip():
-                warnings.append(f"mainline process node {nid} missing 'inputs' or 'outputs' handoff")
+            check_process_detail = (mode == "deep") or bool(n.get("milestone"))
+            if check_process_detail:
+                if not n.get("flow"):
+                    warnings.append(f"mainline process node {nid} missing 'flow' steps")
+                if not str(n.get("inputs", "")).strip() or not str(n.get("outputs", "")).strip():
+                    warnings.append(f"mainline process node {nid} missing 'inputs' or 'outputs' handoff")
         if "w" in n:
             ent_w = est_text_width(n.get("entity", ""), 12)
             if ent_w > n["w"] - 14:
@@ -410,6 +332,13 @@ def validate(spec_path: Path):
                 sub_w = est_text_width(n["subtitle"], 10) + 18
                 if sub_w > n["w"] - 12:
                     warnings.append(f"node {nid} subtitle '{n['subtitle']}' (~{sub_w:.0f}px) overflows box width {n['w']}px")
+        if all(k in n for k in ("x", "y", "w", "h")):
+            lane_ref = lanes_by_id.get(n.get("lane")) or lanes_by_label.get(n.get("lane"))
+            if lane_ref and all(k in lane_ref for k in ("x", "y", "w", "h")):
+                l_outer = (lane_ref["x"] - 2, lane_ref["y"] - 2, lane_ref["w"] + 4, lane_ref["h"] + 4)
+                n_rect = (n["x"], n["y"], n["w"], n["h"])
+                if not rect_contains(l_outer, n_rect):
+                    warnings.append(f"node {nid} extends outside its lane '{lane_ref['id']}'")
         validate_flow_and_pseudocode(
             f"node {nid}", n, errors, warnings,
             configs_pool=configs, entity_ids=entity_ids_all,
@@ -447,8 +376,9 @@ def validate(spec_path: Path):
                 warnings.append(f"tight vertical gap ({vgap}px < 24px) between {a['id']} and {b['id']}")
 
     # Canvas density check
-    canvas_w = meta.get("width") or (max((l["x"] + l["w"] for l in lanes), default=1600) + 24)
-    canvas_h = meta.get("height") or (max((l["y"] + l["h"] for l in lanes), default=720) + 24)
+    positioned_lanes = [l for l in lanes if all(k in l for k in ("x", "y", "w", "h"))]
+    canvas_w = meta.get("width") or (max((l["x"] + l["w"] for l in positioned_lanes), default=1600) + 24)
+    canvas_h = meta.get("height") or (max((l["y"] + l["h"] for l in positioned_lanes), default=720) + 24)
     if canvas_w > 0 and canvas_h > 0 and leaf_nodes:
         fill_ratio = sum(n["w"] * n["h"] for n in leaf_nodes) / (canvas_w * canvas_h)
         if fill_ratio > 0.30:
@@ -474,15 +404,25 @@ def validate(spec_path: Path):
         if e.get("to") not in node_ids:
             errors.append(f"edge {eid} references unknown to node '{e.get('to')}'")
             continue
-        if not e.get("flow") and not e.get("desc"):
-            warnings.append(f"edge {eid} has neither 'flow' steps nor 'desc' — consider adding transformation logic")
+
+        has_edge_explain = bool(e.get("flow") or e.get("desc") or e.get("plain"))
+        if not has_edge_explain:
+            from_svc = node_to_svc.get(e["from"])
+            to_svc = node_to_svc.get(e["to"])
+            is_cross_svc = bool(from_svc and to_svc and from_svc != to_svc)
+            if e.get("label") or is_cross_svc:
+                warnings.append(f"edge {eid} has neither 'flow', 'desc', nor 'plain' — add brief transition summary for labeled/cross-service edge")
+
         validate_flow_and_pseudocode(
             f"edge {eid}", e, errors, warnings,
             configs_pool=configs, entity_ids=entity_ids_all,
             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
         )
 
-        pts = e.get("points") or auto_edge_points(node_ids[e["from"]], node_ids[e["to"]])
+        src_node, dst_node = node_ids[e["from"]], node_ids[e["to"]]
+        if not all(k in src_node for k in ("x", "y", "w", "h")) or not all(k in dst_node for k in ("x", "y", "w", "h")):
+            continue
+        pts = e.get("points") or auto_edge_points(src_node, dst_node)
         for i in range(len(pts) - 1):
             for n in leaf_nodes:
                 if n["id"] in (e["from"], e["to"]):
@@ -495,13 +435,17 @@ def validate(spec_path: Path):
 
         if e.get("label"):
             labeled_edges.append(eid)
-            lx, ly = e.get("labelPos") or best_label_pos(pts)
-            lw = max(56, int(est_text_width(e["label"], 10.5) + 18))
-            lrect = (lx - lw / 2.0, ly - 10.0, lw, 20.0)
+            lpos = e.get("labelPos") or best_label_pos(pts)
+            lrect = edge_label_rect(e["label"], lpos)
             for n in leaf_nodes:
                 if rects_overlap(lrect, (n["x"], n["y"], n["w"], n["h"]), tol=1):
                     warnings.append(f"edge label '{e['label']}' ({eid}) overlaps node '{n['id']}' — set explicit labelPos or omit label")
                     break
+            _p0, _p1, seg_len, is_h = host_segment_for_label(pts, lpos)
+            if is_h and seg_len > 0 and lrect[2] > seg_len - 12:
+                warnings.append(
+                    f"edge label '{e['label']}' ({eid}) width {lrect[2]:.0f}px is tight for horizontal segment ({seg_len:.0f}px) — widen gap, shorten label, or move labelPos"
+                )
             label_boxes.append((eid, e["label"], lrect))
 
     if len(labeled_edges) > 15 and edges and (len(labeled_edges) / len(edges)) > 0.45:
@@ -520,26 +464,23 @@ def validate(spec_path: Path):
         warnings.append(f"too many service boxes ({len(services)} > 16) — group tightly related single-node modules to reduce visual clutter")
 
     svc_boxes = []
+    svc_objs = {}
     for s in services:
         sid = s.get("id")
         if not sid:
             errors.append("service missing id")
             continue
+        svc_objs[sid] = s
         for nid in s.get("nodes", []):
             if nid not in node_ids:
                 errors.append(f"service {sid} references unknown node '{nid}'")
         if all(k in s for k in ("x", "y", "w", "h")):
             sx, sy, sw, sh = s["x"], s["y"], s["w"], s["h"]
         else:
-            members = [node_ids[nid] for nid in s.get("nodes", []) if nid in node_ids]
+            members = [node_ids[nid] for nid in s.get("nodes", []) if nid in node_ids and all(k in node_ids[nid] for k in ("x", "y", "w", "h"))]
             if not members:
                 continue
-            min_x = min(n["x"] for n in members) - SVC_PAD_X
-            min_y = min(n["y"] for n in members) - SVC_PAD_TOP
-            max_x = max(n["x"] + n["w"] for n in members) + SVC_PAD_X
-            max_y = max(n["y"] + n["h"] for n in members) + SVC_PAD_BOT
-            sx, sy, sw, sh = min_x, min_y, max_x - min_x, max_y - min_y
-        # Include floating top badge protrusion for collision/gap checks
+            sx, sy, sw, sh = compute_service_box(s, node_ids)
         outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
         svc_boxes.append((sid, outer, (sx, sy, sw, sh)))
         svc_name = str(s.get("name", ""))
@@ -574,15 +515,35 @@ def validate(spec_path: Path):
                         f"service boxes too close (gap {gap:.0f}px < 22px): {svc_boxes[i][0]} vs {svc_boxes[j][0]}"
                     )
 
-    # 4b. Edge labels must not collide with service badges or lane badges
-    badge_rects = []
-    for l in lanes:
-        lbw = max(96, int(est_text_width(l.get("label", ""), 12) + 30))
-        badge_rects.append((f"lane badge '{l.get('id')}'", (l["x"] + 20, l["y"] + 16, lbw, 26)))
-    for sid, _outer, (sx, sy, sw, _sh) in svc_boxes:
-        s_obj = next((x for x in services if x.get("id") == sid), {})
-        sbw = min(sw - 8, max(96, int(est_text_width(s_obj.get("name", ""), 10.5) + 22)))
-        badge_rects.append((f"service badge '{sid}'", (sx + 8, sy - 11, sbw, 21)))
+    # 4b. Badge collision checks: service badge vs lane badge / spine, and edge label vs badges
+    lane_badges = []
+    for l in positioned_lanes:
+        lane_badges.append((l.get("id", "?"), lane_badge_rect(l)))
+
+    spine_boxes = []
+    for idx, sp in enumerate(spine_list):
+        if positioned_lanes or all(k in sp for k in ("x", "y", "w", "h")):
+            spine_boxes.append((sp.get("title") or sp.get("label") or f"spine#{idx}", spine_capsule_rect(sp, idx, lanes_by_id)))
+
+    service_badges = []
+    for sid, _outer, box in svc_boxes:
+        s_obj = svc_objs.get(sid, {})
+        s_brect = service_badge_rect(s_obj, box)
+        service_badges.append((sid, s_brect))
+        for lid, l_brect in lane_badges:
+            if rects_overlap(s_brect, l_brect, tol=0):
+                errors.append(
+                    f"service badge '{sid}' collides with lane badge '{lid}' — leave >= 68px top clearance inside lane"
+                )
+        for sp_title, sp_rect in spine_boxes:
+            if rects_overlap(s_brect, sp_rect, tol=0):
+                errors.append(
+                    f"service badge '{sid}' collides with spine capsule '{sp_title}'"
+                )
+
+    badge_rects = [(f"lane badge '{lid}'", r) for lid, r in lane_badges] + [
+        (f"service badge '{sid}'", r) for sid, r in service_badges
+    ]
     for eid, elbl, lrect in label_boxes:
         for bname, brect in badge_rects:
             if rects_overlap(lrect, brect, tol=0):
@@ -643,7 +604,7 @@ def validate(spec_path: Path):
                     warnings.append(f"config concept '{c.get('name')}' uses a type/struct definition instead of actual config data")
                 check_fake_config(f"config concept '{c.get('name')}'", code_val, warnings)
 
-    # 5b. Global symbol auto-linking collision audit (mirrors canvas_template.html registerAliasTokens)
+    # 5b. Global symbol auto-linking collision audit
     all_symbols = {}
     for c in concepts:
         cid = c.get("id")
@@ -676,7 +637,7 @@ def validate(spec_path: Path):
                 if clean != raw:
                     _reg_sym(clean, "alias")
 
-    # 5c. logicExplainers[] validation (ids, required fields, jump referential integrity)
+    # 5c. logicExplainers[] validation
     logic_explainers = spec.get("logicExplainers", [])
     if logic_explainers:
         if not isinstance(logic_explainers, list):
@@ -718,7 +679,7 @@ def validate(spec_path: Path):
                             if rk not in configs:
                                 errors.append(f"logicExplainers[{tid}].demos[{didx}].foldableConfigs[{fidx}] references unknown configRef '{rk}'")
 
-    # 5d. Cross-enum numeric code collision check (e.g. shared numeric codes across OrderStatus and RefundStatus)
+    # 5d. Cross-enum numeric code collision check
     num_enum_owners = {}
     for c in concepts:
         if c.get("cat") == "enum" and isinstance(c.get("values"), list):
@@ -744,7 +705,7 @@ def validate(spec_path: Path):
                     )
                     break
 
-    # 6. Check for plaintext secrets & single-line minified JSON blocks in code/text
+    # 6. Plaintext secrets & single-line minified JSON blocks
     for group_name, group in (("node", nodes), ("edge", edges), ("concept", concepts)):
         for obj in group:
             code_val = str(obj.get("code", "")).strip()
@@ -767,25 +728,62 @@ def validate(spec_path: Path):
     if unregistered_ids:
         warnings.append(f"unregistered *_id tokens found in code/text (consider adding to concepts): {', '.join(unregistered_ids[:12])}")
 
-    # Report
-    for w in warnings:
+    return {
+        "valid": not errors,
+        "mode": mode,
+        "errors": errors,
+        "warnings": warnings,
+        "counts": {
+            "lanes": len(lanes),
+            "services": len(services),
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "concepts": len(concepts),
+            "configs": len(configs),
+            "logic_tabs": len(logic_explainers) if isinstance(logic_explainers, list) else 0,
+        },
+    }
+
+
+def validate(spec_path: Path, json_output: bool = False) -> int:
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except Exception as ex:
+        if json_output:
+            print(json.dumps({"valid": False, "errors": [f"invalid JSON: {ex}"], "warnings": []}, ensure_ascii=False, indent=2))
+        else:
+            print(f"ERROR: invalid JSON: {ex}", file=sys.stderr)
+        return 1
+
+    res = validate_spec(spec)
+    if json_output:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res["valid"] else 1
+
+    for w in res["warnings"]:
         print(f"WARN:  {w}")
-    for err in errors:
+    for err in res["errors"]:
         print(f"ERROR: {err}", file=sys.stderr)
 
-    if errors:
-        print(f"Validation FAILED: {len(errors)} error(s), {len(warnings)} warning(s)", file=sys.stderr)
+    if not res["valid"]:
+        print(f"Validation FAILED: {len(res['errors'])} error(s), {len(res['warnings'])} warning(s)", file=sys.stderr)
         return 1
+    c = res["counts"]
     print(
-        f"Validation PASSED: {len(lanes)} lanes, {len(services)} services, "
-        f"{len(nodes)} nodes, {len(edges)} edges, {len(concepts)} concepts, "
-        f"{len(configs)} configs, {len(logic_explainers) if isinstance(logic_explainers, list) else 0} logic tabs ({len(warnings)} warning(s))"
+        f"Validation PASSED: {c['lanes']} lanes, {c['services']} services, "
+        f"{c['nodes']} nodes, {c['edges']} edges, {c['concepts']} concepts, "
+        f"{c['configs']} configs, {c['logic_tabs']} logic tabs ({len(res['warnings'])} warning(s)) [mode={res['mode']}]"
     )
     return 0
 
 
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Validate a flow-spec.json before rendering to HTML")
+    ap.add_argument("spec", type=Path)
+    ap.add_argument("--json", action="store_true", help="Emit validation report as JSON")
+    args = ap.parse_args()
+    return validate(args.spec, json_output=args.json)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python3 validate_flow.py <spec.json>", file=sys.stderr)
-        sys.exit(2)
-    sys.exit(validate(Path(sys.argv[1])))
+    sys.exit(main())

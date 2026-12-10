@@ -3,9 +3,11 @@
 Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
 
 Usage:
-  python3 render_flow.py <spec.json> <output.html> [--plain]
+  python3 render_flow.py <spec.json> <output.html> [--plain] [--auto-layout] [--force-layout]
 """
+import argparse
 import base64
+import copy
 import gzip
 import html
 import json
@@ -13,6 +15,20 @@ import math
 import re
 import sys
 from pathlib import Path
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from _geom import (  # noqa: E402
+    auto_edge_points,
+    best_label_pos,
+    compute_service_box,
+    est_text_width,
+    lane_badge_rect,
+    service_badge_layout,
+    spine_capsule_rect,
+)
 
 DEFAULT_CAT_CONFIG = {
     "entity":    {"label": "实体", "bg": "#dbeafe", "fg": "#1d4ed8"},
@@ -32,39 +48,6 @@ KIND_STYLE = {
 
 def esc(s):
     return html.escape(str(s or ""), quote=True)
-
-
-def est_text_width(text, font_size):
-    """Estimate rendered pixel width with distinct CJK full-width vs ASCII advance."""
-    total = 0.0
-    for ch in str(text or ""):
-        code = ord(ch)
-        if code > 0x2E7F or ch in "→←↔×·—–…":
-            total += font_size * 1.02
-        elif ch.isupper():
-            total += font_size * 0.64
-        elif ch in " iltfrjI1.,:;|!":
-            total += font_size * 0.36
-        else:
-            total += font_size * 0.56
-    return total
-
-
-def best_label_pos(pts):
-    """Pick the midpoint of the longest straight segment so labels never sit on elbow corners."""
-    if not pts:
-        return [0, 0]
-    if len(pts) == 1:
-        return pts[0]
-    best_seg = (pts[0], pts[1])
-    best_len = -1.0
-    for i in range(len(pts) - 1):
-        p0, p1 = pts[i], pts[i + 1]
-        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        if seg_len > best_len:
-            best_len = seg_len
-            best_seg = (p0, p1)
-    return [(best_seg[0][0] + best_seg[1][0]) / 2.0, (best_seg[0][1] + best_seg[1][1]) / 2.0]
 
 
 def pretty_json_code(code_str):
@@ -103,44 +86,6 @@ def rounded_polyline_path(pts, radius=14):
         segs.append(f"L {ax:.1f} {ay:.1f} Q {p1[0]:.1f} {p1[1]:.1f} {bx:.1f} {by:.1f}")
     segs.append(f"L {pts[-1][0]:.1f} {pts[-1][1]:.1f}")
     return " ".join(segs)
-
-
-def auto_edge_points(src, dst):
-    """Compute clean orthogonal elbow points between two node rects."""
-    sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
-    dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
-    scx, scy = sx + sw / 2, sy + sh / 2
-    dcx, dcy = dx + dw / 2, dy + dh / 2
-
-    if dx >= sx + sw - 4:  # left -> right
-        p0 = [sx + sw, scy]
-        p3 = [dx, dcy]
-        if abs(scy - dcy) < 4:
-            return [p0, p3]
-        mx = (p0[0] + p3[0]) / 2
-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
-    if sx >= dx + dw - 4:  # right -> left
-        p0 = [sx, scy]
-        p3 = [dx + dw, dcy]
-        if abs(scy - dcy) < 4:
-            return [p0, p3]
-        mx = (p0[0] + p3[0]) / 2
-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
-    if dy >= sy + sh - 4:  # top -> bottom
-        p0 = [scx, sy + sh]
-        p3 = [dcx, dy]
-        if abs(scx - dcx) < 4:
-            return [p0, p3]
-        my = (p0[1] + p3[1]) / 2
-        return [p0, [p0[0], my], [p3[0], my], p3]
-    # bottom -> top
-    p0 = [scx, sy]
-    p3 = [dcx, dy + dh]
-    if abs(scx - dcx) < 4:
-        return [p0, p3]
-    my = (p0[1] + p3[1]) / 2
-    return [p0, [p0[0], my], [p3[0], my], p3]
-
 
 
 def render_inline_md(text):
@@ -348,23 +293,8 @@ def render_logic_explainers(explainers, configs_map=None):
     return btn_html, modal_html
 
 
-def compute_service_box(svc, nodes_by_id):
-    """Use explicit x/y/w/h if provided; otherwise compute padded envelope around member nodes."""
-    if all(k in svc for k in ("x", "y", "w", "h")):
-        return svc["x"], svc["y"], svc["w"], svc["h"]
-    members = [nodes_by_id[nid] for nid in svc.get("nodes", []) if nid in nodes_by_id]
-    if not members:
-        return 0, 0, 100, 80
-    pad_x, pad_top, pad_bot = 20, 36, 18
-    min_x = min(n["x"] for n in members) - pad_x
-    min_y = min(n["y"] for n in members) - pad_top
-    max_x = max(n["x"] + n["w"] for n in members) + pad_x
-    max_y = max(n["y"] + n["h"] for n in members) + pad_bot
-    return min_x, min_y, max_x - min_x, max_y - min_y
-
-
-def render(spec_path: Path, out_path: Path, plain: bool = False):
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = False) -> dict:
+    spec = copy.deepcopy(spec)
     meta = spec["meta"]
     lanes = spec.get("lanes", [])
     nodes_list = spec.get("nodes", [])
@@ -424,10 +354,7 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
     if spine_list:
         for idx, sp in enumerate(spine_list):
             lane_ref = lanes_by_id.get(sp.get("lane", ""))
-            sx = sp.get("x", lane_ref["x"] if lane_ref else 24 + idx * 320)
-            sy = sp.get("y", 16)
-            sw = sp.get("w", lane_ref["w"] if lane_ref else 300)
-            sh = sp.get("h", 48)
+            sx, sy, sw, sh = spine_capsule_rect(sp, idx, lanes_by_id)
             sbg = sp.get("bg", lane_ref.get("bg", "#f8fafc") if lane_ref else "#f8fafc")
             sbd = sp.get("border", lane_ref.get("border", "#cbd5e1") if lane_ref else "#cbd5e1")
             sfg = sp.get("fg", lane_ref.get("badgeFg", "#1d4ed8") if lane_ref else "#1d4ed8")
@@ -463,13 +390,13 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
         bd = l.get("border", "#cbd5e1")
         bbg = l.get("badgeBg", "#dbeafe")
         bfg = l.get("badgeFg", "#1d4ed8")
-        bw = max(96, int(est_text_width(l["label"], 12) + 30))
+        bx, by, bw, bh = lane_badge_rect(l)
         svg_parts.append(
             f'  <rect x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
         )
         svg_parts.append(
-            f'  <rect x="{l["x"] + 20}" y="{l["y"] + 16}" width="{bw}" height="26" rx="13" fill="{bbg}"/>'
-            f'<text x="{l["x"] + 20 + bw / 2:.1f}" y="{l["y"] + 33}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
+            f'  <rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
+            f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
         )
 
     # 2. Service / Module dashed boundaries
@@ -482,18 +409,12 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
             fill = s.get("fill", "rgba(59,130,246,0.04)")
             bbg = s.get("badgeBg", "#dbeafe")
             bfg = s.get("badgeFg", "#1d4ed8")
-            svc_font = 10.5
-            need_bw = int(est_text_width(s["name"], svc_font) + 22)
-            if need_bw > sw - 12:
-                svc_font = 9.5
-                need_bw = int(est_text_width(s["name"], svc_font) + 18)
-            bw = min(sw - 8, max(96, need_bw))
-            bx, by = sx + 8, sy - 11
+            (bx, by, bw, bh), svc_font = service_badge_layout(s, (sx, sy, sw, sh))
             svg_parts.append(
                 f'    <g class="svc-group" data-svc-id="{esc(s["id"])}">'
                 f'<rect class="svc-box" x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="16" fill="{fill}" stroke="{stroke}" stroke-width="1.5" stroke-dasharray="7 5"/>'
                 f'<g class="svc-badge" data-svc-id="{esc(s["id"])}">'
-                f'<rect x="{bx}" y="{by}" width="{bw}" height="21" rx="10" fill="{bbg}" stroke="{stroke}" stroke-width="1"/>'
+                f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="10" fill="{bbg}" stroke="{stroke}" stroke-width="1"/>'
                 f'<text x="{bx + bw / 2:.1f}" y="{by + 14}" font-size="{svc_font}" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(s["name"])}</text>'
                 f'</g></g>'
             )
@@ -710,18 +631,50 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(out_html, encoding="utf-8")
     out_bytes = len(out_html.encode("utf-8"))
-    print(
-        f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
-        f"{len(lanes)} lanes, {len(services_list)} services, "
-        f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
-        f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
-    )
+    summary = {
+        "output": str(out_path.resolve()),
+        "bytes": out_bytes,
+        "chars": len(out_html),
+        "compression": compress_note,
+        "counts": {
+            "lanes": len(lanes),
+            "services": len(services_list),
+            "nodes": len(nodes_list),
+            "edges": len(edges_list),
+            "concepts": len(concepts_list),
+            "configs": len(configs_map),
+            "logic_tabs": len(logic_explainers),
+        },
+    }
+    if not quiet:
+        print(
+            f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
+            f"{len(lanes)} lanes, {len(services_list)} services, "
+            f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
+            f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
+        )
+    return summary
+
+
+def render(spec_path: Path, out_path: Path, plain: bool = False, auto_layout: bool = False, force_layout: bool = False, quiet: bool = False) -> dict:
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if auto_layout or force_layout:
+        from layout_flow import layout_spec
+        spec = layout_spec(spec, force=force_layout)
+    return render_spec(spec, out_path, plain=plain, quiet=quiet)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file")
+    ap.add_argument("spec", type=Path)
+    ap.add_argument("output", type=Path)
+    ap.add_argument("--plain", action="store_true", help="Embed uncompressed JSON payload instead of gzip+base64")
+    ap.add_argument("--auto-layout", action="store_true", help="Compute deterministic coordinates for unpositioned lanes/nodes/edges")
+    ap.add_argument("--force-layout", action="store_true", help="Recompute coordinates for all lanes/nodes/edges even if already set")
+    args = ap.parse_args()
+    render(args.spec, args.output, plain=args.plain, auto_layout=args.auto_layout, force_layout=args.force_layout)
+    return 0
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a != "--plain"]
-    plain_mode = "--plain" in sys.argv[1:]
-    if len(args) != 2:
-        print("Usage: python3 render_flow.py <spec.json> <output.html> [--plain]", file=sys.stderr)
-        sys.exit(2)
-    render(Path(args[0]), Path(args[1]), plain=plain_mode)
+    sys.exit(main())

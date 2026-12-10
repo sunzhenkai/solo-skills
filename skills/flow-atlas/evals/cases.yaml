@@ -32,6 +32,17 @@ cases:
         - 配置统一收拢在顶层 configs{} 并记录物理存放位置 source 与完整正文，不以空结构体或省略号替代。
         - 交付前完成 headless Chrome 运行时与截图验收，确认顶栏无重叠且主干清晰贯通。
 
+  - id: auto-layout-unified-pipeline
+    kind: core
+    judge: deterministic
+    description: 无坐标逻辑拓扑经自动布局与一键流水线零碰撞出图
+    given: 提供省略全部像素坐标与折线拐点的 standard 模式逻辑拓扑 spec（仅含 lane / col / tier / services / edges）。
+    expect:
+      must:
+        - build_atlas.py --auto-layout 自动补齐泳道、节点、服务框与跨列避障路由，validate 阶段 0 ERROR、0 布局碰撞告警。
+        - 泳道标题与服务悬浮标签保持安全净空，跨列连线不穿越非起终点节点，边标签不与节点或标题重叠。
+        - 单次调用返回结构化 JSON 报告，包含各阶段耗时、体积统计与截图路径。
+
   - id: boundary-no-unrequested-publish
     kind: boundary
     judge: llm

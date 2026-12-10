@@ -11,6 +11,7 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = SKILL_DIR / "scripts"
 EXAMPLE_SPEC = SKILL_DIR / "examples" / "order-payment-flow.spec.json"
+LOGICAL_EXAMPLE_SPEC = SKILL_DIR / "examples" / "order-payment-flow.logical.spec.json"
 
 
 def run_py(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -30,23 +31,36 @@ class FlowAtlasContractTest(unittest.TestCase):
             SKILL_DIR / "references" / "spec-schema.md",
             SKILL_DIR / "references" / "ui-principles.md",
             SKILL_DIR / "assets" / "canvas_template.html",
+            SCRIPTS_DIR / "_geom.py",
+            SCRIPTS_DIR / "layout_flow.py",
             SCRIPTS_DIR / "validate_flow.py",
             SCRIPTS_DIR / "render_flow.py",
+            SCRIPTS_DIR / "build_atlas.py",
             SCRIPTS_DIR / "export_md.py",
             SCRIPTS_DIR / "verify_html.py",
             EXAMPLE_SPEC,
+            LOGICAL_EXAMPLE_SPEC,
         ]
         for path in required:
             self.assertTrue(path.is_file(), f"缺少必需文件: {path}")
 
     def test_skill_md_references_and_workflow(self) -> None:
-        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("references/spec-schema.md", text)
-        self.assertIn("references/ui-principles.md", text)
-        self.assertIn("validate_flow.py", text)
-        self.assertIn("render_flow.py", text)
-        self.assertIn("export_md.py", text)
-        self.assertIn("verify_html.py", text)
+        skill_md = SKILL_DIR / "SKILL.md"
+        text = skill_md.read_text(encoding="utf-8")
+        self.assertLessEqual(len(skill_md.read_bytes()), 8192, "SKILL.md 不应超过 8KB 指导线")
+        for token in (
+            "references/spec-schema.md",
+            "references/ui-principles.md",
+            "build_atlas.py",
+            "layout_flow.py",
+            "validate_flow.py",
+            "render_flow.py",
+            "export_md.py",
+            "verify_html.py",
+            "standard",
+            "deep",
+        ):
+            self.assertIn(token, text)
 
     def test_open_source_docs_are_domain_agnostic(self) -> None:
         doc_paths = [
@@ -55,6 +69,7 @@ class FlowAtlasContractTest(unittest.TestCase):
             SKILL_DIR / "references" / "spec-schema.md",
             SKILL_DIR / "references" / "ui-principles.md",
             EXAMPLE_SPEC,
+            LOGICAL_EXAMPLE_SPEC,
         ]
         forbidden_patterns = (
             r"\b[a-z0-9-]+\.lan\b",
@@ -272,6 +287,157 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             res_ok = run_py("validate_flow.py", str(p_ok))
             self.assertEqual(res_ok.returncode, 0, f"脱敏占位符不应误报:\n{res_ok.stderr}")
 
+    def test_validator_detects_badge_collision_tight_label_and_mode_filtering(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+
+        # 1. Service badge collides with lane badge (ERROR) + tight horizontal edge label (WARN)
+        bad_geom = copy.deepcopy(base)
+        bad_geom["nodes"][0]["y"] = 152  # svc_order top = 152-36=116, badge y=[105..126] -> overlaps lane_order badge [100..126]
+        bad_geom["nodes"][1]["y"] = 152
+        bad_geom["edges"][0]["label"] = "超长水平短段连线标签测试文本"
+        bad_geom["edges"][0]["points"] = [[274, 367], [340, 367]]
+
+        # 2. standard mode quiets non-milestone process flow warning & intra-service unlabeled edge warning
+        std = copy.deepcopy(base)
+        std["meta"]["mode"] = "standard"
+        std["nodes"][3].pop("flow", None)
+        std["nodes"][3].pop("inputs", None)
+        std["edges"][0].pop("flow", None)
+        std["edges"][0].pop("desc", None)
+        std["edges"][0].pop("plain", None)
+        std["edges"][0].pop("label", None)  # intra-service (both in svc_order), unlabeled
+
+        # Cross-service edge with no flow/desc/plain still warns
+        cross_empty = copy.deepcopy(std)
+        cross_empty["edges"][2].pop("flow", None)
+        cross_empty["edges"][2].pop("desc", None)
+        cross_empty["edges"][2].pop("plain", None)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_geom = Path(tmp) / "geom.json"
+            p_geom.write_text(json.dumps(bad_geom, ensure_ascii=False), encoding="utf-8")
+            res_geom = run_py("validate_flow.py", str(p_geom), "--json")
+            self.assertNotEqual(res_geom.returncode, 0)
+            rep_geom = json.loads(res_geom.stdout)
+            self.assertTrue(any("collides with lane badge" in e for e in rep_geom["errors"]), rep_geom)
+            self.assertTrue(any("tight for horizontal segment" in w for w in rep_geom["warnings"]), rep_geom)
+
+            p_std = Path(tmp) / "std.json"
+            p_std.write_text(json.dumps(std, ensure_ascii=False), encoding="utf-8")
+            res_std = run_py("validate_flow.py", str(p_std), "--json")
+            self.assertEqual(res_std.returncode, 0, res_std.stdout)
+            rep_std = json.loads(res_std.stdout)
+            self.assertEqual(rep_std["mode"], "standard")
+            self.assertFalse(any("inventory_lock missing 'flow'" in w for w in rep_std["warnings"]), rep_std)
+            self.assertFalse(any("e_cart_to_order" in w for w in rep_std["warnings"]), rep_std)
+
+            p_cross = Path(tmp) / "cross.json"
+            p_cross.write_text(json.dumps(cross_empty, ensure_ascii=False), encoding="utf-8")
+            res_cross = run_py("validate_flow.py", str(p_cross), "--json")
+            rep_cross = json.loads(res_cross.stdout)
+            self.assertTrue(any("e_order_to_inv" in w for w in rep_cross["warnings"]), rep_cross)
+
+    def test_auto_layout_and_build_atlas_pipeline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "logical.html"
+            out_layout = Path(tmp) / "logical.layout.json"
+            out_md = Path(tmp) / "md-docs"
+            res = run_py(
+                "build_atlas.py",
+                str(LOGICAL_EXAMPLE_SPEC),
+                str(out_html),
+                "--auto-layout",
+                "--write-layout",
+                str(out_layout),
+                "--no-verify",
+                "--export-md",
+                str(out_md),
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            report = json.loads(res.stdout)
+            self.assertEqual(report["status"], "rendered")
+            self.assertTrue(report["layout"]["applied"])
+            self.assertEqual(report["validation"]["mode"], "standard")
+            self.assertEqual(report["validation"]["error_count"], 0, report)
+            self.assertEqual(report["validation"]["warning_count"], 0, report)
+            self.assertTrue(out_html.is_file())
+            self.assertTrue(out_layout.is_file())
+            self.assertTrue((out_md / "INDEX.md").is_file())
+
+            laid = json.loads(out_layout.read_text(encoding="utf-8"))
+            for n in laid["nodes"]:
+                for k in ("x", "y", "w", "h"):
+                    self.assertIn(k, n)
+            fb_edge = next(e for e in laid["edges"] if e["id"] == "e_ledger_to_inv_confirm")
+            self.assertGreaterEqual(len(fb_edge.get("points", [])), 4)
+            self.assertIn("labelPos", fb_edge)
+
+            # Explicit coordinates preserved when force=False
+            sys.path.insert(0, str(SCRIPTS_DIR))
+            try:
+                import layout_flow
+                import validate_flow
+            finally:
+                sys.path.pop(0)
+            explicit_orig = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+            preserved = layout_flow.layout_spec(explicit_orig, force=False)
+            self.assertEqual(preserved["nodes"][0]["x"], explicit_orig["nodes"][0]["x"])
+            self.assertEqual(preserved["nodes"][0]["y"], explicit_orig["nodes"][0]["y"])
+
+            # Container + inferred columns + cross-column feedback edge passes with 0 errors/warnings
+            mini = {
+                "meta": {"title": "容器与自动推导列测试", "mode": "standard"},
+                "lanes": [{"id": "l1", "label": "主处理阶段"}],
+                "services": [{"id": "s1", "name": "core-svc", "nodes": ["n1", "n2", "n3"]}],
+                "nodes": [
+                    {"id": "box_c", "entity": "WorkerGroup", "name": "分组容器", "kind": "process", "lane": "l1", "container": True},
+                    {"id": "n1", "entity": "IngestReq", "name": "入口", "kind": "entity", "lane": "l1", "parent": "box_c", "plain": "入口请求"},
+                    {"id": "n2", "entity": "RuleEval", "name": "规则计算", "kind": "process", "lane": "l1", "parent": "box_c", "plain": "执行规则"},
+                    {"id": "n3", "entity": "ResultOut", "name": "输出", "kind": "entity", "lane": "l1", "plain": "最终结果"},
+                ],
+                "edges": [
+                    {"id": "e1", "from": "n1", "to": "n2"},
+                    {"id": "e2", "from": "n2", "to": "n3"},
+                    {"id": "e3", "from": "n3", "to": "n1", "label": "重试回流", "plain": "失败回流重试"},
+                ],
+                "concepts": [],
+            }
+            mini_laid = layout_flow.layout_spec(mini)
+            mini_val = validate_flow.validate_spec(mini_laid)
+            self.assertTrue(mini_val["valid"], mini_val)
+            self.assertEqual(mini_val["warnings"], [], mini_val)
+
+            # build_atlas short-circuits on validation ERROR (exit 1, no HTML created)
+            broken_spec = Path(tmp) / "broken.json"
+            broken_spec.write_text(json.dumps({"meta": {}, "lanes": [], "nodes": []}), encoding="utf-8")
+            broken_html = Path(tmp) / "broken.html"
+            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--no-verify")
+            self.assertEqual(res_err.returncode, 1)
+            self.assertEqual(json.loads(res_err.stdout)["status"], "validation_failed")
+            self.assertFalse(broken_html.exists())
+
+            # build_atlas returns exit 2 when HTML renders cleanly but browser is unavailable
+            unver_html = Path(tmp) / "unver.html"
+            res_unver = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "build_atlas.py"),
+                    str(LOGICAL_EXAMPLE_SPEC),
+                    str(unver_html),
+                    "--auto-layout",
+                    "--engine",
+                    "chrome",
+                    "--no-default-paths",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={"PATH": tmp},
+            )
+            self.assertEqual(res_unver.returncode, 2, res_unver.stdout + res_unver.stderr)
+            self.assertEqual(json.loads(res_unver.stdout)["status"], "rendered_unverified")
+            self.assertTrue(unver_html.is_file())
+
 
 
 def _playwright_ready() -> bool:
@@ -295,18 +461,37 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
         self.assertEqual(verify_html.hud_overlaps([a, c]), [])
         self.assertEqual(verify_html.hud_overlaps([a, b, None]), [".a overlaps .b"])
 
+    def test_find_chrome_platform_fallbacks_and_override(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        try:
+            import verify_html
+        finally:
+            sys.path.pop(0)
+        darwin_paths = verify_html.default_chrome_paths(platform_name="darwin", env={"HOME": "/Users/demo"})
+        self.assertIn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", darwin_paths)
+        win_paths = verify_html.default_chrome_paths(
+            platform_name="win32",
+            env={"PROGRAMFILES": r"C:\Program Files", "PROGRAMFILES(X86)": r"C:\Program Files (x86)", "LOCALAPPDATA": r"C:\Users\demo\AppData\Local"},
+        )
+        self.assertTrue(any(p.endswith("chrome.exe") for p in win_paths), win_paths)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fake-chrome"
+            fake.write_text("#!/bin/sh\n", encoding="utf-8")
+            found = verify_html.find_chrome(allow_default_paths=False, env={"PATH": "", "FLOW_ATLAS_CHROME_BIN": str(fake)})
+            self.assertEqual(found, str(fake))
+
     def test_chrome_engine_without_binary_is_unverified(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             html = Path(tmp) / "x.html"
             html.write_text("<html></html>", encoding="utf-8")
             res = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome"],
+                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome", "--no-default-paths"],
                 capture_output=True, text=True, check=False, env={"PATH": tmp},
             )
             self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
             self.assertEqual(json.loads(res.stdout)["status"], "unverified")
 
-    def test_rendered_example_passes_with_playwright(self) -> None:
+    def test_rendered_example_passes_with_playwright_and_chrome_cdp(self) -> None:
         if not _playwright_ready():
             self.skipTest("playwright + chromium not available")
         with tempfile.TemporaryDirectory() as tmp:
@@ -318,6 +503,34 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
             self.assertEqual(report["status"], "passed")
             self.assertEqual(report["concept_count"], "10")
             self.assertTrue(Path(report["screenshot"]).is_file())
+
+            # Verify unified build_atlas.py --auto-layout with Playwright on logical example
+            logical_html = Path(tmp) / "logical.html"
+            res_logical = run_py("build_atlas.py", str(LOGICAL_EXAMPLE_SPEC), str(logical_html), "--auto-layout")
+            self.assertEqual(res_logical.returncode, 0, res_logical.stdout + res_logical.stderr)
+            rep_logical = json.loads(res_logical.stdout)
+            self.assertEqual(rep_logical["status"], "passed")
+            self.assertEqual(rep_logical["verify"]["concept_count"], "8")
+            self.assertTrue(rep_logical["verify"]["hud_checked"])
+
+            # Verify single-process pure-stdlib Chrome CDP engine using Playwright's Chromium binary
+            probe = subprocess.run(
+                [sys.executable, "-c", "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p: print(p.chromium.executable_path)"],
+                capture_output=True, text=True, check=False,
+            )
+            chrome_exe = probe.stdout.strip().splitlines()[0] if probe.stdout.strip() else ""
+            if chrome_exe and Path(chrome_exe).is_file():
+                cdp_shot = Path(tmp) / "cdp.png"
+                res_cdp = run_py(
+                    "verify_html.py", str(logical_html),
+                    "--engine", "chrome", "--chrome-bin", chrome_exe, "--screenshot", str(cdp_shot),
+                )
+                self.assertEqual(res_cdp.returncode, 0, res_cdp.stdout + res_cdp.stderr)
+                rep_cdp = json.loads(res_cdp.stdout)
+                self.assertEqual(rep_cdp["engine"], "chrome-cdp")
+                self.assertTrue(rep_cdp["hud_checked"])
+                self.assertEqual(rep_cdp["concept_count"], "8")
+                self.assertTrue(cdp_shot.is_file())
 
             broken = Path(tmp) / "broken.html"
             broken.write_text(out_html.read_text(encoding="utf-8").replace("<script>", "<script>throw new Error('boom');", 1), encoding="utf-8")

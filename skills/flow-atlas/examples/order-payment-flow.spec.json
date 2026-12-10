@@ -2,6 +2,7 @@
   "meta": {
     "title": "订单与支付数据流全景",
     "subtitle": "实体 · 配置 · ID · 枚举 · 状态转换一体化视图",
+    "mode": "deep",
     "width": 1680,
     "height": 700
   },

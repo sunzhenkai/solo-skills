@@ -133,7 +133,7 @@ def format_flow_md(
     return out
 
 
-def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, link_style: str = "md") -> None:
+def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, link_style: str = "md", quiet: bool = False) -> dict:
     slug_prefix = kebab_slug(prefix) if prefix else default_prefix(spec_path)
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
@@ -392,7 +392,9 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
     index_path = out_dir / "INDEX.md"
     index_path.write_text("\n".join(index_lines), encoding="utf-8")
     total_pages = len(entity_entries) + len(synthesis_entries) + 1
-    print(f"Exported {total_pages} pages (INDEX.md + {len(entity_entries)} entities + {len(synthesis_entries)} synthesis) -> {out_dir}")
+    if not quiet:
+        print(f"Exported {total_pages} pages (INDEX.md + {len(entity_entries)} entities + {len(synthesis_entries)} synthesis) -> {out_dir}")
+    return {"total_pages": total_pages, "entities": len(entity_entries), "synthesis": len(synthesis_entries)}
 
 
 def main() -> None:

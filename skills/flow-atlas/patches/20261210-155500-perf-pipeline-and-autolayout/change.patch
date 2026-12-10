@@ -1,0 +1,3698 @@
+diff --git a/skills/flow-atlas/README.md b/skills/flow-atlas/README.md
+index 79d5342..19035e9 100644
+--- a/skills/flow-atlas/README.md
++++ b/skills/flow-atlas/README.md
+@@ -9,8 +9,10 @@
+ - **全连线可点击与圆角路由**：自动生成二次贝塞尔圆角折线与 16px 点击热区，点击连线查看输入/输出、嵌套转换步骤与标准中文伪代码。
+ - **渐进式阅读与融合 4-Tab 大弹窗**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶大白话 `plain`）；点击「展开详情 ⤢」或节点右上角统一快捷图标，直接打开大尺寸居中弹窗（默认「详情」双栏 Tab，顶部无缝切换「实体与存储 / 配置 / 枚举」Tab），左栏先展示「上下游流向」再展开嵌套「处理步骤」（附绿/蓝/橙三色 `uses[]` 关联与标准伪代码切换），支持全图符号互跳、`← 返回` 历史栈与「仅看主线」模式。
+ - **大型配置树形折叠与字段快搜**：顶层 `configs{}` 去重存放真实全量配置，超过 16 行的 JSON 配置自动渲染为可折叠树（单行键摘要 + 字段/值快搜 + 「仅看命中」+ 折叠/全展/原文切换 + 一键全量复制），大文本配置支持关键词高亮跳转；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、双路径对比表与常见误区；数据载荷默认 `gzip -9` + Base64 内嵌并由浏览器原生 `DecompressionStream('gzip')` 还原（降体积 ~70%，加 `--plain` 可输出明文）。
+-- **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、标题压字、悬空引用、符号别名冲突与明文凭据泄露；`export_md.py` 可从同一份 spec 一键导出 `INDEX.md`、原子实体页（含保存位置与字段表）与主题综合页（含节点/连线步骤与 `uses[]` 关联，支持标准 Markdown 相对链接或 `[[wikilink]]`）。
+-- **运行时与截图验收**：`verify_html.py` 自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏不重叠并输出截图；无可用浏览器时如实报「未验证」。
++- **确定性自动布局与一键流水线**：支持仅声明逻辑拓扑（`lane` / `col` / `tier` / `order`），由 `layout_flow.py` 自动估算中英文节点尺寸、泳道标题净空、服务边界与跨列避障走廊；`build_atlas.py` 单次串联 `layout → validate → render → verify [→ export-md]` 并输出结构化 JSON 报告。
++- **双档建模（`standard` / `deep`）**：`meta.mode` 默认 `standard` 聚焦主干与核心机制、快速出图；按需切换 `deep` 补齐全主线步骤、中间实体与多 Tab 深度解读。
++- **机械校验与可选 Markdown 导出**：`validate_flow.py` 拦截节点重叠、连线穿节点、服务标撞泳道标、标题压字、悬空引用、符号别名冲突与明文凭据泄露；`export_md.py` 可从同一份 spec 一键导出 `INDEX.md`、原子实体页（含保存位置与字段表）与主题综合页（含节点/连线步骤与 `uses[]` 关联，支持标准 Markdown 相对链接或 `[[wikilink]]`）。
++- **跨平台单进程运行时与截图验收**：`verify_html.py` 自动选用 Playwright 或 macOS/Windows/Linux 本机 Chrome/Chromium（优先纯标准库单进程 CDP 同步完成 DOM、HUD 重叠检测与截图），无可用浏览器时如实报「未验证」。
+ 
+ ## 安装
+ 
+@@ -30,14 +32,18 @@ skills/flow-atlas/
+ │   ├── spec-schema.md            # flow-spec.json 字段契约与中文伪代码规范
+ │   └── ui-principles.md          # 布局密度、圆角路由与交互设计原则
+ ├── scripts/
+-│   ├── validate_flow.py          # spec 机械校验器（纯 Python 3 标准库）
+-│   ├── render_flow.py            # spec → 单文件交互 HTML 编译器
++│   ├── _geom.py                  # 布局/校验/渲染共享几何与字符宽估算（纯标准库）
++│   ├── layout_flow.py            # 逻辑拓扑确定性自动布局与避障走廊路由
++│   ├── validate_flow.py          # spec 机械校验器（按 meta.mode 分级，支持 --json）
++│   ├── render_flow.py            # spec → 单文件交互 HTML 编译器（支持 --auto-layout）
++│   ├── build_atlas.py            # 一键流水线：layout → validate → render → verify [→ export-md]
+ │   ├── export_md.py              # spec → 通用 Markdown 文档包（INDEX + 实体页 + 综合页）导出器
+-│   └── verify_html.py            # 渲染产物运行时 + 截图验收（可选依赖 Playwright 或 Chrome）
++│   └── verify_html.py            # 跨平台单进程运行时 + 截图验收（Playwright / Chrome CDP）
+ ├── assets/
+ │   └── canvas_template.html      # 零外部依赖的单页 HTML/CSS/JS 模板
+ ├── examples/
+-│   └── order-payment-flow.spec.json  # 完整可运行的订单与支付全景示例
++│   ├── order-payment-flow.spec.json          # 完整 deep 模式订单与支付全景示例（显式坐标）
++│   └── order-payment-flow.logical.spec.json  # 无坐标 standard 逻辑拓扑示例（自动布局回归）
+ ├── tests/
+ │   └── test_flow_atlas.py        # 契约与端到端单元测试
+ └── evals/
+@@ -49,6 +55,11 @@ skills/flow-atlas/
+ 校验、编译与导出脚本仅依赖 Python 3 标准库；验收脚本另需一个无头浏览器（`pip install playwright && playwright install chromium`，或本机已装 Chrome/Chromium）：
+ 
+ ```bash
++# 推荐：一键流水线（无坐标逻辑拓扑 -> 自动布局 -> 校验 -> 编译 -> 浏览器验收）
++python3 scripts/build_atlas.py examples/order-payment-flow.logical.spec.json /tmp/order-payment-auto.html \
++  --auto-layout --write-layout /tmp/order-payment-auto.layout.json
++
++# 或分步执行既有脚本：
+ # 1. 校验示例 spec（预期退出码 0，0 ERROR / 0 WARN）
+ python3 scripts/validate_flow.py examples/order-payment-flow.spec.json
+ 
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index a48679f..6ef08a1 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -6,67 +6,63 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由
+ 
+ # Flow Atlas
+ 
+-将复杂系统的数据流、架构流或状态流梳理为**单页全屏交互式 HTML 图谱**。数据建模与前端渲染解耦：agent 产出结构化 `flow-spec.json`，由纯标准库 Python 脚本校验并编译为零外部依赖的单文件 HTML。
++将复杂系统的数据流、架构流或状态流梳理为**单页全屏交互式 HTML 图谱**。数据建模、确定性布局与前端渲染解耦：agent 只需产出逻辑拓扑 `flow-spec.json`，由纯 Python 3 标准库脚本自动布局、机械校验并编译为零外部依赖的单文件 HTML。
+ 
+ 本 skill 面向单页全景交互图谱（区别于通用多图编排或项目静态文档站）；默认输出到本地文件（`.tmp/<slug>.html` 或用户指定路径），仅在用户明确指定目标时再执行外部发布或入库。
+ 
++## 档位选择（`meta.mode`）
++
++优先按场景选择输出档位并写入 `meta.mode`，细则对照见 [references/spec-schema.md](references/spec-schema.md)：
++
++- **`standard`（默认，面向日常出图与评审，目标 3~5 分钟）**：完整主干拓扑、泳道/服务边界与核心实体/配置/枚举；核心或里程碑节点配齐 `plain`、`inputs`/`outputs` 与关键 `flow[]`；仅复杂状态机/算法节点写 `pseudocode`；普通同服务直连边写 `plain` 或 `desc` 即可；`logicExplainers` 保留 0~2 个高价值核心机制 Tab。
++- **`deep`（用户明确要求详尽、深度梳理或归档 Markdown 知识库时）**：全主线 `process`/`hub` 配齐嵌套 `flow[]`、`uses[]`、`inputs`/`outputs`、`pseudocode` 与关键 `sample`；关键内存中间对象建独立 `entity`（附 `storage[]`/`fields[]`）；复杂系统可按泳道分块采证并脚本拼装，避免单次巨型 JSON 输出超时。
++
+ ## 执行闭环
+ 
+ ### 1. 确立主视角与一手采证
+ 
+-- **锁定主视角**：以主数据流或主状态流作为画布主干；辅助视角（如召回、排障、审计视角）仅用于补全缺失环节。
++- **锁定主视角**：以主数据流或主状态流作为左→右水平主干；辅助视角（召回、排障、审计）用于补全环节。
+ - **逐环节源码核实**：
+-  - 每条连线与配置挂载点都须核对真实源码入口与调用链，区分前置实体规则与下游组装规则，按真实归属连线。
+-  - 已注释关闭、现网停用或 0 条生效数据的旧逻辑/配置，在文案中显式标注「已停用 / 现网 0 条」，将其与现网活跃主路径区分开。
+-  - 不同业务枚举共用相同数值码（如两套状态枚举均含 `100`/`101`）时，在对应枚举的 `plain` 字段中显式提醒区分。
+-  - 无法从本地代码或参考材料核实的细节明确标注「待核实」，以事实为准。
+-- **按节点类型采证**：
+-  - **通俗直白、严禁生造黑话与无语义序号（`plain` 与 `flow[]`）**：所有 `entity`、`config`、`id`、`enum`、`transform` 及核心 `node` 均写 1~3 句直白说明，讲清「是什么、归谁控、与易混概念的区别」；**严禁使用生造比喻或黑话**（如「套餐 / 抽屉 / 排班表 / 骨架 / 通行证 / 开奖 / 货架 / 身份证 / 搭顺风车」），**也严禁用无语义序号或内部期数代指环节**（如「Step1 / Step4 / 阶段 A / 二期改动」），一律直接写真实对象名、配置层级字段与有明确业务含义的环节名称。
+-  - **索引键维度与过滤时机显式化**：凡涉及内存索引、多级缓存或分片/队列查找，须写清**真实主键维度**（哪些维度进了索引/队列键、哪些常见业务维度**未**进键），并写清每个过滤条件发生在**排序/打分/下游 RPC 之前（前置裁剪）**还是**遍历结果时（后置过滤）**，禁止笼统写成「按条件查询并过滤」。
+-  - **批量作用域与配额/熔断边界显式化**：凡涉及批量对象、多队列或扇出遍历，须拆清**请求级共享预计算**与**逐项独立循环体**（循环头标明按什么键逐项遍历）；在 `flow[]` 或 `logicExplainers` 中同时交代**单项上限**、**跨项总上限**（若源码无总上限须直写「无跨项总上限」）及超时/降级熔断门槛。
+-  - `entity`（含核心步骤中间对象）：不仅建模持久化表/协议实体，**凡被核心处理步骤产出并被下游步骤消费的关键内存/中间数据结构**（如倒排索引 `Map`、请求级过滤集合、缓存表、规则链表、宽表投影等）同样须建模为独立 `entity` 概念，写清真实类型签名（`map[K]V` / `struct`）、存储/生命周期（启动期全局内存 / 请求级局部对象 / 增量索引）、字段说明与 1 行具体值样例。
+-  - `config`：收拢到顶层 `configs{}` 去重仓库，通过 `configRef` / `configRefs[]` 引用；写明物理位置（`source`：库表 + id / Mongo 集合 + key / 配置中心 namespace / 词表路径）、`verifiedAt: YYYY-MM-DD` 与**真实全量正文**（`content`，默认折叠；大于 16 行的 JSON 自动支持树形条目折叠与字段快搜，大文本配置支持按行搜索/仅看命中并保留全量一键复制）。嵌入前必须对连接串密码、私钥、API Token 等敏感凭据做占位脱敏（如 `<redacted>`），保留结构与非敏字段完整；若无法只读获取或现网为 0 条，在 `note` 与 `content` 如实记录。
+-  - `process` & 主线 `hub` / 聚合节点：**全链所有 `process`、主线 `hub` 及含业务逻辑的聚合节点都须写 `flow[]`，全部主线节点须配齐显式 `inputs` 与 `outputs`（标明上一站交接物/事件/调用 → 本站产物 → 下一站入口），确保从头到尾能无缝串通**；**凡涉及遍历/循环（含迭代器 `Iterator` / `ForEach` 回调）的步骤，循环头必须显式写明被遍历的集合对象与单项具体实体名（禁止用「组件 / 骨架 / 条目」等泛称替代，也不在循环体内重复写「在迭代器回调内」），循环体必须缩进一级（`depth: 0 → 1 → 2 → 3`）**；**凡步骤涉及函数或下游调用，须用 `Fn(核心入参...) → 返回对象` 标清入参与返回值**；附标准中文伪代码（`pseudocode`）；**每步的输入/产出对象在 `uses[]` 中双向挂接**（生产步标 `op: "产出"` 绿标，消费步标 `op: "读"/"校验"` 蓝标，并在 `note` 写清类型与 1 行值样例，点击直达该对象定义卡）；关键数据形态转换步挂 `sample` 前后对照。
+-  - `edge`：凡涉转换、映射、过滤或同步的连线，均写清上游到下游的处理步骤与标准伪代码。
+-  - `concepts`：盘点 `entity`、`config`、`id`、`enum`（含完整取值）、`transform`（含路径与演进原因）。保持单一粒度：独立实体逐一拆分，标量 ID/Key 与索引 Map 分开登记，路径与行号放 `source` 而非 `alias`。
+-  - `logicExplainers`（复杂系统推荐）：把启动期装配、跨段 ID 接力、循环嵌套、缓存生效窗口、多路径差异对照（推荐用 `demos[].table` 按 `环节 | 关系(相同/差异) | 路径 A | 路径 B` 并排展示）或降级门禁拆成多 Tab 白话解读（`tldr` + 分步卡 + 白板推演 + `foldableConfigs[]` + 误区对照 + 跳转）。
+-
+-### 2. 编写 `flow-spec.json`
+-
+-先阅读 [references/spec-schema.md](references/spec-schema.md)（数据结构与伪代码规范）和 [references/ui-principles.md](references/ui-principles.md)（布局密度与交互原则），将采证结果写入 `.tmp/<slug>.spec.json`（或用户指定路径）。
+-
+-核心建模约束：
+-- **水平主干脊柱**：核心数据流沿同一水平中轴从左到右单向贯通，配置表、词表、旁路分支放主干上方或下方辅助位；跨阶段共享存储或消息总线收拢为独立枢纽列。
+-- **阶段导览与层次**：复杂多阶段链路在顶层声明 `spine[]` 顶部阶段进度条（点击聚焦泳道）；关键核心实体标 `milestone: true`（暖橙加粗框）；存在包含关系的环节使用 `container: true` 父容器套子项。
+-- **服务虚线框（按真实部署服务拆分）**：在 `services[]` 声明服务/模块名、代码仓、职责与成员 `nodes`；**每个虚线框须对应单一真实部署服务/进程**（可在标题括号标明进程内核心库，如 `order-service · 计价引擎（pricing-lib）`），**禁止把多个独立服务混画在同一个虚线框内**（避免读者无法对应实际代码仓与 RPC 边界）；同一服务跨多段出现时使用同色系虚线框体现归属；省略坐标时自动按成员包络计算。
+-- **命名与零冲突（概念归一化，禁止照搬误导性代码名）**：
+-  - 概念与画布 `entity` 名必须准确表达其真实数据结构与领域语义（Map 叫 `*Map` / `*Index`、集合叫 `*Set`、缓存叫 `*Cache`、单 ID 才叫 `*Id`）；**不得照搬代码中的误导性历史命名**（例如把 `map[RuleKey]*Rule` 叫成 `ValidRuleId`，或把内部物料字典叫成与业务枚举同名的 `ItemTypeMap`）。
+-  - 真实代码变量/字段名写入该概念卡的 `alias`、`source` 与 `code`，并在 `plain` 注明「代码原变量为 `...`」，兼顾理解清晰与源码可检索。
+-  - 英文标识符统一 `UpperCamelCase`，画布节点只保留规范名称，补充说明写入弹窗；**`alias` 只允许填 1:1 等价的真实别名，严禁把不同粒度的对象、容器与元素（如 `Map` 与元素 `Struct`）、或内部子字段塞进同一个概念的 `alias`**，否则点击符号会错跳到别的对象（`transform` 的 `alias` 仅作摘要展示）。
+-- **舒朗布局**：叶子节点占画布面积 ≤ 28%、单列 ≤ 5 节点、服务框 ≤ 16 个；列距 ≥ 84~112px、同服务行距 ≥ 32px、跨服务框净距 ≥ 24px；仅对跨阶段/分支/核心转换连线贴画布短标签（≤ 40%），复杂跨列连线用显式 `points` 绕开节点与标题；文字宽度匹配节点宽。
+-
+-### 3. 校验 → 自修 → 编译
++  - 核对真实源码入口、调用链与配置挂载点，区分前置实体规则与下游组装规则。
++  - 已停用或现网 0 条生效数据的旧逻辑/配置，显式标注「已停用 / 现网 0 条」；无法从本地材料核实的细节标注「待核实」。
++  - 跨枚举共用相同数值码时，在对应枚举的 `plain` 中显式说明区分方式。
++  - 凡涉内存索引、缓存或分片查找，写清真实索引键维度与过滤时机（前置裁剪 vs 后置过滤）；批量遍历写清请求级预计算、逐项循环体与单项/总上限。
++- **直白表达与概念归一化**：
++  - `plain` 与 `flow[]` 直接写真实对象名、配置字段与清晰业务环节名，用直白业务语言讲清「是什么、归谁控、与易混对象的区别」，避免生造比喻与 `Step1`/`二期` 等无语义序号。
++  - 概念名按真实数据结构归一化（Map 用 `*Map`/`*Index`、集合用 `*Set`、缓存用 `*Cache`），真实代码变量名记入 `alias` 并在 `plain` 注明原变量名；保持单一粒度与 1:1 别名，文件路径放 `source`。
++- **关键对象采证**：
++  - `configs{}`：去重收拢至顶层，记录物理位置 `source`、`verifiedAt` 与真实全量 `content`；嵌入前须将连接串密码、私钥、API Token 等凭据替换为 `<redacted>` 占位符。
++  - `flow[]` 与 `pseudocode`：迭代器/循环头写明遍历集合与单项实体名，循环体按 `depth: 0..3` 逐级缩进，关键调用标明 `Fn(核心入参...) → 返回对象`；`pseudocode` 采用语言无关标准中文伪代码。
++
++### 2. 编写逻辑拓扑 `flow-spec.json`
++
++先阅读 [references/spec-schema.md](references/spec-schema.md)（字段契约、双档对照与伪代码规范）和 [references/ui-principles.md](references/ui-principles.md)（布局密度、圆角路由与交互原则），写入 `.tmp/<slug>.spec.json`。
++
++核心建模要点：
++- **逻辑定位代替手算像素**：默认省略 `lanes[]`/`nodes[]` 的 `x/y/w/h` 与 `edges[]` 的 `points`/`labelPos`，仅声明 `lane`、可选 `col`（逻辑列号，省略时按拓扑自动推导）、`tier`（`config` / `main` / `aux`）、`order` 与 `parent`（父容器 `container: true`），交由 `layout_flow.py` 确定性排布并自动避障路由。确需局部微调时再对单个对象补充显式坐标。
++- **单一服务虚线框**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条。
++- **克制画布信息密度**：仅给跨阶段、分支或核心转换连线贴短标签（≤ 40%）；节点画布只保留规范 `UpperCamelCase` 实体名与简短副标题，补充说明收入弹窗详情。
++
++### 3. 一键布局 → 校验 → 编译 → 验收
++
++优先使用统一流水线单次完成全流程，输出结构化 JSON 报告（含阶段耗时、告警、体积与截图路径）：
+ 
+ ```bash
+-python3 <skill-dir>/scripts/validate_flow.py .tmp/<slug>.spec.json
+-python3 <skill-dir>/scripts/render_flow.py .tmp/<slug>.spec.json .tmp/<slug>.html [--plain]
++python3 <skill-dir>/scripts/build_atlas.py .tmp/<slug>.spec.json .tmp/<slug>.html \
++  --auto-layout --write-layout .tmp/<slug>.layout.spec.json
+ ```
+ 
+-- `validate_flow.py` 校验节点重叠、连线穿节点与标签撞标题（ERROR）、明文凭据/密钥泄露（ERROR）、服务框重叠/混框与过挤间隙、文字溢框、画布填充率与标签密度、悬空引用（含 `quickEntities`/`quickConfigs`/`quickEnums`/`flow[].uses[]`）、全局符号 0 冲突、`plain` 覆盖、疑似截断/合成配置、跨枚举重号、误导性概念命名（如以 `Id` 命名 Map）、主线 `process` 步骤完整度、`flow[]` 缩进跳级/无语义 `StepN`/冗余迭代器描述与 `pseudocode` 语法噪音。先清零 `ERROR`（退出码 0），再清零高价值规范 `WARN`。
+-- `render_flow.py` 将 `spec.json` 注入 `assets/canvas_template.html`，生成二次贝塞尔圆角连线、16px 点击热区、服务虚线边界、自动符号链接、大白话块、可折叠配置（含一键复制）、`仅看主线` 模式、上下游步进导航、节点统一快捷图标（默认隐藏、点顶栏「快捷图标」按需懒渲染，支持 `quickEntities[]`/`quickConfigs[]`/`quickEnums[]`；点击快捷图标直接打开融合后的大尺寸详情弹窗并默认落「详情」Tab，与「实体与存储 / 配置 / 枚举」Tab 共用同一大弹窗，点击节点/连线仍保持右下角概述卡）、嵌套步骤 + 伪代码双视图、步骤级「数据样例」及「核心逻辑解读 ✦」弹窗；数据载荷默认经 `gzip -9` + Base64 无损内嵌并在浏览器端用原生 `DecompressionStream('gzip')` 还原（加 `--plain` 可输出明文）。
+-
+-### 4. 交付、知识导出与验收
+-
+-1. **脚本退出码**：确认 `validate_flow.py` 与 `render_flow.py` 均以退出码 0 完成（0 ERROR、0 符号冲突），输出 HTML 非空且完整包含全部泳道、服务、节点、连线、概念、配置与逻辑解读 Tab。
+-2. **可选 Markdown 知识导出**：当用户要求同步归档为 Markdown 文档或知识库（如 Git 仓文档 / Obsidian）时，从同一份 `flow-spec.json` 一键生成 `INDEX.md` + 原子实体页 + 主题综合页：
+-   ```bash
+-   python3 <skill-dir>/scripts/export_md.py .tmp/<slug>.spec.json .tmp/<slug>-docs \
+-     [--prefix <slug>] [--link-style md|wiki]
+-   ```
+-3. **增量迭代**：优先修改 `flow-spec.json` 并重新编译；若确需手工调整生成 HTML，新增 DOM 放在内联 `<script>` 之前，或将脚本块置于 `</body>` 前，确保初始化时全部 DOM 节点就绪。
+-4. **运行时与截图肉眼验收**（交互页面必做）：
+-   ```bash
+-   python3 <skill-dir>/scripts/verify_html.py .tmp/<slug>.html
+-   ```
+-   脚本自动选用 Playwright 或本机 Chrome/Chromium，检查无页面报错、概念计数非零、顶栏三块不重叠，并输出截图路径。退出码 `0` 通过、`1` 失败（按 `reasons` 修 spec 后重编译）、`2` 未验证（无可用无头浏览器，如实告知用户，不视为通过）。通过后用图像读取工具打开截图肉眼审查，确认主干从左到右清晰贯通、连线标签无压字后再交付。
+-5. **汇报摘要**：给出输出文件路径及统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与文件体积）。
++- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--no-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
++- 退出码语义：`0` 全部通过；`1` 校验 `ERROR`、编译失败或运行时验收失败（按 `validation.errors` / `verify.reasons` 修 spec 后重跑）；`2` HTML 已成功渲染但无可用无头浏览器（如实告知用户「未验证」）。
++- 独立分步脚本保持完全兼容，可按需单独调用：
++  - `layout_flow.py <spec.json> [-o out.json | --in-place] [--force]`
++  - `validate_flow.py <spec.json> [--json]`（校验节点/服务/泳道/标牌碰撞、连线穿节点、明文凭据、符号 0 冲突与按 `meta.mode` 分级的规范项）
++  - `render_flow.py <spec.json> <out.html> [--plain] [--auto-layout]`
++  - `verify_html.py <out.html> [--engine auto|playwright|chrome] [--chrome-bin PATH]`（自动适配 Playwright 与 macOS/Windows/Linux 本机 Chrome 单进程 CDP 验收）
++  - `export_md.py <spec.json> <out_dir> [--prefix <slug>] [--link-style md|wiki]`
++
++### 4. 视觉复查与交付
++
++1. **截图肉眼复查**（交互页面必做）：当 `verify.status` 为 `passed` 时，用图像读取工具打开 `verify.screenshot`，确认主干左→右贯通、泳道/服务标与边标签无压字后再交付；若为 `unverified`（退出码 `2`），如实向用户说明未完成浏览器验收。
++2. **增量迭代**：优先修改逻辑 `flow-spec.json` 或 `--write-layout` 落盘的布局 spec 后重跑 `build_atlas.py`。
++3. **汇报摘要**：给出输出 HTML 路径、运行模式（`standard`/`deep`）、统计摘要（泳道/服务/节点/连线/概念/配置/逻辑 Tab 数量与体积）及验收状态。
+diff --git a/skills/flow-atlas/evals/cases.yaml b/skills/flow-atlas/evals/cases.yaml
+index 3c7101a..f0b79e2 100644
+--- a/skills/flow-atlas/evals/cases.yaml
++++ b/skills/flow-atlas/evals/cases.yaml
+@@ -32,6 +32,17 @@ cases:
+         - 配置统一收拢在顶层 configs{} 并记录物理存放位置 source 与完整正文，不以空结构体或省略号替代。
+         - 交付前完成 headless Chrome 运行时与截图验收，确认顶栏无重叠且主干清晰贯通。
+ 
++  - id: auto-layout-unified-pipeline
++    kind: core
++    judge: deterministic
++    description: 无坐标逻辑拓扑经自动布局与一键流水线零碰撞出图
++    given: 提供省略全部像素坐标与折线拐点的 standard 模式逻辑拓扑 spec（仅含 lane / col / tier / services / edges）。
++    expect:
++      must:
++        - build_atlas.py --auto-layout 自动补齐泳道、节点、服务框与跨列避障路由，validate 阶段 0 ERROR、0 布局碰撞告警。
++        - 泳道标题与服务悬浮标签保持安全净空，跨列连线不穿越非起终点节点，边标签不与节点或标题重叠。
++        - 单次调用返回结构化 JSON 报告，包含各阶段耗时、体积统计与截图路径。
++
+   - id: boundary-no-unrequested-publish
+     kind: boundary
+     judge: llm
+diff --git a/b/skills/flow-atlas/examples/order-payment-flow.logical.spec.json b/skills/flow-atlas/examples/order-payment-flow.logical.spec.json
+new file mode 100644
+index 0000000..576beab
+--- /dev/null
++++ b/skills/flow-atlas/examples/order-payment-flow.logical.spec.json
+@@ -0,0 +1,493 @@
++{
++  "meta": {
++    "title": "订单与支付数据流全景（逻辑拓扑自动布局版）",
++    "subtitle": "standard 模式 · 无手算坐标 · 确定性自动布局与避障路由示例",
++    "mode": "standard"
++  },
++  "configs": {
++    "promo_rules": {
++      "title": "promo_rules（MySQL commerce.config_system id=101）",
++      "source": "MySQL commerce.config_system (id=101, key=promo_rules)",
++      "verifiedAt": "2026-12-10",
++      "format": "json",
++      "content": "[{\"rule_code\":\"VIP_TIER_1\",\"min_amount_cents\":10000,\"discount_cents\":1500,\"stackable\":false},{\"rule_code\":\"NEW_USER_20\",\"min_amount_cents\":5000,\"discount_cents\":2000,\"stackable\":false}]",
++      "note": "示例满减配置表，下单服务每 60 秒全量刷新至本地只读内存快照。"
++    },
++    "risk_limits": {
++      "title": "risk_limits（Config Center namespace=payment.risk）",
++      "source": "Config Center payment.risk (key=channel_limits.json)",
++      "verifiedAt": "2026-12-10",
++      "format": "json",
++      "content": "{\"single_tx_max_cents\":500000,\"daily_user_max_cents\":2000000,\"require_3ds_above_cents\":100000,\"blocked_channels\":[]}",
++      "note": "支付风控限额阈值，变更后经长轮询实时推送生效。"
++    }
++  },
++  "spine": [
++    {
++      "title": "❶ 下单侧：购物车 → 待付订单",
++      "sub": "校验库存 · 满减试算 · 预占库存",
++      "lane": "lane_order"
++    },
++    {
++      "title": "❷ 共享枢纽：订单事件总线",
++      "sub": "幂等广播 · 解耦下单与支付",
++      "lane": "lane_hub"
++    },
++    {
++      "title": "❸ 支付侧：扣款 → 复式入账",
++      "sub": "风控拦截 · 异步回调 · 账本确认",
++      "lane": "lane_pay"
++    }
++  ],
++  "lanes": [
++    {
++      "id": "lane_order",
++      "label": "下单阶段",
++      "shortLabel": "下单",
++      "bg": "#f8fafc",
++      "border": "#cbd5e1",
++      "badgeBg": "#dbeafe",
++      "badgeFg": "#1d4ed8"
++    },
++    {
++      "id": "lane_hub",
++      "label": "消息与状态枢纽",
++      "shortLabel": "枢纽",
++      "bg": "#f0fdfa",
++      "border": "#99f6e4",
++      "badgeBg": "#ccfbf1",
++      "badgeFg": "#0f766e"
++    },
++    {
++      "id": "lane_pay",
++      "label": "支付与清算阶段",
++      "shortLabel": "支付",
++      "bg": "#fffbeb",
++      "border": "#fde68a",
++      "badgeBg": "#fef3c7",
++      "badgeFg": "#b45309"
++    }
++  ],
++  "services": [
++    {
++      "id": "svc_order",
++      "name": "order-service",
++      "tag": "Go · 下单与状态机",
++      "lane": "下单阶段",
++      "repo": "commerce/order-service",
++      "desc": "接收购物车结算请求、读取 PromoRuleConfig 试算优惠并持久化 OrderDraft。",
++      "nodes": ["cart_checkout", "promo_rule_cfg", "order_draft"],
++      "stroke": "#3b82f6",
++      "fill": "rgba(59,130,246,0.04)",
++      "badgeBg": "#dbeafe",
++      "badgeFg": "#1d4ed8"
++    },
++    {
++      "id": "svc_inventory",
++      "name": "inventory-service",
++      "tag": "Go · 库存预占",
++      "lane": "下单阶段",
++      "repo": "commerce/inventory-service",
++      "desc": "按 SKU 与数量执行原子库存预占，超时未支付自动释放。",
++      "nodes": ["inventory_lock"],
++      "stroke": "#0f766e",
++      "fill": "rgba(15,118,110,0.04)",
++      "badgeBg": "#ccfbf1",
++      "badgeFg": "#0f766e"
++    },
++    {
++      "id": "svc_hub",
++      "name": "event-bus",
++      "tag": "Kafka · 订单事件总线",
++      "lane": "消息与状态枢纽",
++      "repo": "platform/event-schemas",
++      "desc": "以 OrderId 作为分区键承载跨阶段异步事件，确保同订单有序投递。",
++      "nodes": ["order_event_bus"],
++      "stroke": "#0891b2",
++      "fill": "rgba(8,145,178,0.05)",
++      "badgeBg": "#cffafe",
++      "badgeFg": "#155e75"
++    },
++    {
++      "id": "svc_payment",
++      "name": "payment-service",
++      "tag": "Go · 风控与支付编排",
++      "lane": "支付与清算阶段",
++      "repo": "commerce/payment-service",
++      "desc": "消费订单事件创建 PaymentIntent，按 RiskLimitConfig 执行限额风控并推进扣款状态机。",
++      "nodes": ["risk_limit_cfg", "payment_intent"],
++      "stroke": "#d97706",
++      "fill": "rgba(217,119,6,0.04)",
++      "badgeBg": "#fef3c7",
++      "badgeFg": "#b45309"
++    },
++    {
++      "id": "svc_gateway",
++      "name": "gateway-adapter",
++      "tag": "Go · 渠道回调适配",
++      "lane": "支付与清算阶段",
++      "repo": "commerce/gateway-adapter",
++      "desc": "接收外部支付渠道异步通知，验签并归一为内部 PaymentStatus 后回推支付服务。",
++      "nodes": ["payment_callback"],
++      "stroke": "#7c3aed",
++      "fill": "rgba(124,58,237,0.04)",
++      "badgeBg": "#ede9fe",
++      "badgeFg": "#6d28d9"
++    },
++    {
++      "id": "svc_ledger",
++      "name": "ledger-service",
++      "tag": "Go · 复式记账",
++      "lane": "支付与清算阶段",
++      "repo": "commerce/ledger-service",
++      "desc": "根据已确认的 PaymentIntent 写入不可变借贷双边分录 LedgerEntry。",
++      "nodes": ["ledger_entry"],
++      "stroke": "#15803d",
++      "fill": "rgba(21,128,61,0.04)",
++      "badgeBg": "#dcfce7",
++      "badgeFg": "#15803d"
++    }
++  ],
++  "nodes": [
++    {
++      "id": "cart_checkout",
++      "entity": "CartCheckout",
++      "name": "购物车结算请求",
++      "subtitle": "校验商品与单价",
++      "kind": "process",
++      "lane": "lane_order",
++      "col": 0,
++      "tier": "main",
++      "plain": "用户点击结算提交的购物清单，仅用于核价与库存预检，尚未生成正式订单。",
++      "source": "order-service/internal/order/checkout.go",
++      "desc": "校验幂等键、商品上架状态与服务端实时单价，汇总原始金额。"
++    },
++    {
++      "id": "promo_rule_cfg",
++      "entity": "PromoRuleConfig",
++      "name": "满减促销规则配置",
++      "subtitle": "满减门槛与立减",
++      "kind": "config",
++      "lane": "lane_order",
++      "col": 1,
++      "tier": "config",
++      "plain": "运营维护的满减规则表，每分钟全量刷新到下单服务只读内存快照。",
++      "source": "MySQL commerce.config_system (id=101, key=promo_rules)",
++      "desc": "下单试算时匹配不可叠加的最优满减规则。",
++      "configRef": "promo_rules"
++    },
++    {
++      "id": "order_draft",
++      "entity": "OrderDraft",
++      "name": "待支付订单主记录",
++      "subtitle": "落库生成待付单",
++      "kind": "entity",
++      "lane": "lane_order",
++      "col": 1,
++      "tier": "main",
++      "milestone": true,
++      "plain": "正式落库的交易单据，拥有全局唯一 OrderId 与 OrderStatus，从此刻起锁定价格与优惠。",
++      "source": "MySQL commerce.orders (primary key: order_id)",
++      "desc": "结合 PromoRuleConfig 计算应付金额并同事务写入 Outbox 表。",
++      "inputs": "CartCheckout + PromoRuleConfig",
++      "outputs": "InventoryLock 预占 + OrderEventBus 事件",
++      "flow": [
++        {
++          "depth": 0,
++          "tag": "优惠试算",
++          "text": "调用 MatchBestPromo(Snapshot.TotalCents, PromoRuleConfig) → bestDiscount 计算最优立减",
++          "uses": [
++            { "kind": "config", "ref": "promo_rules", "op": "读", "note": "从内存只读满减表选取最大立减" }
++          ]
++        },
++        {
++          "depth": 0,
++          "tag": "事务落库",
++          "text": "同事务写入 OrderDraft（OrderStatus=10）与本地 Outbox 事件记录",
++          "uses": [
++            { "kind": "entity", "ref": "c_order_draft", "op": "产出", "note": "生成待支付订单主记录" },
++            { "kind": "enum", "ref": "c_order_status", "op": "写", "note": "初始化为 10（待支付）" }
++          ]
++        }
++      ]
++    },
++    {
++      "id": "inventory_lock",
++      "entity": "InventoryLock",
++      "name": "库存预占记录",
++      "subtitle": "15 分钟锁定释放",
++      "kind": "process",
++      "lane": "lane_order",
++      "col": 1,
++      "tier": "aux",
++      "plain": "为 OrderDraft 临时锁定对应 SKU 的可售库存 15 分钟，防止超卖；支付成功后转为实扣。",
++      "source": "inventory-service/internal/inventory/reserve.go",
++      "desc": "以 OrderId 为幂等键扣减可售库存并设置过期 TTL。"
++    },
++    {
++      "id": "order_event_bus",
++      "entity": "OrderEventBus",
++      "name": "订单事件总线",
++      "subtitle": "按 OrderId 分区",
++      "kind": "hub",
++      "lane": "lane_hub",
++      "col": 0,
++      "tier": "main",
++      "plain": "连接下单与支付的异步事件总线，按 OrderId 分区投递，保证同订单事件有序。",
++      "source": "Kafka topic: commerce.order.events",
++      "desc": "由 Outbox Relay 保证至少一次投递，下游按 OrderId 幂等消费。"
++    },
++    {
++      "id": "risk_limit_cfg",
++      "entity": "RiskLimitConfig",
++      "name": "支付风控限额配置",
++      "subtitle": "单笔与日累计上限",
++      "kind": "config",
++      "lane": "lane_pay",
++      "col": 0,
++      "tier": "config",
++      "plain": "风控团队维护的金额红线配置，决定单笔最高支付额与二次验证门槛。",
++      "source": "Config Center payment.risk (key=channel_limits.json)",
++      "desc": "扣款前执行同步限额与黑名单校验。",
++      "configRef": "risk_limits"
++    },
++    {
++      "id": "payment_intent",
++      "entity": "PaymentIntent",
++      "name": "支付意图与扣款单",
++      "subtitle": "风控与渠道扣款",
++      "kind": "entity",
++      "lane": "lane_pay",
++      "col": 0,
++      "tier": "main",
++      "milestone": true,
++      "plain": "记录单次收款尝试的支付单，关联 OrderId 并拥有独立 PaymentId 与 PaymentStatus，便于失败重试。",
++      "source": "MySQL payment.payment_intents (primary key: payment_id)",
++      "desc": "按 RiskLimitConfig 校验限额后发起渠道扣款，收到回调后 CAS 推进终态。",
++      "inputs": "OrderEventBus + RiskLimitConfig + PaymentCallback",
++      "outputs": "扣款成功确认 → LedgerEntry",
++      "flow": [
++        {
++          "depth": 0,
++          "tag": "幂等建单与风控",
++          "text": "以 OrderId 唯一键创建 PaymentIntent（PaymentStatus=10），对照 RiskLimitConfig 核验单笔上限与 3DS 阈值",
++          "uses": [
++            { "kind": "config", "ref": "risk_limits", "op": "读", "note": "核验单笔限额与 3DS 门槛" },
++            { "kind": "enum", "ref": "c_payment_status", "op": "写", "note": "初始化为 10（待扣款）" }
++          ]
++        },
++        {
++          "depth": 0,
++          "tag": "回调确认推进",
++          "text": "收到 PaymentCallback 后 CAS 将 PaymentStatus 从 10 推进至 20 并触发入账"
++        }
++      ],
++      "pseudocode": "算法 ExecutePayment(OrderEvent, RiskLimitConfig)\n输入: OrderEvent, RiskLimitConfig\n输出: PaymentIntent\n    Intent ← 按 OrderId 幂等创建(PaymentStatus ← 10)\n    如果 OrderEvent.PayableCents > RiskLimitConfig.SingleTxMaxCents 则\n        更新状态(Intent, PaymentStatus ← 30)\n        返回 Intent\n    结束如果\n    Need3DS ← OrderEvent.PayableCents > RiskLimitConfig.Require3dsAboveCents\n    提交渠道扣款(Intent.PaymentId, OrderEvent.PayableCents, Need3DS)\n    返回 Intent\n结束算法"
++    },
++    {
++      "id": "payment_callback",
++      "entity": "PaymentCallback",
++      "name": "渠道异步回调通知",
++      "subtitle": "验签与状态归一",
++      "kind": "process",
++      "lane": "lane_pay",
++      "col": 0,
++      "tier": "aux",
++      "plain": "外部支付渠道扣款完成后发回的到账回执，验签防伪后归一为内部 PaymentStatus。",
++      "source": "gateway-adapter/internal/gateway/webhook.go",
++      "desc": "校验渠道签名、按外部流水号去重并回推 payment-service。"
++    },
++    {
++      "id": "ledger_entry",
++      "entity": "LedgerEntry",
++      "name": "复式记账分录",
++      "subtitle": "借贷平衡入账",
++      "kind": "entity",
++      "lane": "lane_pay",
++      "col": 1,
++      "tier": "main",
++      "plain": "财务底账里的正式记账记录，一笔成功收款同时写入借贷双边不可变分录。",
++      "source": "MySQL ledger.journal_entries (unique: payment_id + side)",
++      "desc": "按 PaymentId 幂等写入借贷双边分录，供对账与 T+1 结算使用。"
++    }
++  ],
++  "edges": [
++    {
++      "id": "e_cart_to_order",
++      "from": "cart_checkout",
++      "to": "order_draft",
++      "plain": "商品与单价校验通过后生成待付订单。"
++    },
++    {
++      "id": "e_promo_to_order",
++      "from": "promo_rule_cfg",
++      "to": "order_draft",
++      "dashed": true,
++      "color": "#0891b2"
++    },
++    {
++      "id": "e_order_to_inv",
++      "from": "order_draft",
++      "to": "inventory_lock",
++      "label": "预占库存",
++      "plain": "订单落库后按 OrderId 锁定 SKU 库存 15 分钟。"
++    },
++    {
++      "id": "e_order_to_bus",
++      "from": "order_draft",
++      "to": "order_event_bus",
++      "label": "Outbox 投递",
++      "color": "#0891b2",
++      "plain": "Outbox Relay 按 OrderId 分区投递订单创建事件。"
++    },
++    {
++      "id": "e_bus_to_pay",
++      "from": "order_event_bus",
++      "to": "payment_intent",
++      "label": "幂等建单",
++      "color": "#0891b2",
++      "plain": "支付服务消费订单创建事件并按 OrderId 幂等创建 PaymentIntent。"
++    },
++    {
++      "id": "e_risk_to_pay",
++      "from": "risk_limit_cfg",
++      "to": "payment_intent",
++      "dashed": true,
++      "color": "#0891b2"
++    },
++    {
++      "id": "e_cb_to_pay",
++      "from": "payment_callback",
++      "to": "payment_intent",
++      "label": "验签回推",
++      "color": "#ea580c",
++      "plain": "渠道回调验签并将终态回推给支付服务推进状态。"
++    },
++    {
++      "id": "e_pay_to_ledger",
++      "from": "payment_intent",
++      "to": "ledger_entry",
++      "label": "复式入账",
++      "plain": "支付成功后按 PaymentId 幂等写入借贷双边分录。"
++    },
++    {
++      "id": "e_ledger_to_inv_confirm",
++      "from": "ledger_entry",
++      "to": "inventory_lock",
++      "label": "入账转实扣",
++      "dashed": true,
++      "color": "#ea580c",
++      "plain": "跨泳道回流：复式入账确认后通知库存服务将预占库存转为实扣。"
++    }
++  ],
++  "concepts": [
++    {
++      "id": "c_order_draft",
++      "cat": "entity",
++      "name": "OrderDraft",
++      "alias": "orders",
++      "source": "MySQL commerce.orders",
++      "nodes": ["order_draft"],
++      "plain": "正式生成的交易单据，锁定应付金额与商品明细，等待支付。",
++      "desc": "以 OrderId 为主键的待付订单主记录。"
++    },
++    {
++      "id": "c_payment_intent",
++      "cat": "entity",
++      "name": "PaymentIntent",
++      "alias": "payment_intents",
++      "source": "MySQL payment.payment_intents",
++      "nodes": ["payment_intent"],
++      "plain": "单次扣款尝试记录，支持同一订单多次重试而不覆盖原订单号。",
++      "desc": "承载渠道扣款与风控状态的支付意图记录。"
++    },
++    {
++      "id": "c_promo_rules",
++      "cat": "config",
++      "name": "PromoRuleConfig",
++      "alias": "promo_rules",
++      "source": "MySQL commerce.config_system (id=101)",
++      "nodes": ["promo_rule_cfg", "order_draft"],
++      "plain": "运营维护的满减规则表，定时刷新到下单服务只读内存。",
++      "desc": "按门槛计算立减优惠的配置表。",
++      "configRef": "promo_rules"
++    },
++    {
++      "id": "c_risk_limits",
++      "cat": "config",
++      "name": "RiskLimitConfig",
++      "alias": "channel_limits",
++      "source": "Config Center payment.risk",
++      "nodes": ["risk_limit_cfg", "payment_intent"],
++      "plain": "支付风控金额上限配置，实时推送生效。",
++      "desc": "控制单笔最高金额与二次验证门槛的配置。",
++      "configRef": "risk_limits"
++    },
++    {
++      "id": "c_order_id",
++      "cat": "id",
++      "name": "OrderId",
++      "alias": "order_id",
++      "source": "order-service/internal/order/id.go",
++      "nodes": ["order_draft", "inventory_lock", "order_event_bus", "payment_intent"],
++      "plain": "交易订单的全局唯一编号，串联下单、库存预占、事件分区与支付建单。",
++      "desc": "跨服务全局交易幂等键与 Kafka 分区键。"
++    },
++    {
++      "id": "c_payment_id",
++      "cat": "id",
++      "name": "PaymentId",
++      "alias": "payment_id",
++      "source": "payment-service/internal/payment/id.go",
++      "nodes": ["payment_intent", "payment_callback", "ledger_entry"],
++      "plain": "单次支付尝试编号，一笔订单失败重试可对应多个 PaymentId。",
++      "desc": "支付渠道对账与复式记账幂等主键。"
++    },
++    {
++      "id": "c_order_status",
++      "cat": "enum",
++      "name": "OrderStatus",
++      "alias": "order_status",
++      "source": "order-service/internal/order/status.go",
++      "nodes": ["order_draft"],
++      "plain": "订单主状态枚举（10/20/30），与 PaymentStatus 数值重号但属于不同状态机，注意区分不要混用。",
++      "desc": "描述交易单据生命周期的业务状态机。",
++      "values": [
++        ["10", "PENDING_PAY", "待支付"],
++        ["20", "PAID", "已支付"],
++        ["30", "CANCELLED", "已取消"]
++      ]
++    },
++    {
++      "id": "c_payment_status",
++      "cat": "enum",
++      "name": "PaymentStatus",
++      "alias": "payment_status",
++      "source": "payment-service/internal/payment/status.go",
++      "nodes": ["payment_intent", "payment_callback"],
++      "plain": "支付单扣款状态枚举（10/20/30），与 OrderStatus 是两套独立状态机、数值重号但语义不同，切勿混用。",
++      "desc": "描述单次支付渠道扣款生命周期的状态机。",
++      "values": [
++        ["10", "PENDING", "待扣款"],
++        ["20", "SUCCEEDED", "扣款成功"],
++        ["30", "FAILED", "扣款失败"]
++      ]
++    }
++  ],
++  "logicExplainers": [
++    {
++      "id": "order-pay-decouple",
++      "tab": "1. 下单与支付异步解耦",
++      "tldr": "OrderDraft 与 PaymentIntent 通过 Outbox + OrderEventBus 异步解耦，并用 OrderId 与 PaymentId 分离交易与重试边界。",
++      "steps": [
++        { "badge": "①", "title": "本地事务写 Outbox", "body": "下单写入 OrderDraft 与 Outbox 同库同事务，避免发消息丢单。" },
++        { "badge": "②", "title": "分区有序消费", "body": "OrderEventBus 按 OrderId 分区，支付服务幂等建 PaymentIntent。" },
++        { "badge": "③", "title": "入账回流实扣", "body": "LedgerEntry 确认后跨泳道通知 InventoryLock 将预占库存转为实扣。" }
++      ],
++      "jumps": [
++        { "type": "node", "id": "order_draft", "label": "节点 OrderDraft" },
++        { "type": "node", "id": "payment_intent", "label": "节点 PaymentIntent" }
++      ]
++    }
++  ]
++}
+diff --git a/skills/flow-atlas/examples/order-payment-flow.spec.json b/skills/flow-atlas/examples/order-payment-flow.spec.json
+index 8b2474a..9693af9 100644
+--- a/skills/flow-atlas/examples/order-payment-flow.spec.json
++++ b/skills/flow-atlas/examples/order-payment-flow.spec.json
+@@ -2,6 +2,7 @@
+   "meta": {
+     "title": "订单与支付数据流全景",
+     "subtitle": "实体 · 配置 · ID · 枚举 · 状态转换一体化视图",
++    "mode": "deep",
+     "width": 1680,
+     "height": 700
+   },
+diff --git a/skills/flow-atlas/references/spec-schema.md b/skills/flow-atlas/references/spec-schema.md
+index 4139f7a..556ce7b 100644
+--- a/skills/flow-atlas/references/spec-schema.md
++++ b/skills/flow-atlas/references/spec-schema.md
+@@ -1,6 +1,21 @@
+ # flow-spec.json 契约
+ 
+-`render_flow.py` 与 `validate_flow.py` 共同消费同一份 JSON 文件。
++`layout_flow.py`、`validate_flow.py`、`render_flow.py` 与 `build_atlas.py` 共同消费同一份 JSON 文件。
++
++## 档位模式（`meta.mode`）
++
++| 维度 | `standard`（默认，快速出图与评审） | `deep`（详尽梳理 / 归档 Markdown 知识库） |
++|---|---|---|
++| 源码核实 & 凭据脱敏 | 强约束：真实入口、停用标注、敏感凭据 `<redacted>` | 同左 |
++| 骨架与边界 | 完整泳道、服务虚线框、`spine[]`、主干节点与核心转换边 | 同左 |
++| 节点 `plain` / 交接 | 核心与里程碑节点配齐 `plain`、`inputs`/`outputs`；简单透传节点可仅写 `plain` 或 `desc` | 全部主线 `process` / `hub` 配齐 |
++| `flow[]` / `uses[]` / `sample` | 仅在核心业务逻辑、状态机、分支/循环节点填写 | 全主线 `process` 配齐嵌套 `flow[]` + `uses[]` + 关键 `sample` |
++| `pseudocode` | 仅复杂循环/分支/状态机核心节点填写 | 核心处理节点与关键转换边填写 |
++| 连线说明 | 带 `label` 或跨服务转换边写 `plain`/`desc`/`flow`；同服务普通直连边可省略 | 涉及转换/过滤/映射的连线配齐 `flow[]` 与 `pseudocode` |
++| `concepts` & `configs` | 核心实体/配置/枚举/ID，配置放 `configs{}` 去重 | 全量实体（含关键内存中间对象、`storage[]`/`fields[]`）与全量配置 |
++| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 白话拆解、对比表与误区纠偏 |
++
++> **大系统 `deep` 模式分块装配建议**：当链路跨越多个仓库或泳道时，优先先产出骨架（`meta` / `lanes` / `services` / `configs` / 核心 `concepts`），再按泳道分批生成 `nodes[]`、`edges[]` 与 `logicExplainers[]` 后由脚本合并，避免单次长输出截断或超时。
+ 
+ ## 顶层结构
+ 
+@@ -9,6 +24,7 @@
+   "meta": {
+     "title": "订单与支付数据流全景",
+     "subtitle": "实体 · 配置 · ID · 状态流一体化视图",
++    "mode": "standard",
+     "width": 1680,
+     "height": 620
+   },
+@@ -42,6 +58,8 @@
+ }
+ ```
+ 
++- `meta.mode` 可省略（默认 `"standard"`），取值 `"standard"` 或 `"deep"`，`validate_flow.py` 会按该模式调整内容完整度告警。
++- `meta.width` / `meta.height` 在使用 `layout_flow.py` 或 `build_atlas.py --auto-layout` 时可省略，由布局引擎自动反算。
+ - `categories` 可省略（默认即上述 5 类），也可按领域增减自定义分类。
+ - `configs` 为去重真实全量配置仓库（推荐所有配置集中放这里，由 `nodes[]`、`concepts[]`、`logicExplainers[]` 通过 `configRef` / `configRefs` 引用，单份存储避免重复膨胀 HTML 体积；向后兼容直接写 `code`）。
+ - `logicExplainers` 可省略；非空时在顶部工具栏「隐藏服务」按钮左侧自动渲染 **`核心逻辑解读 ✦`** 入口与多 Tab 弹窗。
+@@ -77,7 +95,7 @@
+ | `id` | 是 | 泳道唯一标识（供聚焦按钮使用） |
+ | `label` | 是 | 泳道完整标题，如 `"离线数据流"` |
+ | `shortLabel` | 否 | 聚焦按钮短名，如 `"离线"` |
+-| `x`, `y`, `w`, `h` | 是 | 泳道背景框坐标与尺寸 |
++| `x`, `y`, `w`, `h` | 否（自动布局可省） | 泳道背景框坐标与尺寸；省略后由 `layout_flow.py` / `build_atlas.py --auto-layout` 按泳道顺序与节点包络自动计算 |
+ | `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
+ 
+ ### `services[]`（虚线边界）
+@@ -101,7 +119,11 @@
+ | `subtitle` | 否 | 节点底部小胶囊摘要（简洁 6~14 字） |
+ | `kind` | 是 | `entity` \| `config` \| `process` \| `hub` |
+ | `lane` | 是 | 所属泳道 `id` 或 `label` |
+-| `x`, `y`, `w`, `h` | 是 | 节点坐标与尺寸 |
++| `x`, `y`, `w`, `h` | 否（自动布局可省） | 节点坐标与尺寸；省略后由 `layout_flow.py` 按中英文字符宽度与间距自动排布；已显式提供时默认保留（`--force-layout` 全量重排） |
++| `col` | 否（逻辑布局） | 泳道内逻辑列序号（整数 `0, 1, 2...`）；省略时自动按泳道内有向边拓扑层级推导 |
++| `tier` | 否（逻辑布局） | 纵向分层：`"config"`（主干上方配置位）\| `"main"`（水平主干中轴）\| `"aux"`（主干下方旁路/辅存储）；省略时按 `kind` 自动推断（`config → "config"`，其余默认 `"main"`） |
++| `order` | 否（逻辑布局） | 同 `(lane, col, tier)` 内的纵向排序号（整数，默认按声明顺序） |
++| `parent` | 否（逻辑布局） | 指向 `container: true` 父容器节点 `id`，自动布局时按子节点包络反算容器尺寸 |
+ | `container` | 否 | `true` 表示父容器框，渲染在子节点下方 |
+ | `milestone` | 否 | `true` 表示主链路关键里程碑节点（橙色醒目高亮框），用于强化视觉主轴层级 |
+ | `mainline` | 否 | `true` 表示属于核心业务主线（供顶栏「仅看主线」一键淡化配置与旁路节点；全图均省略时自动将非 `config` 节点视为主线） |
+@@ -168,8 +190,8 @@
+ | `name` | 否 | 连线弹窗标题，如 `"OrderDraft → PaymentIntent 金额校验与映射"` |
+ | `plain` | 否 | 一句话大白话说明该连线到底完成了什么事 |
+ | `label` | 否 | 画布上的可点击短标签 |
+-| `labelPos` | 否 | `[x, y]`，省略时自动取折线中点 |
+-| `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时按起终点自动生成正交折线 |
++| `labelPos` | 否 | `[x, y]`，省略时由 `layout_flow.py` 自动搜索无碰撞走廊位（静态渲染默认取折线最长直线段中点） |
++| `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时 `layout_flow.py` 自动分配列间通道或上下独立走廊避开中间节点，`render_flow.py` 直接按起终点生成正交折线 |
+ | `color`, `dashed`, `radius` | 否 | 线色（`#64748b` / `#0891b2` / `#ea580c`）、是否虚线、圆角半径（默认 14） |
+ | `source`, `desc`, `flow[]`, `pseudocode`, `details[]`, `code` | 否 | 点击连线后弹窗展示的转换逻辑、支持缩进/样例的 `flow[]` 及标准伪代码（未填 `pseudocode` 但有 `code` 时亦启用双视图切换） |
+ 
+diff --git a/skills/flow-atlas/references/ui-principles.md b/skills/flow-atlas/references/ui-principles.md
+index 283ef56..3c74ad0 100644
+--- a/skills/flow-atlas/references/ui-principles.md
++++ b/skills/flow-atlas/references/ui-principles.md
+@@ -11,9 +11,10 @@
+    - 共享存储或消息枢纽收拢为单个中心列贯通上下游，避免把同一个存储拆成两份割裂画布。
+    - 节点文本仅放规范实体名与简短副标题，补充说明统一收入弹窗详情（避免 `[补]`、`[旧]`、`[待]` 等贴纸）。
+ 
+-3. **布局呼吸感、密度上限与圆角路由（防拥挤硬约束）**
+-   - **画布留白与密度红线**：叶子节点总面积占画布面积不超过 **28%**（`validate_flow.py` 超过 30% 告警）；单列叶子节点建议 **2~5 个**（不超过 6 个）；单图服务框建议控制在 **10~15 个**（超过 16 个告警）。**按真实部署服务/进程拆框**，严禁把多个独立服务混在同一虚线框内；仅将同一服务内的相邻步骤归入同框，同一服务跨越多个阶段时用同色系服务框体现归属。
+-   - **足额间距**：同列同服务内节点行距 **32~44px**；跨服务框纵向节点净距 **≥ 96px**（服务框含顶部悬浮标签彼此净距 **≥ 24px**）；相邻列节点间距 **≥ 84~112px**（跨服务框水平留白充足，给折线留独立走廊）。
++3. **确定性自动布局、呼吸感、密度上限与圆角路由（防拥挤硬约束）**
++   - **优先交由 `layout_flow.py` 计算几何**：默认只声明逻辑拓扑（`lane` / `col` / `tier` / `order` / `parent`），由 `layout_flow.py`（或 `build_atlas.py --auto-layout`）确定性估算节点宽高、泳道顶部标题净空（`≥ 68px`，杜绝服务标撞泳道标）、跨列走廊轨道与无碰撞 `labelPos`，避免手工心算像素导致重叠返工。
++   - **画布留白与密度红线**：叶子节点总面积占画布面积不超过 **28%**（`validate_flow.py` 超过 30% 告警）；单列叶子节点建议 **2~5 个**（不超过 6 个）；单图服务框建议控制在 **10~15 个**（超过 16 个告警）。**按真实部署服务/进程拆框**，每个虚线框对应单一部署服务，同一服务跨越多个阶段时用同色系服务框体现归属。
++   - **足额间距**：泳道顶部标题下方预留 **≥ 68px** 给服务框顶标；同列同服务内节点行距 **32~44px**；跨服务框纵向节点净距 **≥ 96px**（服务框含顶部悬浮标签彼此净距 **≥ 24px**）；相邻列节点间距 **≥ 84~112px**（跨服务框水平留白充足，给折线留独立走廊）。
+    - **文字绝不溢框**：节点宽按实际中/英文渲染宽预留余量（CJK 按全角宽估算），`entity`、`subtitle` 与服务标签名保持简洁（副标题 ≤ 14 个汉字或等效宽度），确保零截断、零撑破胶囊。
+    - **克制的连线与标签**：所有折线统一二次贝塞尔圆角（默认 `radius=14`），所有连线绕开非起终点节点（穿越节点由 `validate_flow.py` 报 ERROR），跨多列回流线走泳道上下宽阔通道（线距 ≥ 18px）；**仅给跨阶段、分支或核心转换连线贴画布短标签**（带标签边占比 ≤ 40%，相邻直连边靠 16px 点击热区查看详情即可），并自动放在最长直线段中点、避开节点与彼此重叠。
+ 
+diff --git a/b/skills/flow-atlas/scripts/_geom.py b/skills/flow-atlas/scripts/_geom.py
+new file mode 100644
+index 0000000..d453b8b
+--- /dev/null
++++ b/skills/flow-atlas/scripts/_geom.py
+@@ -0,0 +1,221 @@
++#!/usr/bin/env python3
++"""Shared pure-stdlib geometry helpers for Flow Atlas layout, validation, and rendering."""
++import math
++
++SVC_PAD_X = 20
++SVC_PAD_TOP = 36
++SVC_PAD_BOT = 18
++SVC_BADGE_PROTRUSION = 11
++LANE_HEADER_CLEARANCE = 68
++
++
++def est_text_width(text, font_size):
++    """Estimate rendered pixel width with distinct CJK full-width vs ASCII advance."""
++    total = 0.0
++    for ch in str(text or ""):
++        code = ord(ch)
++        if code > 0x2E7F or ch in "→←↔×·—–…":
++            total += font_size * 1.02
++        elif ch.isupper():
++            total += font_size * 0.64
++        elif ch in " iltfrjI1.,:;|!":
++            total += font_size * 0.36
++        else:
++            total += font_size * 0.56
++    return total
++
++
++def rects_overlap(a, b, tol=2):
++    return not (
++        a[0] + a[2] <= b[0] + tol
++        or b[0] + b[2] <= a[0] + tol
++        or a[1] + a[3] <= b[1] + tol
++        or b[1] + b[3] <= a[1] + tol
++    )
++
++
++def rect_gap(a, b):
++    """Minimum axis-aligned gap between two non-overlapping rects (0 if touching/overlapping)."""
++    dx = max(0, max(a[0] - (b[0] + b[2]), b[0] - (a[0] + a[2])))
++    dy = max(0, max(a[1] - (b[1] + b[3]), b[1] - (a[1] + a[3])))
++    return math.hypot(dx, dy)
++
++
++def rect_contains(outer, inner):
++    return (
++        inner[0] >= outer[0]
++        and inner[1] >= outer[1]
++        and inner[0] + inner[2] <= outer[0] + outer[2]
++        and inner[1] + inner[3] <= outer[1] + outer[3]
++    )
++
++
++def seg_crosses_rect(p1, p2, rect, inset=3):
++    """Detect axis-aligned or diagonal segment intersecting a rect interior."""
++    rx, ry, rw, rh = rect
++    x_min, x_max = rx + inset, rx + rw - inset
++    y_min, y_max = ry + inset, ry + rh - inset
++    if x_min >= x_max or y_min >= y_max:
++        return False
++
++    x1, y1 = p1
++    x2, y2 = p2
++    dx, dy = x2 - x1, y2 - y1
++    t0, t1 = 0.0, 1.0
++    for p, q in ((-dx, x1 - x_min), (dx, x_max - x1), (-dy, y1 - y_min), (dy, y_max - y1)):
++        if abs(p) < 1e-9:
++            if q < 0:
++                return False
++        else:
++            t = q / p
++            if p < 0:
++                if t > t1:
++                    return False
++                if t > t0:
++                    t0 = t
++            else:
++                if t < t0:
++                    return False
++                if t < t1:
++                    t1 = t
++    return t0 < t1
++
++
++def compute_service_box(svc, nodes_by_id):
++    """Use explicit x/y/w/h if provided; otherwise compute padded envelope around member nodes."""
++    if all(k in svc for k in ("x", "y", "w", "h")):
++        return svc["x"], svc["y"], svc["w"], svc["h"]
++    members = [nodes_by_id[nid] for nid in svc.get("nodes", []) if nid in nodes_by_id]
++    if not members:
++        return 0, 0, 100, 80
++    min_x = min(n["x"] for n in members) - SVC_PAD_X
++    min_y = min(n["y"] for n in members) - SVC_PAD_TOP
++    max_x = max(n["x"] + n["w"] for n in members) + SVC_PAD_X
++    max_y = max(n["y"] + n["h"] for n in members) + SVC_PAD_BOT
++    return min_x, min_y, max_x - min_x, max_y - min_y
++
++
++def lane_badge_rect(lane):
++    lbw = max(96, int(est_text_width(lane.get("label", ""), 12) + 30))
++    return (lane["x"] + 20, lane["y"] + 16, lbw, 26)
++
++
++def service_badge_layout(svc, box):
++    """Return ((bx, by, bw, bh), font_size) for a service box's floating top badge."""
++    sx, sy, sw, _sh = box
++    svc_name = svc.get("name", "")
++    svc_font = 10.5
++    need_bw = int(est_text_width(svc_name, svc_font) + 22)
++    if need_bw > sw - 12:
++        svc_font = 9.5
++        need_bw = int(est_text_width(svc_name, svc_font) + 18)
++    bw = min(max(40, sw - 8), max(96, need_bw))
++    return (sx + 8, sy - SVC_BADGE_PROTRUSION, bw, 21), svc_font
++
++
++def service_badge_rect(svc, box):
++    rect, _font = service_badge_layout(svc, box)
++    return rect
++
++
++def spine_capsule_rect(sp, idx, lanes_by_id):
++    lane_ref = lanes_by_id.get(sp.get("lane", ""))
++    sx = sp.get("x", lane_ref["x"] if lane_ref else 24 + idx * 320)
++    sy = sp.get("y", 16)
++    sw = sp.get("w", lane_ref["w"] if lane_ref else 300)
++    sh = sp.get("h", 48)
++    return (sx, sy, sw, sh)
++
++
++def auto_edge_points(src, dst):
++    """Compute clean orthogonal elbow points between two node rects."""
++    sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
++    dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
++    scx, scy = sx + sw / 2, sy + sh / 2
++    dcx, dcy = dx + dw / 2, dy + dh / 2
++
++    if dx >= sx + sw - 4:  # left -> right
++        p0 = [sx + sw, scy]
++        p3 = [dx, dcy]
++        if abs(scy - dcy) < 4:
++            return [p0, p3]
++        mx = (p0[0] + p3[0]) / 2
++        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
++    if sx >= dx + dw - 4:  # right -> left
++        p0 = [sx, scy]
++        p3 = [dx + dw, dcy]
++        if abs(scy - dcy) < 4:
++            return [p0, p3]
++        mx = (p0[0] + p3[0]) / 2
++        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
++    if dy >= sy + sh - 4:  # top -> bottom
++        p0 = [scx, sy + sh]
++        p3 = [dcx, dy]
++        if abs(scx - dcx) < 4:
++            return [p0, p3]
++        my = (p0[1] + p3[1]) / 2
++        return [p0, [p0[0], my], [p3[0], my], p3]
++    # bottom -> top
++    p0 = [scx, sy]
++    p3 = [dcx, dy + dh]
++    if abs(scx - dcx) < 4:
++        return [p0, p3]
++    my = (p0[1] + p3[1]) / 2
++    return [p0, [p0[0], my], [p3[0], my], p3]
++
++
++def longest_segment(pts):
++    """Return (p0, p1, seg_len) for the longest straight segment in a polyline."""
++    if not pts:
++        return ([0, 0], [0, 0], 0.0)
++    if len(pts) == 1:
++        return (pts[0], pts[0], 0.0)
++    best_p0, best_p1, best_len = pts[0], pts[1], -1.0
++    for i in range(len(pts) - 1):
++        p0, p1 = pts[i], pts[i + 1]
++        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
++        if seg_len > best_len:
++            best_len = seg_len
++            best_p0, best_p1 = p0, p1
++    return (best_p0, best_p1, max(0.0, best_len))
++
++
++def best_label_pos(pts):
++    """Pick the midpoint of the longest straight segment so labels never sit on elbow corners."""
++    p0, p1, _ = longest_segment(pts)
++    return [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0]
++
++
++def edge_label_rect(label, pos):
++    lw = max(56, int(est_text_width(label, 10.5) + 18))
++    return (pos[0] - lw / 2.0, pos[1] - 10.0, lw, 20.0)
++
++
++def point_segment_distance(pt, p0, p1):
++    """Euclidean distance from point pt=(x,y) to line segment p0->p1."""
++    px, py = pt
++    x1, y1 = p0
++    x2, y2 = p1
++    dx, dy = x2 - x1, y2 - y1
++    len_sq = dx * dx + dy * dy
++    if len_sq < 1e-9:
++        return math.hypot(px - x1, py - y1)
++    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / len_sq))
++    return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
++
++
++def host_segment_for_label(pts, pos):
++    """Find the polyline segment closest to pos and return (p0, p1, seg_len, is_horizontal)."""
++    if not pts or len(pts) < 2:
++        return ([0, 0], [0, 0], 0.0, True)
++    best = None
++    best_dist = float("inf")
++    for i in range(len(pts) - 1):
++        p0, p1 = pts[i], pts[i + 1]
++        d = point_segment_distance(pos, p0, p1)
++        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
++        if d < best_dist or (abs(d - best_dist) < 1e-6 and best is not None and seg_len > best[2]):
++            best_dist = d
++            is_h = abs(p1[1] - p0[1]) <= abs(p1[0] - p0[0])
++            best = (p0, p1, seg_len, is_h)
++    return best
+diff --git a/b/skills/flow-atlas/scripts/build_atlas.py b/skills/flow-atlas/scripts/build_atlas.py
+new file mode 100644
+index 0000000..4878fd1
+--- /dev/null
++++ b/skills/flow-atlas/scripts/build_atlas.py
+@@ -0,0 +1,230 @@
++#!/usr/bin/env python3
++"""
++Unified Flow Atlas build pipeline:
++  [auto-layout] -> validate -> render -> [verify] -> [export-md] -> [open]
++
++Runs in-process using Python 3 standard library modules (plus optional Playwright/Chrome
++for runtime verification) and emits a single structured JSON summary on stdout.
++
++Exit codes:
++  0  all requested stages passed
++  1  invalid JSON, validation error, render error, or runtime verification failure
++  2  HTML rendered cleanly, but runtime verification could not run (no headless browser)
++
++Usage:
++  python3 build_atlas.py <spec.json> <output.html>
++                         [--auto-layout] [--force-layout] [--write-layout PATH]
++                         [--plain] [--verify | --no-verify]
++                         [--screenshot PATH] [--width 1920] [--height 1080]
++                         [--engine auto|playwright|chrome] [--chrome-bin PATH]
++                         [--no-default-paths] [--chrome-arg ARG ...]
++                         [--export-md DIR] [--prefix SLUG] [--link-style md|wiki]
++                         [--open]
++"""
++import argparse
++import json
++import os
++import subprocess
++import sys
++import time
++from pathlib import Path
++
++_SCRIPT_DIR = str(Path(__file__).resolve().parent)
++if _SCRIPT_DIR not in sys.path:
++    sys.path.insert(0, _SCRIPT_DIR)
++
++from export_md import export_bundle  # noqa: E402
++from render_flow import render_spec  # noqa: E402
++from validate_flow import validate_spec  # noqa: E402
++from verify_html import verify_html  # noqa: E402
++
++
++def _open_in_browser(path: Path) -> dict:
++    resolved = str(path.resolve())
++    try:
++        if sys.platform == "darwin":
++            subprocess.Popen(["open", resolved], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++        elif sys.platform == "win32":
++            os.startfile(resolved)  # type: ignore[attr-defined]
++        else:
++            subprocess.Popen(["xdg-open", resolved], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++        return {"status": "opened", "path": resolved}
++    except Exception as ex:
++        return {"status": "skipped", "reason": str(ex)}
++
++
++def run_pipeline(
++    spec_path: Path,
++    out_html: Path,
++    *,
++    auto_layout: bool = False,
++    force_layout: bool = False,
++    write_layout: Path | None = None,
++    plain: bool = False,
++    verify: bool = True,
++    screenshot: Path | None = None,
++    width: int = 1920,
++    height: int = 1080,
++    engine: str = "auto",
++    chrome_bin: str | None = None,
++    allow_default_paths: bool = True,
++    chrome_args: list[str] | None = None,
++    export_md_dir: Path | None = None,
++    prefix: str | None = None,
++    link_style: str = "md",
++    open_browser: bool = False,
++) -> tuple[dict, int]:
++    t_total = time.monotonic()
++    timing_ms: dict[str, int] = {}
++    report: dict = {
++        "status": "failed",
++        "spec": str(spec_path.resolve()) if spec_path.exists() else str(spec_path),
++        "output": str(out_html.resolve()),
++        "timing_ms": timing_ms,
++    }
++
++    if not spec_path.is_file():
++        report["error"] = f"spec file not found: {spec_path}"
++        return report, 1
++
++    try:
++        spec = json.loads(spec_path.read_text(encoding="utf-8"))
++    except Exception as ex:
++        report["error"] = f"invalid JSON: {ex}"
++        return report, 1
++
++    # 1. Optional deterministic auto-layout
++    if auto_layout or force_layout or write_layout is not None:
++        t0 = time.monotonic()
++        from layout_flow import layout_spec
++        spec = layout_spec(spec, force=force_layout)
++        timing_ms["layout"] = int((time.monotonic() - t0) * 1000)
++        layout_info: dict = {"applied": True, "force": force_layout}
++        if write_layout is not None:
++            write_layout.parent.mkdir(parents=True, exist_ok=True)
++            write_layout.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
++            layout_info["written_to"] = str(write_layout.resolve())
++        report["layout"] = layout_info
++
++    # 2. Validate
++    t0 = time.monotonic()
++    val = validate_spec(spec)
++    timing_ms["validate"] = int((time.monotonic() - t0) * 1000)
++    report["validation"] = {
++        "valid": val["valid"],
++        "mode": val["mode"],
++        "error_count": len(val["errors"]),
++        "warning_count": len(val["warnings"]),
++        "errors": val["errors"],
++        "warnings": val["warnings"],
++        "counts": val["counts"],
++    }
++    if not val["valid"]:
++        report["status"] = "validation_failed"
++        timing_ms["total"] = int((time.monotonic() - t_total) * 1000)
++        return report, 1
++
++    # 3. Render standalone HTML
++    t0 = time.monotonic()
++    render_info = render_spec(spec, out_html, plain=plain, quiet=True)
++    timing_ms["render"] = int((time.monotonic() - t0) * 1000)
++    report["render"] = render_info
++
++    # 4. Optional Markdown export (consumes the laid-out spec if written, else source spec)
++    if export_md_dir is not None:
++        t0 = time.monotonic()
++        src_for_md = write_layout if (write_layout is not None and write_layout.is_file()) else spec_path
++        md_stats = export_bundle(src_for_md, export_md_dir, prefix=prefix, link_style=link_style, quiet=True)
++        timing_ms["export_md"] = int((time.monotonic() - t0) * 1000)
++        report["export_md"] = {
++            "output_dir": str(export_md_dir.resolve()),
++            "index": str((export_md_dir / "INDEX.md").resolve()),
++            "link_style": link_style,
++            **md_stats,
++        }
++
++    # 5. Optional runtime + screenshot verification
++    exit_code = 0
++    if verify:
++        t0 = time.monotonic()
++        v_report, v_code = verify_html(
++            out_html,
++            screenshot=screenshot,
++            width=width,
++            height=height,
++            engine=engine,
++            chrome_bin=chrome_bin,
++            allow_default_paths=allow_default_paths,
++            chrome_args=chrome_args,
++        )
++        timing_ms["verify"] = int((time.monotonic() - t0) * 1000)
++        report["verify"] = v_report
++        if v_code == 0:
++            report["status"] = "passed"
++            exit_code = 0
++        elif v_code == 2:
++            report["status"] = "rendered_unverified"
++            exit_code = 2
++        else:
++            report["status"] = "verify_failed"
++            exit_code = 1
++    else:
++        report["status"] = "rendered"
++        exit_code = 0
++
++    if open_browser and exit_code in (0, 2):
++        report["open"] = _open_in_browser(out_html)
++
++    timing_ms["total"] = int((time.monotonic() - t_total) * 1000)
++    return report, exit_code
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Unified Flow Atlas build pipeline (layout -> validate -> render -> verify)")
++    ap.add_argument("spec", type=Path)
++    ap.add_argument("output", type=Path)
++    ap.add_argument("--auto-layout", action="store_true", help="Auto-compute geometry for unpositioned lanes/nodes/edges")
++    ap.add_argument("--force-layout", action="store_true", help="Recompute geometry for all lanes/nodes/edges")
++    ap.add_argument("--write-layout", type=Path, default=None, help="Persist laid-out flow-spec.json to PATH")
++    ap.add_argument("--plain", action="store_true", help="Embed uncompressed JSON payload instead of gzip+base64")
++    ap.add_argument("--verify", dest="verify", action="store_true", default=True, help="Run headless browser check (default)")
++    ap.add_argument("--no-verify", dest="verify", action="store_false", help="Skip headless browser verification")
++    ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <output>.preview.png)")
++    ap.add_argument("--width", type=int, default=1920)
++    ap.add_argument("--height", type=int, default=1080)
++    ap.add_argument("--engine", choices=("auto", "playwright", "chrome"), default="auto")
++    ap.add_argument("--chrome-bin", default=None, help="Explicit Chrome/Chromium/Edge binary path")
++    ap.add_argument("--no-default-paths", action="store_true", help="Disable OS standard Chrome path lookup")
++    ap.add_argument("--chrome-arg", action="append", default=[], help="Extra flag passed to Chrome (repeatable)")
++    ap.add_argument("--export-md", type=Path, default=None, help="Also export Markdown bundle into DIR")
++    ap.add_argument("--prefix", default=None, help="Markdown synthesis filename prefix")
++    ap.add_argument("--link-style", choices=("md", "wiki"), default="md")
++    ap.add_argument("--open", dest="open_browser", action="store_true", help="Open generated HTML in system browser")
++    args = ap.parse_args()
++
++    report, code = run_pipeline(
++        args.spec,
++        args.output,
++        auto_layout=args.auto_layout,
++        force_layout=args.force_layout,
++        write_layout=args.write_layout,
++        plain=args.plain,
++        verify=args.verify,
++        screenshot=args.screenshot,
++        width=args.width,
++        height=args.height,
++        engine=args.engine,
++        chrome_bin=args.chrome_bin,
++        allow_default_paths=not args.no_default_paths,
++        chrome_args=args.chrome_arg,
++        export_md_dir=args.export_md,
++        prefix=args.prefix,
++        link_style=args.link_style,
++        open_browser=args.open_browser,
++    )
++    print(json.dumps(report, ensure_ascii=False, indent=2))
++    return code
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/skills/flow-atlas/scripts/export_md.py b/skills/flow-atlas/scripts/export_md.py
+index 8c267de..bf453aa 100644
+--- a/skills/flow-atlas/scripts/export_md.py
++++ b/skills/flow-atlas/scripts/export_md.py
+@@ -133,7 +133,7 @@ def format_flow_md(
+     return out
+ 
+ 
+-def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, link_style: str = "md") -> None:
++def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, link_style: str = "md", quiet: bool = False) -> dict:
+     slug_prefix = kebab_slug(prefix) if prefix else default_prefix(spec_path)
+ 
+     spec = json.loads(spec_path.read_text(encoding="utf-8"))
+@@ -392,7 +392,9 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
+     index_path = out_dir / "INDEX.md"
+     index_path.write_text("\n".join(index_lines), encoding="utf-8")
+     total_pages = len(entity_entries) + len(synthesis_entries) + 1
+-    print(f"Exported {total_pages} pages (INDEX.md + {len(entity_entries)} entities + {len(synthesis_entries)} synthesis) -> {out_dir}")
++    if not quiet:
++        print(f"Exported {total_pages} pages (INDEX.md + {len(entity_entries)} entities + {len(synthesis_entries)} synthesis) -> {out_dir}")
++    return {"total_pages": total_pages, "entities": len(entity_entries), "synthesis": len(synthesis_entries)}
+ 
+ 
+ def main() -> None:
+diff --git a/b/skills/flow-atlas/scripts/layout_flow.py b/skills/flow-atlas/scripts/layout_flow.py
+new file mode 100644
+index 0000000..5bc97d1
+--- /dev/null
++++ b/skills/flow-atlas/scripts/layout_flow.py
+@@ -0,0 +1,714 @@
++#!/usr/bin/env python3
++"""
++Deterministic automatic layout and obstacle-avoiding orthogonal edge routing for Flow Atlas.
++
++Allows agents to author logical flow-spec.json files (lane / col / tier / order / parent)
++without hand-calculating pixel coordinates, polyline points, or label positions.
++Existing explicit coordinates are preserved by default unless --force is specified.
++
++Pure Python 3 standard library.
++
++Usage:
++  python3 layout_flow.py <spec.json> [-o <out.json> | --in-place] [--force]
++"""
++import argparse
++import copy
++import json
++import math
++import sys
++from pathlib import Path
++
++_SCRIPT_DIR = str(Path(__file__).resolve().parent)
++if _SCRIPT_DIR not in sys.path:
++    sys.path.insert(0, _SCRIPT_DIR)
++
++from _geom import (  # noqa: E402
++    LANE_HEADER_CLEARANCE,
++    SVC_BADGE_PROTRUSION,
++    SVC_PAD_BOT,
++    SVC_PAD_TOP,
++    SVC_PAD_X,
++    auto_edge_points,
++    best_label_pos,
++    compute_service_box,
++    edge_label_rect,
++    est_text_width,
++    host_segment_for_label,
++    lane_badge_rect,
++    rect_gap,
++    rects_overlap,
++    seg_crosses_rect,
++    service_badge_rect,
++    spine_capsule_rect,
++)
++
++TIER_ORDER = {"config": 0, "main": 1, "aux": 2}
++SAME_SVC_VGAP = 42
++DIFF_SVC_VGAP = 104
++COL_GAP = 116
++LANE_GAP = 36
++LANE_PAD_X = 44
++LANE_PAD_BOT = 44
++CANVAS_MARGIN = 24
++TRACK_SPACING = 22
++
++
++def _infer_tier(node: dict) -> str:
++    t = str(node.get("tier", "")).strip().lower()
++    if t in TIER_ORDER:
++        return t
++    if node.get("kind") == "config":
++        return "config"
++    return "main"
++
++
++def _estimate_node_size(node: dict) -> tuple[int, int]:
++    ent_w = est_text_width(node.get("entity", ""), 12) + 36
++    sub_w = (est_text_width(node.get("subtitle", ""), 10) + 44) if node.get("subtitle") else 0
++    w = max(172, int(math.ceil(max(ent_w, sub_w) / 4.0) * 4))
++    if node.get("milestone") or node.get("kind") == "hub":
++        h = 74
++    elif node.get("subtitle"):
++        h = 68
++    else:
++        h = 54
++    return w, h
++
++
++def _resolve_lane_id(node: dict, lanes_by_id: dict, lanes_by_label: dict, default_lane_id: str) -> str:
++    raw = node.get("lane")
++    if raw in lanes_by_id:
++        return raw
++    if raw in lanes_by_label:
++        return lanes_by_label[raw]["id"]
++    return default_lane_id
++
++
++def _assign_lane_columns(lane_nodes: list[dict], edges: list[dict]) -> dict[str, int]:
++    """Assign 0-based logical column index per node inside a single lane."""
++    ids = {n["id"] for n in lane_nodes}
++    decl_idx = {n["id"]: i for i, n in enumerate(lane_nodes)}
++    explicit = {}
++    for n in lane_nodes:
++        if isinstance(n.get("col"), int) and not isinstance(n.get("col"), bool) and n["col"] >= 0:
++            explicit[n["id"]] = n["col"]
++
++    # Build intra-lane DAG (break back-edges using declaration order)
++    preds: dict[str, list[str]] = {nid: [] for nid in ids}
++    succs: dict[str, list[str]] = {nid: [] for nid in ids}
++    for e in edges:
++        u, v = e.get("from"), e.get("to")
++        if u in ids and v in ids and u != v:
++            # Skip reverse cycle edges that violate explicit col or declaration order
++            if u in explicit and v in explicit and explicit[u] >= explicit[v]:
++                continue
++            if decl_idx[u] < decl_idx[v] or (u in explicit and v not in explicit):
++                succs[u].append(v)
++                preds[v].append(u)
++
++    tier_of = {n["id"]: _infer_tier(n) for n in lane_nodes}
++
++    # First pass: topological longest-path for main-tier nodes
++    col: dict[str, int] = dict(explicit)
++    # Kahn order
++    indeg = {nid: len(preds[nid]) for nid in ids}
++    queue = sorted([nid for nid, d in indeg.items() if d == 0], key=lambda x: decl_idx[x])
++    topo = []
++    while queue:
++        u = queue.pop(0)
++        topo.append(u)
++        for v in succs[u]:
++            indeg[v] -= 1
++            if indeg[v] == 0:
++                queue.append(v)
++                queue.sort(key=lambda x: decl_idx[x])
++    for nid in sorted(ids, key=lambda x: decl_idx[x]):
++        if nid not in topo:
++            topo.append(nid)
++
++    # Identify config/aux satellite nodes that attach vertically to a single main-tier node
++    satellite_anchor: dict[str, str] = {}
++    for n in lane_nodes:
++        nid = n["id"]
++        if nid in explicit:
++            continue
++        t = tier_of[nid]
++        if t == "config":
++            # Config feeding a single intra-lane main node sits right above it
++            main_targets = [v for v in succs[nid] if tier_of.get(v) == "main"]
++            if len(main_targets) == 1 and not preds[nid]:
++                satellite_anchor[nid] = main_targets[0]
++        elif t == "aux":
++            # Aux node connected to a single intra-lane main node sits right below it
++            neighbors = [x for x in set(preds[nid] + succs[nid]) if tier_of.get(x) == "main"]
++            if len(neighbors) == 1:
++                satellite_anchor[nid] = neighbors[0]
++
++    for nid in topo:
++        if nid in col or nid in satellite_anchor:
++            continue
++        parent_cols = [col[p] for p in preds[nid] if p in col and p not in satellite_anchor]
++        col[nid] = (max(parent_cols) + 1) if parent_cols else 0
++
++    for nid, anchor in satellite_anchor.items():
++        if nid not in col:
++            col[nid] = col.get(anchor, 0)
++
++    # Compact column indices if gaps exist only when none were explicit
++    if not explicit and col:
++        used = sorted(set(col.values()))
++        remap = {c: idx for idx, c in enumerate(used)}
++        col = {nid: remap[c] for nid, c in col.items()}
++    return col
++
++
++def _path_crosses_any(pts: list[list[float]], obstacles: list[tuple[str, tuple]], ignore_ids: set[str]) -> bool:
++    for i in range(len(pts) - 1):
++        p0, p1 = pts[i], pts[i + 1]
++        for oid, rect in obstacles:
++            if oid in ignore_ids:
++                continue
++            if seg_crosses_rect(p0, p1, rect, inset=2):
++                return True
++    return False
++
++
++def _route_edges(
++    spec: dict,
++    nodes_by_id: dict,
++    lanes_by_id: dict,
++    force: bool,
++    corridor_top_y: float,
++    corridor_bot_y: float,
++) -> tuple[float, float]:
++    """Compute obstacle-avoiding orthogonal polylines and collision-free labelPos for edges."""
++    edges = spec.get("edges", []) or []
++    leaf_nodes = [
++        n for n in nodes_by_id.values()
++        if not n.get("container") and all(k in n for k in ("x", "y", "w", "h"))
++    ]
++    obstacles = [(n["id"], (n["x"], n["y"], n["w"], n["h"])) for n in leaf_nodes]
++
++    # Pre-collect vertical channel usage to stagger overlapping middle segments
++    used_mid_x: dict[int, int] = {}
++    bot_track_idx = 0
++    top_track_idx = 0
++    max_corridor_y = corridor_bot_y
++    min_corridor_y = corridor_top_y
++
++    for e in edges:
++        src = nodes_by_id.get(e.get("from"))
++        dst = nodes_by_id.get(e.get("to"))
++        if not src or not dst:
++            continue
++        if not all(k in src for k in ("x", "y", "w", "h")) or not all(k in dst for k in ("x", "y", "w", "h")):
++            continue
++        if e.get("points") and not force:
++            continue
++
++        ignore = {src["id"], dst["id"]}
++        direct = auto_edge_points(src, dst)
++
++        if not _path_crosses_any(direct, obstacles, ignore):
++            # Stagger vertical elbow segment if multiple edges share exact mx
++            if len(direct) == 4 and abs(direct[1][0] - direct[2][0]) < 1e-6:
++                mx_key = int(round(direct[1][0] / 6.0))
++                cnt = used_mid_x.get(mx_key, 0)
++                used_mid_x[mx_key] = cnt + 1
++                if cnt > 0:
++                    shift = ((cnt + 1) // 2) * 14 * (1 if cnt % 2 == 1 else -1)
++                    cand = [
++                        direct[0],
++                        [direct[1][0] + shift, direct[1][1]],
++                        [direct[2][0] + shift, direct[2][1]],
++                        direct[3],
++                    ]
++                    if not _path_crosses_any(cand, obstacles, ignore):
++                        direct = cand
++            e["points"] = [[round(p[0], 1), round(p[1], 1)] for p in direct]
++            continue
++
++        # Direct route crosses a node -> route through dedicated bottom (or top) corridor track
++        sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
++        dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
++        scx, scy = sx + sw / 2.0, sy + sh / 2.0
++        dcx, dcy = dx + dw / 2.0, dy + dh / 2.0
++
++        use_top = (_infer_tier(src) == "config" and _infer_tier(dst) == "config")
++        if use_top:
++            ty = corridor_top_y - top_track_idx * TRACK_SPACING
++            top_track_idx += 1
++            min_corridor_y = min(min_corridor_y, ty)
++            candidates = [
++                [[scx, sy], [scx, ty], [dcx, ty], [dcx, dy]],
++                [[sx + sw, scy], [sx + sw + 28, scy], [sx + sw + 28, ty], [dx - 28, ty], [dx - 28, dcy], [dx, dcy]],
++                [[sx, scy], [sx - 28, scy], [sx - 28, ty], [dx + dw + 28, ty], [dx + dw + 28, dcy], [dx + dw, dcy]],
++            ]
++        else:
++            ty = corridor_bot_y + bot_track_idx * TRACK_SPACING
++            bot_track_idx += 1
++            max_corridor_y = max(max_corridor_y, ty)
++            # Candidate 1: drop from bottom of src to corridor, rise to bottom of dst
++            # Candidate 2/3: exit side into adjacent column gap, drop to corridor, enter dst side
++            go_right = dcx >= scx
++            exit_x = (sx + sw + 26) if go_right else (sx - 26)
++            enter_x = (dx - 26) if go_right else (dx + dw + 26)
++            p_src_side = [sx + sw, scy] if go_right else [sx, scy]
++            p_dst_side = [dx, dcy] if go_right else [dx + dw, dcy]
++            candidates = [
++                [[scx, sy + sh], [scx, ty], [dcx, ty], [dcx, dy + dh]],
++                [p_src_side, [exit_x, scy], [exit_x, ty], [dcx, ty], [dcx, dy + dh]],
++                [[scx, sy + sh], [scx, ty], [enter_x, ty], [enter_x, dcy], p_dst_side],
++                [p_src_side, [exit_x, scy], [exit_x, ty], [enter_x, ty], [enter_x, dcy], p_dst_side],
++            ]
++
++        chosen = candidates[-1]
++        for cand in candidates:
++            if not _path_crosses_any(cand, obstacles, ignore):
++                chosen = cand
++                break
++        e["points"] = [[round(p[0], 1), round(p[1], 1)] for p in chosen]
++
++    return min_corridor_y, max_corridor_y
++
++
++def _place_edge_labels(spec: dict, nodes_by_id: dict, lanes_by_id: dict, force: bool) -> None:
++    """Find collision-free labelPos for labeled edges."""
++    edges = spec.get("edges", []) or []
++    services = spec.get("services", []) or []
++    lanes = spec.get("lanes", []) or []
++    spine_list = spec.get("spine", []) or []
++
++    leaf_rects = [
++        (n["x"], n["y"], n["w"], n["h"])
++        for n in nodes_by_id.values()
++        if not n.get("container") and all(k in n for k in ("x", "y", "w", "h"))
++    ]
++    badge_rects = [lane_badge_rect(l) for l in lanes if all(k in l for k in ("x", "y", "w", "h"))]
++    for s in services:
++        members = [nodes_by_id[nid] for nid in s.get("nodes", []) if nid in nodes_by_id and all(k in nodes_by_id[nid] for k in ("x", "y", "w", "h"))]
++        if members or all(k in s for k in ("x", "y", "w", "h")):
++            box = compute_service_box(s, nodes_by_id)
++            badge_rects.append(service_badge_rect(s, box))
++    for idx, sp in enumerate(spine_list):
++        badge_rects.append(spine_capsule_rect(sp, idx, lanes_by_id))
++
++    placed_labels: list[tuple] = []
++
++    for e in edges:
++        lbl = e.get("label")
++        if not lbl:
++            continue
++        src = nodes_by_id.get(e.get("from"))
++        dst = nodes_by_id.get(e.get("to"))
++        if not src or not dst:
++            continue
++        pts = e.get("points") or auto_edge_points(src, dst)
++        if e.get("labelPos") and not force:
++            placed_labels.append(edge_label_rect(lbl, e["labelPos"]))
++            continue
++
++        lw = max(56, int(est_text_width(lbl, 10.5) + 18))
++        # Rank polyline segments: prefer horizontal segments that fit label width, then longest segments
++        segs = []
++        for i in range(len(pts) - 1):
++            p0, p1 = pts[i], pts[i + 1]
++            seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
++            is_h = abs(p1[1] - p0[1]) <= abs(p1[0] - p0[0])
++            fits = (not is_h) or (seg_len >= lw + 12)
++            segs.append((0 if (is_h and fits) else (1 if fits else 2), -seg_len, p0, p1, is_h))
++        segs.sort(key=lambda item: (item[0], item[1]))
++
++        best_pos = best_label_pos(pts)
++        found = False
++        for _prio, _neg_len, p0, p1, is_h in segs:
++            for t in (0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74):
++                cx = p0[0] + (p1[0] - p0[0]) * t
++                cy = p0[1] + (p1[1] - p0[1]) * t
++                offsets = ((0, 0), (0, -14), (0, 14)) if is_h else ((0, 0), (0, -16), (0, 16))
++                for ox, oy in offsets:
++                    cand = [round(cx + ox, 1), round(cy + oy, 1)]
++                    lrect = edge_label_rect(lbl, cand)
++                    if any(rects_overlap(lrect, r, tol=0) for r in badge_rects):
++                        continue
++                    if any(rects_overlap(lrect, r, tol=1) for r in leaf_rects):
++                        continue
++                    if any(rects_overlap(lrect, r, tol=0) for r in placed_labels):
++                        continue
++                    # Also ensure horizontal segment clearance if on a horizontal segment
++                    _hp0, _hp1, hlen, his_h = host_segment_for_label(pts, cand)
++                    if his_h and hlen > 0 and lrect[2] > hlen - 12 and _prio < 2:
++                        continue
++                    best_pos = cand
++                    found = True
++                    break
++                if found:
++                    break
++            if found:
++                break
++
++        e["labelPos"] = [round(best_pos[0], 1), round(best_pos[1], 1)]
++        placed_labels.append(edge_label_rect(lbl, e["labelPos"]))
++
++
++def layout_spec(spec: dict, force: bool = False) -> dict:
++    """Return a deep-copied spec with deterministic pixel layout and collision-free edge routes."""
++    out = copy.deepcopy(spec)
++    lanes = out.get("lanes", []) or []
++    nodes = out.get("nodes", []) or []
++    edges = out.get("edges", []) or []
++    services = out.get("services", []) or []
++    meta = out.setdefault("meta", {})
++    spine_list = out.get("spine", []) or []
++
++    if not lanes or not nodes:
++        return out
++
++    if force:
++        for l in lanes:
++            for k in ("x", "y", "w", "h"):
++                l.pop(k, None)
++        for n in nodes:
++            for k in ("x", "y", "w", "h"):
++                n.pop(k, None)
++        for s in services:
++            for k in ("x", "y", "w", "h"):
++                s.pop(k, None)
++        for e in edges:
++            e.pop("points", None)
++            e.pop("labelPos", None)
++        for sp in spine_list:
++            for k in ("x", "y", "w", "h"):
++                sp.pop(k, None)
++        meta.pop("width", None)
++        meta.pop("height", None)
++
++    lanes_by_id = {l["id"]: l for l in lanes if l.get("id")}
++    lanes_by_label = {l["label"]: l for l in lanes if l.get("label")}
++    default_lane_id = lanes[0]["id"]
++    nodes_by_id = {n["id"]: n for n in nodes if n.get("id")}
++
++    # If everything already has explicit geometry and not force, preserve layout and only fill missing edge routes/labels
++    all_lanes_pos = all(all(k in l for k in ("x", "y", "w", "h")) for l in lanes)
++    all_nodes_pos = all(all(k in n for k in ("x", "y", "w", "h")) for n in nodes)
++    if all_lanes_pos and all_nodes_pos and not force:
++        max_y = max(l["y"] + l["h"] for l in lanes)
++        min_y = min(l["y"] for l in lanes)
++        _route_edges(out, nodes_by_id, lanes_by_id, force=False, corridor_top_y=min_y + 52, corridor_bot_y=max_y - 24)
++        _place_edge_labels(out, nodes_by_id, lanes_by_id, force=False)
++        return out
++
++    # Map node -> service id
++    node_to_svc: dict[str, str] = {}
++    svc_by_id: dict[str, dict] = {}
++    for s in services:
++        sid = s.get("id")
++        if sid:
++            svc_by_id[sid] = s
++            for nid in s.get("nodes", []) or []:
++                node_to_svc[nid] = sid
++
++    # Separate leaf nodes vs containers
++    leaf_nodes = [n for n in nodes if not n.get("container")]
++    container_nodes = [n for n in nodes if n.get("container")]
++
++    # Group leaf nodes by lane
++    lane_nodes_map: dict[str, list[dict]] = {l["id"]: [] for l in lanes if l.get("id")}
++    for n in leaf_nodes:
++        lid = _resolve_lane_id(n, lanes_by_id, lanes_by_label, default_lane_id)
++        lane_nodes_map.setdefault(lid, []).append(n)
++
++    # 1. Compute column assignments & natural sizes per lane
++    lane_col_map: dict[str, dict[str, int]] = {}
++    node_sizes: dict[str, tuple[int, int]] = {}
++    for n in leaf_nodes:
++        if all(k in n for k in ("w", "h")):
++            node_sizes[n["id"]] = (int(n["w"]), int(n["h"]))
++        else:
++            node_sizes[n["id"]] = _estimate_node_size(n)
++
++    # Ensure single-column service boxes can comfortably fit their service badge text
++    for l in lanes:
++        lid = l["id"]
++        lnodes = lane_nodes_map.get(lid, [])
++        cmap = _assign_lane_columns(lnodes, edges)
++        lane_col_map[lid] = cmap
++
++    for sid, s in svc_by_id.items():
++        members = [n for n in leaf_nodes if n["id"] in (s.get("nodes") or [])]
++        if not members:
++            continue
++        cols_spanned = {
++            (_resolve_lane_id(n, lanes_by_id, lanes_by_label, default_lane_id), lane_col_map[_resolve_lane_id(n, lanes_by_id, lanes_by_label, default_lane_id)].get(n["id"], 0))
++            for n in members
++        }
++        if len(cols_spanned) == 1:
++            need_badge_w = int(math.ceil((est_text_width(s.get("name", ""), 10.5) + 34 - 2 * SVC_PAD_X) / 4.0) * 4)
++            for n in members:
++                w, h = node_sizes[n["id"]]
++                if w < need_badge_w:
++                    node_sizes[n["id"]] = (need_badge_w, h)
++
++    # 2. Compute global vertical tier bands so main-tier nodes align horizontally across all lanes
++    # First inspect max heights needed in config, main, aux across every (lane, col)
++    lane_y = 84 if spine_list else 24
++    # Reserve clear space under lane badge + service top padding/badge
++    content_top_y = lane_y + LANE_HEADER_CLEARANCE + SVC_PAD_TOP
++
++    def _group_cell_nodes(cell_nodes: list[dict]) -> list[dict]:
++        return sorted(
++            cell_nodes,
++            key=lambda n: (
++                n.get("order", 10_000) if isinstance(n.get("order"), int) else 10_000,
++                node_to_svc.get(n["id"], ""),
++                nodes.index(n),
++            ),
++        )
++
++    def _stack_height(stack: list[dict]) -> int:
++        if not stack:
++            return 0
++        total = 0
++        for i, n in enumerate(stack):
++            total += node_sizes[n["id"]][1]
++            if i > 0:
++                prev_svc = node_to_svc.get(stack[i - 1]["id"])
++                cur_svc = node_to_svc.get(n["id"])
++                total += SAME_SVC_VGAP if (prev_svc and prev_svc == cur_svc) else DIFF_SVC_VGAP
++        return total
++
++    # Organize nodes into (lane_id, col_idx, tier) buckets
++    buckets: dict[tuple[str, int, str], list[dict]] = {}
++    lane_col_indices: dict[str, list[int]] = {}
++    for l in lanes:
++        lid = l["id"]
++        lnodes = lane_nodes_map.get(lid, [])
++        cmap = lane_col_map[lid]
++        c_set = sorted(set(cmap.values())) if cmap else [0]
++        lane_col_indices[lid] = c_set
++        for n in lnodes:
++            c = cmap.get(n["id"], 0)
++            t = _infer_tier(n)
++            buckets.setdefault((lid, c, t), []).append(n)
++    for key in list(buckets.keys()):
++        buckets[key] = _group_cell_nodes(buckets[key])
++
++    max_config_h = 0
++    config_to_main_gap = SAME_SVC_VGAP
++    max_main_h = 0
++    max_main_first_h = 0
++    main_to_aux_gap = SAME_SVC_VGAP
++    for l in lanes:
++        lid = l["id"]
++        for c in lane_col_indices[lid]:
++            cfg_s = buckets.get((lid, c, "config"), [])
++            main_s = buckets.get((lid, c, "main"), [])
++            aux_s = buckets.get((lid, c, "aux"), [])
++            max_config_h = max(max_config_h, _stack_height(cfg_s))
++            max_main_h = max(max_main_h, _stack_height(main_s))
++            if main_s:
++                max_main_first_h = max(max_main_first_h, node_sizes[main_s[0]["id"]][1])
++            if cfg_s and main_s:
++                if node_to_svc.get(cfg_s[-1]["id"]) != node_to_svc.get(main_s[0]["id"]):
++                    config_to_main_gap = DIFF_SVC_VGAP
++                else:
++                    config_to_main_gap = max(config_to_main_gap, 76)
++            if main_s and aux_s:
++                if node_to_svc.get(main_s[-1]["id"]) != node_to_svc.get(aux_s[0]["id"]):
++                    main_to_aux_gap = DIFF_SVC_VGAP
++                else:
++                    main_to_aux_gap = max(main_to_aux_gap, 76)
++
++    config_y = content_top_y
++    main_y = (config_y + max_config_h + config_to_main_gap) if max_config_h > 0 else content_top_y + 24
++    aux_y = main_y + max(max_main_h, 74) + main_to_aux_gap
++
++    # 3. Assign X and Y coordinates lane by lane, column by column
++    cur_lane_x = CANVAS_MARGIN
++    lane_x_bounds: dict[str, tuple[int, int]] = {}
++    for l in lanes:
++        lid = l["id"]
++        cols = lane_col_indices[lid]
++        col_widths: dict[int, int] = {}
++        for c in cols:
++            col_all = buckets.get((lid, c, "config"), []) + buckets.get((lid, c, "main"), []) + buckets.get((lid, c, "aux"), [])
++            cw = max((node_sizes[n["id"]][0] for n in col_all), default=180)
++            col_widths[c] = cw
++
++        # Ensure lane is wide enough for its own badge label
++        min_lane_w = max(240, int(est_text_width(l.get("label", ""), 12) + 84))
++
++        cur_x = cur_lane_x + LANE_PAD_X
++        for idx_c, c in enumerate(cols):
++            cw = col_widths[c]
++            for tier_name, base_y in (("config", config_y), ("main", main_y), ("aux", aux_y)):
++                stack = buckets.get((lid, c, tier_name), [])
++                y_cursor = base_y
++                if tier_name == "main" and len(stack) == 1 and max_main_first_h > 0:
++                    y_cursor = base_y + (max_main_first_h - node_sizes[stack[0]["id"]][1]) // 2
++                for i, n in enumerate(stack):
++                    nw, nh = node_sizes[n["id"]]
++                    if not all(k in n for k in ("x", "y", "w", "h")):
++                        # Center narrower node inside its column
++                        nx = cur_x + (cw - nw) // 2
++                        n["x"] = int(nx)
++                        n["y"] = int(y_cursor)
++                        n["w"] = int(nw)
++                        n["h"] = int(nh)
++                    if i + 1 < len(stack):
++                        next_n = stack[i + 1]
++                        same_svc = bool(node_to_svc.get(n["id"]) and node_to_svc.get(n["id"]) == node_to_svc.get(next_n["id"]))
++                        y_cursor += nh + (SAME_SVC_VGAP if same_svc else DIFF_SVC_VGAP)
++            cur_x += cw
++            if idx_c < len(cols) - 1:
++                # Extra gap when adjacent columns belong to different services
++                cur_x += COL_GAP
++
++        lane_w = max(min_lane_w, (cur_x + LANE_PAD_X) - cur_lane_x)
++        lane_x_bounds[lid] = (cur_lane_x, lane_w)
++        cur_lane_x += lane_w + LANE_GAP
++
++    # 4. Resolve any remaining service-box vertical overlaps/tight gaps deterministically
++    for _pass in range(6):
++        svc_boxes = []
++        for s in services:
++            members = [nodes_by_id[nid] for nid in s.get("nodes", []) if nid in nodes_by_id and not nodes_by_id[nid].get("container")]
++            if not members:
++                continue
++            sx, sy, sw, sh = compute_service_box(s, nodes_by_id)
++            outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
++            svc_boxes.append((s, outer, members))
++        moved = False
++        for i in range(len(svc_boxes)):
++            for j in range(i + 1, len(svc_boxes)):
++                s_a, oa, ma = svc_boxes[i]
++                s_b, ob, mb = svc_boxes[j]
++                # Only adjust pairs that share horizontal span
++                horiz_overlap = not (oa[0] + oa[2] <= ob[0] + 4 or ob[0] + ob[2] <= oa[0] + 4)
++                if not horiz_overlap:
++                    continue
++                if rects_overlap(oa, ob, tol=0) or rect_gap(oa, ob) < 28:
++                    # Push the lower service downward
++                    if oa[1] <= ob[1]:
++                        dy = int(math.ceil((oa[1] + oa[3] + 28) - ob[1]))
++                        if dy > 0:
++                            for m in mb:
++                                m["y"] += dy
++                            moved = True
++                    else:
++                        dy = int(math.ceil((ob[1] + ob[3] + 28) - oa[1]))
++                        if dy > 0:
++                            for m in ma:
++                                m["y"] += dy
++                            moved = True
++        if not moved:
++            break
++
++    # 5. Compute parent container node envelopes from their children
++    children_by_parent: dict[str, list[dict]] = {}
++    for n in leaf_nodes:
++        pid = n.get("parent")
++        if pid and pid in nodes_by_id:
++            children_by_parent.setdefault(pid, []).append(n)
++    for cn in container_nodes:
++        if all(k in cn for k in ("x", "y", "w", "h")) and not force:
++            continue
++        kids = children_by_parent.get(cn["id"], [])
++        if kids:
++            min_x = min(k["x"] for k in kids) - 18
++            min_y = min(k["y"] for k in kids) - 48
++            max_x = max(k["x"] + k["w"] for k in kids) + 18
++            max_y = max(k["y"] + k["h"] for k in kids) + 16
++            cn["x"] = int(min_x)
++            cn["y"] = int(min_y)
++            cn["w"] = int(max(max_x - min_x, est_text_width(cn.get("entity", ""), 12.5) + 32))
++            cn["h"] = int(max_y - min_y)
++        else:
++            lid = _resolve_lane_id(cn, lanes_by_id, lanes_by_label, default_lane_id)
++            lx, lw = lane_x_bounds.get(lid, (CANVAS_MARGIN, 280))
++            cn["x"] = int(lx + 24)
++            cn["y"] = int(main_y - 40)
++            cn["w"] = int(max(200, lw - 48))
++            cn["h"] = 140
++
++    # 6. Compute initial lane geometry & bottom corridor baseline
++    max_content_bottom = lane_y + 240
++    for n in nodes:
++        if all(k in n for k in ("y", "h")):
++            max_content_bottom = max(max_content_bottom, n["y"] + n["h"])
++    for s in services:
++        members = [nodes_by_id[nid] for nid in s.get("nodes", []) if nid in nodes_by_id]
++        if members:
++            _sx, sy, _sw, sh = compute_service_box(s, nodes_by_id)
++            max_content_bottom = max(max_content_bottom, sy + sh)
++
++    corridor_top_y = lane_y + 52
++    corridor_bot_y = max_content_bottom + 26
++
++    # Temporarily set lane rects before routing so label placement can check lane badges
++    lane_h_init = max(460, int(corridor_bot_y + LANE_PAD_BOT - lane_y))
++    for l in lanes:
++        lid = l["id"]
++        lx, lw = lane_x_bounds[lid]
++        l["x"] = int(lx)
++        l["y"] = int(lane_y)
++        l["w"] = int(lw)
++        l["h"] = int(lane_h_init)
++
++    # 7. Route edges with obstacle avoidance & dedicated corridor tracks
++    _min_cy, max_cy = _route_edges(
++        out, nodes_by_id, lanes_by_id,
++        force=True, corridor_top_y=corridor_top_y, corridor_bot_y=corridor_bot_y,
++    )
++
++    # Expand lane height to enclose all bottom corridor tracks comfortably
++    final_lane_h = max(lane_h_init, int(max_cy + 36 - lane_y))
++
++    # Guard canvas fill ratio <= 27% (validator warns > 30%)
++    total_w = max((l["x"] + l["w"] for l in lanes), default=1200) + CANVAS_MARGIN
++    leaf_area = sum(n["w"] * n["h"] for n in leaf_nodes if all(k in n for k in ("w", "h")))
++    canvas_h = lane_y + final_lane_h + CANVAS_MARGIN
++    if total_w > 0 and leaf_area > 0:
++        min_canvas_h = int(math.ceil(leaf_area / (0.26 * total_w)))
++        if min_canvas_h > canvas_h:
++            final_lane_h += (min_canvas_h - canvas_h)
++            canvas_h = lane_y + final_lane_h + CANVAS_MARGIN
++
++    for l in lanes:
++        l["h"] = int(final_lane_h)
++
++    meta["width"] = int(total_w)
++    meta["height"] = int(canvas_h)
++
++    # 8. Place collision-free edge labels
++    _place_edge_labels(out, nodes_by_id, lanes_by_id, force=force)
++
++    return out
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Deterministic auto-layout & obstacle-avoiding router for flow-spec.json")
++    ap.add_argument("spec", type=Path)
++    ap.add_argument("-o", "--output", type=Path, default=None, help="Output spec path (prints JSON to stdout if omitted)")
++    ap.add_argument("--in-place", action="store_true", help="Overwrite input spec.json in place")
++    ap.add_argument("--force", action="store_true", help="Recompute coordinates even if already present")
++    args = ap.parse_args()
++
++    spec = json.loads(args.spec.read_text(encoding="utf-8"))
++    laid_out = layout_spec(spec, force=args.force)
++    rendered = json.dumps(laid_out, ensure_ascii=False, indent=2) + "\n"
++
++    if args.in_place:
++        args.spec.write_text(rendered, encoding="utf-8")
++        print(f"Laid out in place: {args.spec}")
++    elif args.output is not None:
++        args.output.parent.mkdir(parents=True, exist_ok=True)
++        args.output.write_text(rendered, encoding="utf-8")
++        print(f"Laid out -> {args.output}")
++    else:
++        sys.stdout.write(rendered)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index 38e6fc3..8f444c2 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -3,9 +3,11 @@
+ Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file.
+ 
+ Usage:
+-  python3 render_flow.py <spec.json> <output.html> [--plain]
++  python3 render_flow.py <spec.json> <output.html> [--plain] [--auto-layout] [--force-layout]
+ """
++import argparse
+ import base64
++import copy
+ import gzip
+ import html
+ import json
+@@ -14,6 +16,20 @@ import re
+ import sys
+ from pathlib import Path
+ 
++_SCRIPT_DIR = str(Path(__file__).resolve().parent)
++if _SCRIPT_DIR not in sys.path:
++    sys.path.insert(0, _SCRIPT_DIR)
++
++from _geom import (  # noqa: E402
++    auto_edge_points,
++    best_label_pos,
++    compute_service_box,
++    est_text_width,
++    lane_badge_rect,
++    service_badge_layout,
++    spine_capsule_rect,
++)
++
+ DEFAULT_CAT_CONFIG = {
+     "entity":    {"label": "实体", "bg": "#dbeafe", "fg": "#1d4ed8"},
+     "config":    {"label": "配置", "bg": "#fef3c7", "fg": "#b45309"},
+@@ -34,39 +50,6 @@ def esc(s):
+     return html.escape(str(s or ""), quote=True)
+ 
+ 
+-def est_text_width(text, font_size):
+-    """Estimate rendered pixel width with distinct CJK full-width vs ASCII advance."""
+-    total = 0.0
+-    for ch in str(text or ""):
+-        code = ord(ch)
+-        if code > 0x2E7F or ch in "→←↔×·—–…":
+-            total += font_size * 1.02
+-        elif ch.isupper():
+-            total += font_size * 0.64
+-        elif ch in " iltfrjI1.,:;|!":
+-            total += font_size * 0.36
+-        else:
+-            total += font_size * 0.56
+-    return total
+-
+-
+-def best_label_pos(pts):
+-    """Pick the midpoint of the longest straight segment so labels never sit on elbow corners."""
+-    if not pts:
+-        return [0, 0]
+-    if len(pts) == 1:
+-        return pts[0]
+-    best_seg = (pts[0], pts[1])
+-    best_len = -1.0
+-    for i in range(len(pts) - 1):
+-        p0, p1 = pts[i], pts[i + 1]
+-        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+-        if seg_len > best_len:
+-            best_len = seg_len
+-            best_seg = (p0, p1)
+-    return [(best_seg[0][0] + best_seg[1][0]) / 2.0, (best_seg[0][1] + best_seg[1][1]) / 2.0]
+-
+-
+ def pretty_json_code(code_str):
+     """Auto beauty-format valid JSON code blocks so they never render as a single minified line."""
+     if not code_str or not isinstance(code_str, str):
+@@ -105,44 +88,6 @@ def rounded_polyline_path(pts, radius=14):
+     return " ".join(segs)
+ 
+ 
+-def auto_edge_points(src, dst):
+-    """Compute clean orthogonal elbow points between two node rects."""
+-    sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
+-    dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
+-    scx, scy = sx + sw / 2, sy + sh / 2
+-    dcx, dcy = dx + dw / 2, dy + dh / 2
+-
+-    if dx >= sx + sw - 4:  # left -> right
+-        p0 = [sx + sw, scy]
+-        p3 = [dx, dcy]
+-        if abs(scy - dcy) < 4:
+-            return [p0, p3]
+-        mx = (p0[0] + p3[0]) / 2
+-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
+-    if sx >= dx + dw - 4:  # right -> left
+-        p0 = [sx, scy]
+-        p3 = [dx + dw, dcy]
+-        if abs(scy - dcy) < 4:
+-            return [p0, p3]
+-        mx = (p0[0] + p3[0]) / 2
+-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
+-    if dy >= sy + sh - 4:  # top -> bottom
+-        p0 = [scx, sy + sh]
+-        p3 = [dcx, dy]
+-        if abs(scx - dcx) < 4:
+-            return [p0, p3]
+-        my = (p0[1] + p3[1]) / 2
+-        return [p0, [p0[0], my], [p3[0], my], p3]
+-    # bottom -> top
+-    p0 = [scx, sy]
+-    p3 = [dcx, dy + dh]
+-    if abs(scx - dcx) < 4:
+-        return [p0, p3]
+-    my = (p0[1] + p3[1]) / 2
+-    return [p0, [p0[0], my], [p3[0], my], p3]
+-
+-
+-
+ def render_inline_md(text):
+     """Escape HTML and support lightweight inline `code`, **bold**, and newlines."""
+     s = esc(text)
+@@ -348,23 +293,8 @@ def render_logic_explainers(explainers, configs_map=None):
+     return btn_html, modal_html
+ 
+ 
+-def compute_service_box(svc, nodes_by_id):
+-    """Use explicit x/y/w/h if provided; otherwise compute padded envelope around member nodes."""
+-    if all(k in svc for k in ("x", "y", "w", "h")):
+-        return svc["x"], svc["y"], svc["w"], svc["h"]
+-    members = [nodes_by_id[nid] for nid in svc.get("nodes", []) if nid in nodes_by_id]
+-    if not members:
+-        return 0, 0, 100, 80
+-    pad_x, pad_top, pad_bot = 20, 36, 18
+-    min_x = min(n["x"] for n in members) - pad_x
+-    min_y = min(n["y"] for n in members) - pad_top
+-    max_x = max(n["x"] + n["w"] for n in members) + pad_x
+-    max_y = max(n["y"] + n["h"] for n in members) + pad_bot
+-    return min_x, min_y, max_x - min_x, max_y - min_y
+-
+-
+-def render(spec_path: Path, out_path: Path, plain: bool = False):
+-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
++def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = False) -> dict:
++    spec = copy.deepcopy(spec)
+     meta = spec["meta"]
+     lanes = spec.get("lanes", [])
+     nodes_list = spec.get("nodes", [])
+@@ -424,10 +354,7 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
+     if spine_list:
+         for idx, sp in enumerate(spine_list):
+             lane_ref = lanes_by_id.get(sp.get("lane", ""))
+-            sx = sp.get("x", lane_ref["x"] if lane_ref else 24 + idx * 320)
+-            sy = sp.get("y", 16)
+-            sw = sp.get("w", lane_ref["w"] if lane_ref else 300)
+-            sh = sp.get("h", 48)
++            sx, sy, sw, sh = spine_capsule_rect(sp, idx, lanes_by_id)
+             sbg = sp.get("bg", lane_ref.get("bg", "#f8fafc") if lane_ref else "#f8fafc")
+             sbd = sp.get("border", lane_ref.get("border", "#cbd5e1") if lane_ref else "#cbd5e1")
+             sfg = sp.get("fg", lane_ref.get("badgeFg", "#1d4ed8") if lane_ref else "#1d4ed8")
+@@ -463,13 +390,13 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
+         bd = l.get("border", "#cbd5e1")
+         bbg = l.get("badgeBg", "#dbeafe")
+         bfg = l.get("badgeFg", "#1d4ed8")
+-        bw = max(96, int(est_text_width(l["label"], 12) + 30))
++        bx, by, bw, bh = lane_badge_rect(l)
+         svg_parts.append(
+             f'  <rect x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
+         )
+         svg_parts.append(
+-            f'  <rect x="{l["x"] + 20}" y="{l["y"] + 16}" width="{bw}" height="26" rx="13" fill="{bbg}"/>'
+-            f'<text x="{l["x"] + 20 + bw / 2:.1f}" y="{l["y"] + 33}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
++            f'  <rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
++            f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
+         )
+ 
+     # 2. Service / Module dashed boundaries
+@@ -482,18 +409,12 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
+             fill = s.get("fill", "rgba(59,130,246,0.04)")
+             bbg = s.get("badgeBg", "#dbeafe")
+             bfg = s.get("badgeFg", "#1d4ed8")
+-            svc_font = 10.5
+-            need_bw = int(est_text_width(s["name"], svc_font) + 22)
+-            if need_bw > sw - 12:
+-                svc_font = 9.5
+-                need_bw = int(est_text_width(s["name"], svc_font) + 18)
+-            bw = min(sw - 8, max(96, need_bw))
+-            bx, by = sx + 8, sy - 11
++            (bx, by, bw, bh), svc_font = service_badge_layout(s, (sx, sy, sw, sh))
+             svg_parts.append(
+                 f'    <g class="svc-group" data-svc-id="{esc(s["id"])}">'
+                 f'<rect class="svc-box" x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="16" fill="{fill}" stroke="{stroke}" stroke-width="1.5" stroke-dasharray="7 5"/>'
+                 f'<g class="svc-badge" data-svc-id="{esc(s["id"])}">'
+-                f'<rect x="{bx}" y="{by}" width="{bw}" height="21" rx="10" fill="{bbg}" stroke="{stroke}" stroke-width="1"/>'
++                f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="10" fill="{bbg}" stroke="{stroke}" stroke-width="1"/>'
+                 f'<text x="{bx + bw / 2:.1f}" y="{by + 14}" font-size="{svc_font}" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(s["name"])}</text>'
+                 f'</g></g>'
+             )
+@@ -710,18 +631,50 @@ def render(spec_path: Path, out_path: Path, plain: bool = False):
+     out_path.parent.mkdir(parents=True, exist_ok=True)
+     out_path.write_text(out_html, encoding="utf-8")
+     out_bytes = len(out_html.encode("utf-8"))
+-    print(
+-        f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
+-        f"{len(lanes)} lanes, {len(services_list)} services, "
+-        f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
+-        f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
+-    )
++    summary = {
++        "output": str(out_path.resolve()),
++        "bytes": out_bytes,
++        "chars": len(out_html),
++        "compression": compress_note,
++        "counts": {
++            "lanes": len(lanes),
++            "services": len(services_list),
++            "nodes": len(nodes_list),
++            "edges": len(edges_list),
++            "concepts": len(concepts_list),
++            "configs": len(configs_map),
++            "logic_tabs": len(logic_explainers),
++        },
++    }
++    if not quiet:
++        print(
++            f"Rendered {out_path} ({out_bytes} bytes / {len(out_html)} chars, {compress_note}): "
++            f"{len(lanes)} lanes, {len(services_list)} services, "
++            f"{len(nodes_list)} nodes, {len(edges_list)} edges, {len(concepts_list)} concepts, "
++            f"{len(configs_map)} configs, {len(logic_explainers)} logic tabs"
++        )
++    return summary
++
++
++def render(spec_path: Path, out_path: Path, plain: bool = False, auto_layout: bool = False, force_layout: bool = False, quiet: bool = False) -> dict:
++    spec = json.loads(spec_path.read_text(encoding="utf-8"))
++    if auto_layout or force_layout:
++        from layout_flow import layout_spec
++        spec = layout_spec(spec, force=force_layout)
++    return render_spec(spec, out_path, plain=plain, quiet=quiet)
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Compile a flow-spec.json into a standalone interactive Flow Atlas HTML file")
++    ap.add_argument("spec", type=Path)
++    ap.add_argument("output", type=Path)
++    ap.add_argument("--plain", action="store_true", help="Embed uncompressed JSON payload instead of gzip+base64")
++    ap.add_argument("--auto-layout", action="store_true", help="Compute deterministic coordinates for unpositioned lanes/nodes/edges")
++    ap.add_argument("--force-layout", action="store_true", help="Recompute coordinates for all lanes/nodes/edges even if already set")
++    args = ap.parse_args()
++    render(args.spec, args.output, plain=args.plain, auto_layout=args.auto_layout, force_layout=args.force_layout)
++    return 0
+ 
+ 
+ if __name__ == "__main__":
+-    args = [a for a in sys.argv[1:] if a != "--plain"]
+-    plain_mode = "--plain" in sys.argv[1:]
+-    if len(args) != 2:
+-        print("Usage: python3 render_flow.py <spec.json> <output.html> [--plain]", file=sys.stderr)
+-        sys.exit(2)
+-    render(Path(args[0]), Path(args[1]), plain=plain_mode)
++    sys.exit(main())
+diff --git a/skills/flow-atlas/scripts/validate_flow.py b/skills/flow-atlas/scripts/validate_flow.py
+index 708b342..87c7936 100644
+--- a/skills/flow-atlas/scripts/validate_flow.py
++++ b/skills/flow-atlas/scripts/validate_flow.py
+@@ -4,19 +4,37 @@ Validate a flow-spec.json before rendering to HTML.
+ Exits 0 if valid (warnings allowed), exits 1 on hard errors.
+ 
+ Usage:
+-  python3 validate_flow.py <spec.json>
++  python3 validate_flow.py <spec.json> [--json]
+ """
++import argparse
+ import json
+-import math
+ import re
+ import sys
+ from pathlib import Path
+ 
++_SCRIPT_DIR = str(Path(__file__).resolve().parent)
++if _SCRIPT_DIR not in sys.path:
++    sys.path.insert(0, _SCRIPT_DIR)
++
++from _geom import (  # noqa: E402
++    SVC_BADGE_PROTRUSION,
++    auto_edge_points,
++    best_label_pos,
++    compute_service_box,
++    edge_label_rect,
++    est_text_width,
++    host_segment_for_label,
++    lane_badge_rect,
++    rect_contains,
++    rect_gap,
++    rects_overlap,
++    seg_crosses_rect,
++    service_badge_rect,
++    spine_capsule_rect,
++)
++
+ FORBIDDEN_BADGES = ("[补]", "[旧]", "[待]", "[TBD]", "TODO")
+-SVC_PAD_X = 20
+-SVC_PAD_TOP = 36
+-SVC_PAD_BOT = 18
+-SVC_BADGE_PROTRUSION = 11
++VALID_MODES = ("standard", "deep")
+ STOP_ALIAS = {
+     "id", "txt", "go", "php", "proto", "html", "conf", "yaml", "yml",
+     "key", "value", "type", "status", "name", "url", "code", "json",
+@@ -162,147 +180,27 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
+                     break
+ 
+ 
+-def est_text_width(text, font_size):
+-    """Estimate rendered pixel width with distinct CJK full-width vs ASCII advance."""
+-    total = 0.0
+-    for ch in str(text or ""):
+-        code = ord(ch)
+-        if code > 0x2E7F or ch in "→←↔×·—–…":
+-            total += font_size * 1.02
+-        elif ch.isupper():
+-            total += font_size * 0.64
+-        elif ch in " iltfrjI1.,:;|!":
+-            total += font_size * 0.36
+-        else:
+-            total += font_size * 0.56
+-    return total
+-
+-
+-def rects_overlap(a, b, tol=2):
+-    return not (
+-        a[0] + a[2] <= b[0] + tol
+-        or b[0] + b[2] <= a[0] + tol
+-        or a[1] + a[3] <= b[1] + tol
+-        or b[1] + b[3] <= a[1] + tol
+-    )
+-
+-
+-def rect_gap(a, b):
+-    """Minimum axis-aligned gap between two non-overlapping rects (0 if touching/overlapping)."""
+-    dx = max(0, max(a[0] - (b[0] + b[2]), b[0] - (a[0] + a[2])))
+-    dy = max(0, max(a[1] - (b[1] + b[3]), b[1] - (a[1] + a[3])))
+-    return math.hypot(dx, dy)
+-
+-
+-def rect_contains(outer, inner):
+-    return (
+-        inner[0] >= outer[0]
+-        and inner[1] >= outer[1]
+-        and inner[0] + inner[2] <= outer[0] + outer[2]
+-        and inner[1] + inner[3] <= outer[1] + outer[3]
+-    )
+-
+-
+-def auto_edge_points(src, dst):
+-    """Mirror render_flow.py orthogonal elbow routing for geometric validation."""
+-    sx, sy, sw, sh = src["x"], src["y"], src["w"], src["h"]
+-    dx, dy, dw, dh = dst["x"], dst["y"], dst["w"], dst["h"]
+-    scx, scy = sx + sw / 2, sy + sh / 2
+-    dcx, dcy = dx + dw / 2, dy + dh / 2
+-
+-    if dx >= sx + sw - 4:
+-        p0, p3 = [sx + sw, scy], [dx, dcy]
+-        if abs(scy - dcy) < 4:
+-            return [p0, p3]
+-        mx = (p0[0] + p3[0]) / 2
+-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
+-    if sx >= dx + dw - 4:
+-        p0, p3 = [sx, scy], [dx + dw, dcy]
+-        if abs(scy - dcy) < 4:
+-            return [p0, p3]
+-        mx = (p0[0] + p3[0]) / 2
+-        return [p0, [mx, p0[1]], [mx, p3[1]], p3]
+-    if dy >= sy + sh - 4:
+-        p0, p3 = [scx, sy + sh], [dcx, dy]
+-        if abs(scx - dcx) < 4:
+-            return [p0, p3]
+-        my = (p0[1] + p3[1]) / 2
+-        return [p0, [p0[0], my], [p3[0], my], p3]
+-    p0, p3 = [scx, sy], [dcx, dy + dh]
+-    if abs(scx - dcx) < 4:
+-        return [p0, p3]
+-    my = (p0[1] + p3[1]) / 2
+-    return [p0, [p0[0], my], [p3[0], my], p3]
+-
+-
+-def best_label_pos(pts):
+-    if not pts:
+-        return [0, 0]
+-    if len(pts) == 1:
+-        return pts[0]
+-    best_seg = (pts[0], pts[1])
+-    best_len = -1.0
+-    for i in range(len(pts) - 1):
+-        p0, p1 = pts[i], pts[i + 1]
+-        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+-        if seg_len > best_len:
+-            best_len = seg_len
+-            best_seg = (p0, p1)
+-    return [(best_seg[0][0] + best_seg[1][0]) / 2.0, (best_seg[0][1] + best_seg[1][1]) / 2.0]
+-
+-
+-def seg_crosses_rect(p1, p2, rect, inset=3):
+-    """Detect axis-aligned or diagonal segment intersecting a rect interior."""
+-    rx, ry, rw, rh = rect
+-    x_min, x_max = rx + inset, rx + rw - inset
+-    y_min, y_max = ry + inset, ry + rh - inset
+-    if x_min >= x_max or y_min >= y_max:
+-        return False
+-
+-    x1, y1 = p1
+-    x2, y2 = p2
+-    dx, dy = x2 - x1, y2 - y1
+-    # Liang-Barsky clipping
+-    t0, t1 = 0.0, 1.0
+-    for p, q in ((-dx, x1 - x_min), (dx, x_max - x1), (-dy, y1 - y_min), (dy, y_max - y1)):
+-        if abs(p) < 1e-9:
+-            if q < 0:
+-                return False
+-        else:
+-            t = q / p
+-            if p < 0:
+-                if t > t1:
+-                    return False
+-                if t > t0:
+-                    t0 = t
+-            else:
+-                if t < t0:
+-                    return False
+-                if t < t1:
+-                    t1 = t
+-    return t0 < t1
+-
+-
+-def validate(spec_path: Path):
++def validate_spec(spec: dict) -> dict:
++    """Validate an in-memory flow-spec dict and return a structured report."""
+     errors = []
+     warnings = []
+ 
+-    try:
+-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+-    except Exception as ex:
+-        print(f"ERROR: invalid JSON: {ex}", file=sys.stderr)
+-        return 1
+-
+     meta = spec.get("meta") or {}
+     if not meta.get("title"):
+         errors.append("meta.title is required")
+ 
++    mode = meta.get("mode", "standard")
++    if mode not in VALID_MODES:
++        errors.append(f"meta.mode must be one of {VALID_MODES}, got {mode!r}")
++        mode = "standard"
++
+     nodes = spec.get("nodes", [])
+     edges = spec.get("edges", [])
+     services = spec.get("services", [])
+     concepts = spec.get("concepts", [])
+     lanes = spec.get("lanes", [])
+     configs = spec.get("configs") or {}
++    spine_list = spec.get("spine", []) or []
+ 
+     if configs and not isinstance(configs, dict):
+         errors.append("top-level 'configs' must be an object mapping key -> config entry")
+@@ -339,10 +237,32 @@ def validate(spec_path: Path):
+     if not nodes:
+         errors.append("at least 1 node is required in nodes[]")
+ 
++    lanes_by_id = {}
++    lanes_by_label = {}
++    for l in lanes:
++        lid = l.get("id")
++        if not lid:
++            errors.append("lane missing id")
++            continue
++        for req in ("label", "x", "y", "w", "h"):
++            if req not in l:
++                errors.append(f"lane {lid} missing required field '{req}' (run layout_flow.py or build_atlas.py --auto-layout)")
++        lanes_by_id[lid] = l
++        if l.get("label"):
++            lanes_by_label[l["label"]] = l
++
+     entity_ids_all = {c.get("id") for c in concepts if c.get("cat") == "entity" and c.get("id")}
+     enum_ids_all = {c.get("id") for c in concepts if c.get("cat") == "enum" and c.get("id")}
+     config_concept_ids_all = {c.get("id") for c in concepts if c.get("cat") == "config" and c.get("id")}
+ 
++    # Map node -> service id for cross-service edge detection
++    node_to_svc = {}
++    for s in services:
++        sid = s.get("id")
++        if sid:
++            for nid in s.get("nodes", []) or []:
++                node_to_svc[nid] = sid
++
+     # 1. Node uniqueness, required fields & text-fit check
+     has_explicit_mainline = any("mainline" in n for n in nodes)
+     node_ids = {}
+@@ -356,7 +276,8 @@ def validate(spec_path: Path):
+         node_ids[nid] = n
+         for req in ("entity", "name", "kind", "x", "y", "w", "h"):
+             if req not in n:
+-                errors.append(f"node {nid} missing required field '{req}'")
++                hint = " (run layout_flow.py or build_atlas.py --auto-layout)" if req in ("x", "y", "w", "h") else ""
++                errors.append(f"node {nid} missing required field '{req}'{hint}")
+         for bad in FORBIDDEN_BADGES:
+             if bad in str(n.get("entity", "")) or bad in str(n.get("subtitle", "")):
+                 errors.append(f"node {nid} contains forbidden canvas badge '{bad}' — move details into modal")
+@@ -365,9 +286,8 @@ def validate(spec_path: Path):
+             if not isinstance(n["quickEntities"], list):
+                 errors.append(f"node {nid} 'quickEntities' must be a list")
+             else:
+-                entity_id_pool = {c.get("id") for c in concepts if c.get("cat") == "entity"}
+                 for qent in n["quickEntities"]:
+-                    if qent not in entity_id_pool:
++                    if qent not in entity_ids_all:
+                         errors.append(f"node {nid} quickEntities references unknown entity concept '{qent}'")
+         if "quickConfigs" in n:
+             if not isinstance(n["quickConfigs"], list):
+@@ -380,9 +300,8 @@ def validate(spec_path: Path):
+             if not isinstance(n["quickEnums"], list):
+                 errors.append(f"node {nid} 'quickEnums' must be a list")
+             else:
+-                enum_id_pool = {c.get("id") for c in concepts if c.get("cat") == "enum"}
+                 for qe in n["quickEnums"]:
+-                    if qe not in enum_id_pool:
++                    if qe not in enum_ids_all:
+                         errors.append(f"node {nid} quickEnums references unknown enum concept '{qe}'")
+         if n.get("kind") == "config":
+             if not str(n.get("source", "")).strip() and not n_refs:
+@@ -393,15 +312,18 @@ def validate(spec_path: Path):
+             elif code_val:
+                 check_fake_config(f"config node {nid}", code_val, warnings)
+         if not str(n.get("plain", "")).strip() and not n.get("container"):
+-            warnings.append(f"node {nid} missing 'plain' (plain-language explanation)")
++            if mode == "deep" or n.get("milestone") or n.get("kind") in ("entity", "config", "hub"):
++                warnings.append(f"node {nid} missing 'plain' (plain-language explanation)")
+         if re.search(r"\bStep\s*\d+\b", f"{n.get('plain', '')} {n.get('desc', '')}"):
+             warnings.append(f"node {nid} plain/desc uses meaningless 'StepN' label — replace with domain-meaningful name")
+         is_mainline_node = bool(n.get("mainline")) if has_explicit_mainline else (n.get("kind") != "config")
+         if is_mainline_node and n.get("kind") == "process" and not n.get("container"):
+-            if not n.get("flow"):
+-                warnings.append(f"mainline process node {nid} missing 'flow' steps")
+-            if not str(n.get("inputs", "")).strip() or not str(n.get("outputs", "")).strip():
+-                warnings.append(f"mainline process node {nid} missing 'inputs' or 'outputs' handoff")
++            check_process_detail = (mode == "deep") or bool(n.get("milestone"))
++            if check_process_detail:
++                if not n.get("flow"):
++                    warnings.append(f"mainline process node {nid} missing 'flow' steps")
++                if not str(n.get("inputs", "")).strip() or not str(n.get("outputs", "")).strip():
++                    warnings.append(f"mainline process node {nid} missing 'inputs' or 'outputs' handoff")
+         if "w" in n:
+             ent_w = est_text_width(n.get("entity", ""), 12)
+             if ent_w > n["w"] - 14:
+@@ -410,6 +332,13 @@ def validate(spec_path: Path):
+                 sub_w = est_text_width(n["subtitle"], 10) + 18
+                 if sub_w > n["w"] - 12:
+                     warnings.append(f"node {nid} subtitle '{n['subtitle']}' (~{sub_w:.0f}px) overflows box width {n['w']}px")
++        if all(k in n for k in ("x", "y", "w", "h")):
++            lane_ref = lanes_by_id.get(n.get("lane")) or lanes_by_label.get(n.get("lane"))
++            if lane_ref and all(k in lane_ref for k in ("x", "y", "w", "h")):
++                l_outer = (lane_ref["x"] - 2, lane_ref["y"] - 2, lane_ref["w"] + 4, lane_ref["h"] + 4)
++                n_rect = (n["x"], n["y"], n["w"], n["h"])
++                if not rect_contains(l_outer, n_rect):
++                    warnings.append(f"node {nid} extends outside its lane '{lane_ref['id']}'")
+         validate_flow_and_pseudocode(
+             f"node {nid}", n, errors, warnings,
+             configs_pool=configs, entity_ids=entity_ids_all,
+@@ -447,8 +376,9 @@ def validate(spec_path: Path):
+                 warnings.append(f"tight vertical gap ({vgap}px < 24px) between {a['id']} and {b['id']}")
+ 
+     # Canvas density check
+-    canvas_w = meta.get("width") or (max((l["x"] + l["w"] for l in lanes), default=1600) + 24)
+-    canvas_h = meta.get("height") or (max((l["y"] + l["h"] for l in lanes), default=720) + 24)
++    positioned_lanes = [l for l in lanes if all(k in l for k in ("x", "y", "w", "h"))]
++    canvas_w = meta.get("width") or (max((l["x"] + l["w"] for l in positioned_lanes), default=1600) + 24)
++    canvas_h = meta.get("height") or (max((l["y"] + l["h"] for l in positioned_lanes), default=720) + 24)
+     if canvas_w > 0 and canvas_h > 0 and leaf_nodes:
+         fill_ratio = sum(n["w"] * n["h"] for n in leaf_nodes) / (canvas_w * canvas_h)
+         if fill_ratio > 0.30:
+@@ -474,15 +404,25 @@ def validate(spec_path: Path):
+         if e.get("to") not in node_ids:
+             errors.append(f"edge {eid} references unknown to node '{e.get('to')}'")
+             continue
+-        if not e.get("flow") and not e.get("desc"):
+-            warnings.append(f"edge {eid} has neither 'flow' steps nor 'desc' — consider adding transformation logic")
++
++        has_edge_explain = bool(e.get("flow") or e.get("desc") or e.get("plain"))
++        if not has_edge_explain:
++            from_svc = node_to_svc.get(e["from"])
++            to_svc = node_to_svc.get(e["to"])
++            is_cross_svc = bool(from_svc and to_svc and from_svc != to_svc)
++            if e.get("label") or is_cross_svc:
++                warnings.append(f"edge {eid} has neither 'flow', 'desc', nor 'plain' — add brief transition summary for labeled/cross-service edge")
++
+         validate_flow_and_pseudocode(
+             f"edge {eid}", e, errors, warnings,
+             configs_pool=configs, entity_ids=entity_ids_all,
+             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+         )
+ 
+-        pts = e.get("points") or auto_edge_points(node_ids[e["from"]], node_ids[e["to"]])
++        src_node, dst_node = node_ids[e["from"]], node_ids[e["to"]]
++        if not all(k in src_node for k in ("x", "y", "w", "h")) or not all(k in dst_node for k in ("x", "y", "w", "h")):
++            continue
++        pts = e.get("points") or auto_edge_points(src_node, dst_node)
+         for i in range(len(pts) - 1):
+             for n in leaf_nodes:
+                 if n["id"] in (e["from"], e["to"]):
+@@ -495,13 +435,17 @@ def validate(spec_path: Path):
+ 
+         if e.get("label"):
+             labeled_edges.append(eid)
+-            lx, ly = e.get("labelPos") or best_label_pos(pts)
+-            lw = max(56, int(est_text_width(e["label"], 10.5) + 18))
+-            lrect = (lx - lw / 2.0, ly - 10.0, lw, 20.0)
++            lpos = e.get("labelPos") or best_label_pos(pts)
++            lrect = edge_label_rect(e["label"], lpos)
+             for n in leaf_nodes:
+                 if rects_overlap(lrect, (n["x"], n["y"], n["w"], n["h"]), tol=1):
+                     warnings.append(f"edge label '{e['label']}' ({eid}) overlaps node '{n['id']}' — set explicit labelPos or omit label")
+                     break
++            _p0, _p1, seg_len, is_h = host_segment_for_label(pts, lpos)
++            if is_h and seg_len > 0 and lrect[2] > seg_len - 12:
++                warnings.append(
++                    f"edge label '{e['label']}' ({eid}) width {lrect[2]:.0f}px is tight for horizontal segment ({seg_len:.0f}px) — widen gap, shorten label, or move labelPos"
++                )
+             label_boxes.append((eid, e["label"], lrect))
+ 
+     if len(labeled_edges) > 15 and edges and (len(labeled_edges) / len(edges)) > 0.45:
+@@ -520,26 +464,23 @@ def validate(spec_path: Path):
+         warnings.append(f"too many service boxes ({len(services)} > 16) — group tightly related single-node modules to reduce visual clutter")
+ 
+     svc_boxes = []
++    svc_objs = {}
+     for s in services:
+         sid = s.get("id")
+         if not sid:
+             errors.append("service missing id")
+             continue
++        svc_objs[sid] = s
+         for nid in s.get("nodes", []):
+             if nid not in node_ids:
+                 errors.append(f"service {sid} references unknown node '{nid}'")
+         if all(k in s for k in ("x", "y", "w", "h")):
+             sx, sy, sw, sh = s["x"], s["y"], s["w"], s["h"]
+         else:
+-            members = [node_ids[nid] for nid in s.get("nodes", []) if nid in node_ids]
++            members = [node_ids[nid] for nid in s.get("nodes", []) if nid in node_ids and all(k in node_ids[nid] for k in ("x", "y", "w", "h"))]
+             if not members:
+                 continue
+-            min_x = min(n["x"] for n in members) - SVC_PAD_X
+-            min_y = min(n["y"] for n in members) - SVC_PAD_TOP
+-            max_x = max(n["x"] + n["w"] for n in members) + SVC_PAD_X
+-            max_y = max(n["y"] + n["h"] for n in members) + SVC_PAD_BOT
+-            sx, sy, sw, sh = min_x, min_y, max_x - min_x, max_y - min_y
+-        # Include floating top badge protrusion for collision/gap checks
++            sx, sy, sw, sh = compute_service_box(s, node_ids)
+         outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
+         svc_boxes.append((sid, outer, (sx, sy, sw, sh)))
+         svc_name = str(s.get("name", ""))
+@@ -574,15 +515,35 @@ def validate(spec_path: Path):
+                         f"service boxes too close (gap {gap:.0f}px < 22px): {svc_boxes[i][0]} vs {svc_boxes[j][0]}"
+                     )
+ 
+-    # 4b. Edge labels must not collide with service badges or lane badges
+-    badge_rects = []
+-    for l in lanes:
+-        lbw = max(96, int(est_text_width(l.get("label", ""), 12) + 30))
+-        badge_rects.append((f"lane badge '{l.get('id')}'", (l["x"] + 20, l["y"] + 16, lbw, 26)))
+-    for sid, _outer, (sx, sy, sw, _sh) in svc_boxes:
+-        s_obj = next((x for x in services if x.get("id") == sid), {})
+-        sbw = min(sw - 8, max(96, int(est_text_width(s_obj.get("name", ""), 10.5) + 22)))
+-        badge_rects.append((f"service badge '{sid}'", (sx + 8, sy - 11, sbw, 21)))
++    # 4b. Badge collision checks: service badge vs lane badge / spine, and edge label vs badges
++    lane_badges = []
++    for l in positioned_lanes:
++        lane_badges.append((l.get("id", "?"), lane_badge_rect(l)))
++
++    spine_boxes = []
++    for idx, sp in enumerate(spine_list):
++        if positioned_lanes or all(k in sp for k in ("x", "y", "w", "h")):
++            spine_boxes.append((sp.get("title") or sp.get("label") or f"spine#{idx}", spine_capsule_rect(sp, idx, lanes_by_id)))
++
++    service_badges = []
++    for sid, _outer, box in svc_boxes:
++        s_obj = svc_objs.get(sid, {})
++        s_brect = service_badge_rect(s_obj, box)
++        service_badges.append((sid, s_brect))
++        for lid, l_brect in lane_badges:
++            if rects_overlap(s_brect, l_brect, tol=0):
++                errors.append(
++                    f"service badge '{sid}' collides with lane badge '{lid}' — leave >= 68px top clearance inside lane"
++                )
++        for sp_title, sp_rect in spine_boxes:
++            if rects_overlap(s_brect, sp_rect, tol=0):
++                errors.append(
++                    f"service badge '{sid}' collides with spine capsule '{sp_title}'"
++                )
++
++    badge_rects = [(f"lane badge '{lid}'", r) for lid, r in lane_badges] + [
++        (f"service badge '{sid}'", r) for sid, r in service_badges
++    ]
+     for eid, elbl, lrect in label_boxes:
+         for bname, brect in badge_rects:
+             if rects_overlap(lrect, brect, tol=0):
+@@ -643,7 +604,7 @@ def validate(spec_path: Path):
+                     warnings.append(f"config concept '{c.get('name')}' uses a type/struct definition instead of actual config data")
+                 check_fake_config(f"config concept '{c.get('name')}'", code_val, warnings)
+ 
+-    # 5b. Global symbol auto-linking collision audit (mirrors canvas_template.html registerAliasTokens)
++    # 5b. Global symbol auto-linking collision audit
+     all_symbols = {}
+     for c in concepts:
+         cid = c.get("id")
+@@ -676,7 +637,7 @@ def validate(spec_path: Path):
+                 if clean != raw:
+                     _reg_sym(clean, "alias")
+ 
+-    # 5c. logicExplainers[] validation (ids, required fields, jump referential integrity)
++    # 5c. logicExplainers[] validation
+     logic_explainers = spec.get("logicExplainers", [])
+     if logic_explainers:
+         if not isinstance(logic_explainers, list):
+@@ -718,7 +679,7 @@ def validate(spec_path: Path):
+                             if rk not in configs:
+                                 errors.append(f"logicExplainers[{tid}].demos[{didx}].foldableConfigs[{fidx}] references unknown configRef '{rk}'")
+ 
+-    # 5d. Cross-enum numeric code collision check (e.g. shared numeric codes across OrderStatus and RefundStatus)
++    # 5d. Cross-enum numeric code collision check
+     num_enum_owners = {}
+     for c in concepts:
+         if c.get("cat") == "enum" and isinstance(c.get("values"), list):
+@@ -744,7 +705,7 @@ def validate(spec_path: Path):
+                     )
+                     break
+ 
+-    # 6. Check for plaintext secrets & single-line minified JSON blocks in code/text
++    # 6. Plaintext secrets & single-line minified JSON blocks
+     for group_name, group in (("node", nodes), ("edge", edges), ("concept", concepts)):
+         for obj in group:
+             code_val = str(obj.get("code", "")).strip()
+@@ -767,25 +728,62 @@ def validate(spec_path: Path):
+     if unregistered_ids:
+         warnings.append(f"unregistered *_id tokens found in code/text (consider adding to concepts): {', '.join(unregistered_ids[:12])}")
+ 
+-    # Report
+-    for w in warnings:
++    return {
++        "valid": not errors,
++        "mode": mode,
++        "errors": errors,
++        "warnings": warnings,
++        "counts": {
++            "lanes": len(lanes),
++            "services": len(services),
++            "nodes": len(nodes),
++            "edges": len(edges),
++            "concepts": len(concepts),
++            "configs": len(configs),
++            "logic_tabs": len(logic_explainers) if isinstance(logic_explainers, list) else 0,
++        },
++    }
++
++
++def validate(spec_path: Path, json_output: bool = False) -> int:
++    try:
++        spec = json.loads(spec_path.read_text(encoding="utf-8"))
++    except Exception as ex:
++        if json_output:
++            print(json.dumps({"valid": False, "errors": [f"invalid JSON: {ex}"], "warnings": []}, ensure_ascii=False, indent=2))
++        else:
++            print(f"ERROR: invalid JSON: {ex}", file=sys.stderr)
++        return 1
++
++    res = validate_spec(spec)
++    if json_output:
++        print(json.dumps(res, ensure_ascii=False, indent=2))
++        return 0 if res["valid"] else 1
++
++    for w in res["warnings"]:
+         print(f"WARN:  {w}")
+-    for err in errors:
++    for err in res["errors"]:
+         print(f"ERROR: {err}", file=sys.stderr)
+ 
+-    if errors:
+-        print(f"Validation FAILED: {len(errors)} error(s), {len(warnings)} warning(s)", file=sys.stderr)
++    if not res["valid"]:
++        print(f"Validation FAILED: {len(res['errors'])} error(s), {len(res['warnings'])} warning(s)", file=sys.stderr)
+         return 1
++    c = res["counts"]
+     print(
+-        f"Validation PASSED: {len(lanes)} lanes, {len(services)} services, "
+-        f"{len(nodes)} nodes, {len(edges)} edges, {len(concepts)} concepts, "
+-        f"{len(configs)} configs, {len(logic_explainers) if isinstance(logic_explainers, list) else 0} logic tabs ({len(warnings)} warning(s))"
++        f"Validation PASSED: {c['lanes']} lanes, {c['services']} services, "
++        f"{c['nodes']} nodes, {c['edges']} edges, {c['concepts']} concepts, "
++        f"{c['configs']} configs, {c['logic_tabs']} logic tabs ({len(res['warnings'])} warning(s)) [mode={res['mode']}]"
+     )
+     return 0
+ 
+ 
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Validate a flow-spec.json before rendering to HTML")
++    ap.add_argument("spec", type=Path)
++    ap.add_argument("--json", action="store_true", help="Emit validation report as JSON")
++    args = ap.parse_args()
++    return validate(args.spec, json_output=args.json)
++
++
+ if __name__ == "__main__":
+-    if len(sys.argv) != 2:
+-        print("Usage: python3 validate_flow.py <spec.json>", file=sys.stderr)
+-        sys.exit(2)
+-    sys.exit(validate(Path(sys.argv[1])))
++    sys.exit(main())
+diff --git a/skills/flow-atlas/scripts/verify_html.py b/skills/flow-atlas/scripts/verify_html.py
+index 1cc888b..33598fa 100644
+--- a/skills/flow-atlas/scripts/verify_html.py
++++ b/skills/flow-atlas/scripts/verify_html.py
+@@ -3,34 +3,57 @@
+ Runtime + screenshot acceptance check for a rendered Flow Atlas HTML file.
+ 
+ Engines (auto-detected in order):
+-  1. playwright  — Python `playwright` package + an installed Chromium (full checks)
+-  2. chrome      — a Chrome/Chromium binary on PATH (DOM + console + screenshot; no HUD geometry)
++  1. playwright  — Python `playwright` package + an installed Chromium (full checks, single process)
++  2. chrome      — Chrome/Chromium/Edge binary via --chrome-bin / FLOW_ATLAS_CHROME_BIN / PATH /
++                   OS standard install paths (macOS .app / Windows Program Files / Linux).
++                   Uses single-process pure-stdlib CDP for DOM + console + HUD geometry + screenshot,
++                   falling back to CLI headless mode if local loopback sockets are restricted.
+ If neither is available the result is "unverified" (exit 2) — never reported as passed.
+ 
+-Checks:
+-  - no uncaught page errors / console errors
+-  - concept counter (#cnt-all) rendered with a non-zero value
+-  - top HUD bars (.hud-title / .hud-index / .hud-tools) do not overlap at the given viewport
+-  - screenshot saved for visual review
+-
+ Usage:
+   python3 verify_html.py <output.html> [--screenshot PATH] [--width 1920] [--height 1080]
+-                         [--engine auto|playwright|chrome] [--chrome-arg ARG ...]
++                         [--engine auto|playwright|chrome] [--chrome-bin PATH]
++                         [--no-default-paths] [--chrome-arg ARG ...]
+ 
+ Exit codes: 0 passed, 1 failed, 2 unverified (no usable headless browser).
+ Prints a JSON report on stdout.
+ """
+ import argparse
++import base64
++import hashlib
+ import json
++import os
+ import re
+ import shutil
++import socket
++import struct
+ import subprocess
+ import sys
++import tempfile
++import time
++import urllib.parse
++import urllib.request
+ from pathlib import Path
+ 
+ HUD_SELECTORS = (".hud-title", ".hud-index", ".hud-tools")
+ CHROME_BINARIES = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "chrome")
+ 
++_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
++_HUD_EVAL_JS = """(() => {
++  const el = document.getElementById('cnt-all');
++  const cnt = el ? el.textContent.trim() : null;
++  const sels = %s;
++  const rects = sels.map(s => {
++    const node = document.querySelector(s);
++    if (!node) return null;
++    const r = node.getBoundingClientRect();
++    const cs = getComputedStyle(node);
++    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
++    return {sel: s, x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height};
++  });
++  return {cnt, rects};
++})()""" % json.dumps(list(HUD_SELECTORS))
++
+ 
+ def rects_overlap(a, b):
+     return not (a["right"] <= b["x"] or b["right"] <= a["x"] or a["bottom"] <= b["y"] or b["bottom"] <= a["y"])
+@@ -46,6 +69,71 @@ def hud_overlaps(rects):
+     return out
+ 
+ 
++def default_chrome_paths(platform_name: str | None = None, env: dict | None = None) -> list[str]:
++    """Return OS-standard Chrome/Chromium/Edge binary paths without resolving app-bundle symlinks."""
++    plat = platform_name or sys.platform
++    env_map = env if env is not None else os.environ
++    home = Path(env_map.get("HOME", str(Path.home())))
++    if plat == "darwin":
++        return [
++            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
++            "/Applications/Chromium.app/Contents/MacOS/Chromium",
++            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
++            str(home / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
++            str(home / "Applications/Chromium.app/Contents/MacOS/Chromium"),
++            str(home / "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
++        ]
++    if plat == "win32":
++        roots = [
++            env_map.get("PROGRAMFILES", r"C:\Program Files"),
++            env_map.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
++            env_map.get("LOCALAPPDATA", ""),
++        ]
++        rels = (
++            r"Google\Chrome\Application\chrome.exe",
++            r"Chromium\Application\chrome.exe",
++            r"Microsoft\Edge\Application\msedge.exe",
++        )
++        out = []
++        for root in roots:
++            if not root:
++                continue
++            for rel in rels:
++                out.append(str(Path(root) / rel))
++        return out
++    return [
++        "/usr/bin/google-chrome-stable",
++        "/usr/bin/google-chrome",
++        "/usr/bin/chromium",
++        "/usr/bin/chromium-browser",
++        "/snap/bin/chromium",
++    ]
++
++
++def find_chrome(
++    explicit_bin: str | None = None,
++    allow_default_paths: bool = True,
++    platform_name: str | None = None,
++    env: dict | None = None,
++) -> str | None:
++    env_map = env if env is not None else os.environ
++    override = explicit_bin or env_map.get("FLOW_ATLAS_CHROME_BIN")
++    if override and os.path.isfile(override):
++        return override
++
++    path_env = env_map.get("PATH")
++    for name in CHROME_BINARIES:
++        found = shutil.which(name, path=path_env)
++        if found:
++            return found
++
++    if allow_default_paths and str(env_map.get("FLOW_ATLAS_NO_DEFAULT_CHROME_PATHS", "")).lower() not in ("1", "true", "yes"):
++        for candidate in default_chrome_paths(platform_name=platform_name, env=env_map):
++            if os.path.isfile(candidate):
++                return candidate
++    return None
++
++
+ def run_playwright(html: Path, shot: Path, width: int, height: int):
+     try:
+         from playwright.sync_api import sync_playwright  # optional runtime dependency
+@@ -61,47 +149,280 @@ def run_playwright(html: Path, shot: Path, width: int, height: int):
+             page.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
+             page.goto(html.resolve().as_uri(), wait_until="load")
+             page.wait_for_timeout(600)
+-            cnt = page.evaluate("() => { const el = document.getElementById('cnt-all'); return el ? el.textContent.trim() : null; }")
+-            rects = page.evaluate(
+-                """(sels) => sels.map(s => {
+-                    const el = document.querySelector(s);
+-                    if (!el) return null;
+-                    const r = el.getBoundingClientRect();
+-                    const cs = getComputedStyle(el);
+-                    if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+-                    return {sel: s, x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height};
+-                })""",
+-                list(HUD_SELECTORS),
+-            )
++            payload = page.evaluate(_HUD_EVAL_JS)
+             page.screenshot(path=str(shot))
+             browser.close()
+     except Exception as ex:  # browser binary missing or launch failure
+         return None, f"playwright launch failed: {ex.__class__.__name__}: {str(ex).splitlines()[0] if str(ex) else ''}"
+ 
++    cnt = payload.get("cnt") if isinstance(payload, dict) else None
++    rects = payload.get("rects") if isinstance(payload, dict) else []
+     return {"engine": "playwright", "errors": errors, "concept_count": cnt, "hud_overlaps": hud_overlaps(rects), "hud_checked": True}, None
+ 
+ 
+-def find_chrome():
+-    for name in CHROME_BINARIES:
+-        path = shutil.which(name)
+-        if path:
+-            return path
+-    return None
++class _SimpleWS:
++    """Minimal pure-stdlib RFC6455 client for local Chrome DevTools Protocol."""
+ 
++    def __init__(self, ws_url: str, timeout: float = 15.0):
++        parsed = urllib.parse.urlparse(ws_url)
++        host = parsed.hostname or "127.0.0.1"
++        port = parsed.port or 80
++        path = parsed.path or "/"
++        if parsed.query:
++            path = f"{path}?{parsed.query}"
++        self.sock = socket.create_connection((host, port), timeout=timeout)
++        self.sock.settimeout(timeout)
++        key = base64.b64encode(os.urandom(16)).decode("ascii")
++        req = (
++            f"GET {path} HTTP/1.1\r\n"
++            f"Host: {host}:{port}\r\n"
++            f"Upgrade: websocket\r\n"
++            f"Connection: Upgrade\r\n"
++            f"Sec-WebSocket-Key: {key}\r\n"
++            f"Sec-WebSocket-Version: 13\r\n\r\n"
++        )
++        self.sock.sendall(req.encode("ascii"))
++        buf = b""
++        while b"\r\n\r\n" not in buf:
++            chunk = self.sock.recv(4096)
++            if not chunk:
++                raise ConnectionError("WebSocket handshake closed unexpectedly")
++            buf += chunk
++        header, rest = buf.split(b"\r\n\r\n", 1)
++        if b" 101 " not in header.splitlines()[0]:
++            raise ConnectionError(f"WebSocket upgrade rejected: {header.splitlines()[0]!r}")
++        expected = base64.b64encode(hashlib.sha1((key + _WS_GUID).encode("ascii")).digest()).decode("ascii")
++        if expected.encode("ascii") not in header:
++            raise ConnectionError("WebSocket accept key mismatch")
++        self._buf = bytearray(rest)
+ 
+-def run_chrome(html: Path, shot: Path, width: int, height: int, extra_args):
+-    binary = find_chrome()
+-    if not binary:
+-        return None, f"no Chrome/Chromium binary on PATH (tried: {', '.join(CHROME_BINARIES)})"
++    def _read_exact(self, n: int) -> bytes:
++        while len(self._buf) < n:
++            chunk = self.sock.recv(65536)
++            if not chunk:
++                raise ConnectionError("WebSocket connection closed")
++            self._buf.extend(chunk)
++        out = bytes(self._buf[:n])
++        del self._buf[:n]
++        return out
++
++    def send_text(self, text: str) -> None:
++        payload = text.encode("utf-8")
++        mask = os.urandom(4)
++        length = len(payload)
++        hdr = bytearray([0x81])
++        if length < 126:
++            hdr.append(0x80 | length)
++        elif length < 65536:
++            hdr.append(0x80 | 126)
++            hdr.extend(struct.pack("!H", length))
++        else:
++            hdr.append(0x80 | 127)
++            hdr.extend(struct.pack("!Q", length))
++        hdr.extend(mask)
++        masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
++        self.sock.sendall(bytes(hdr) + masked)
++
++    def recv_text(self, timeout: float | None = None) -> str:
++        if timeout is not None:
++            self.sock.settimeout(timeout)
++        fragments = []
++        while True:
++            b0, b1 = self._read_exact(2)
++            fin = bool(b0 & 0x80)
++            opcode = b0 & 0x0F
++            masked = bool(b1 & 0x80)
++            length = b1 & 0x7F
++            if length == 126:
++                length = struct.unpack("!H", self._read_exact(2))[0]
++            elif length == 127:
++                length = struct.unpack("!Q", self._read_exact(8))[0]
++            mask = self._read_exact(4) if masked else None
++            data = self._read_exact(length)
++            if mask:
++                data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
++            if opcode == 0x8:
++                raise ConnectionError("WebSocket closed by peer")
++            if opcode == 0x9:  # ping -> pong
++                self.sock.sendall(bytes([0x8A, 0x80]) + os.urandom(4))
++                continue
++            if opcode == 0xA:
++                continue
++            fragments.append(data)
++            if fin:
++                return b"".join(fragments).decode("utf-8", errors="replace")
++
++    def close(self) -> None:
++        try:
++            self.sock.close()
++        except OSError:
++            pass
++
++
++def _run_chrome_cdp(binary: str, html: Path, shot: Path, width: int, height: int, extra_args: list[str]):
++    """Run headless Chrome once via CDP to collect console errors, DOM/HUD geometry, and screenshot."""
++    uri = html.resolve().as_uri()
++    tmpdir = tempfile.mkdtemp(prefix="flow-atlas-cdp-")
++    try:
++        cmd = [
++            binary,
++            "--headless=new",
++            "--disable-gpu",
++            "--no-first-run",
++            "--no-default-browser-check",
++            "--remote-debugging-port=0",
++            f"--user-data-dir={tmpdir}",
++            f"--window-size={width},{height}",
++            *extra_args,
++            "about:blank",
++        ]
++        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
++        ws = None
++        try:
++            port = None
++            deadline = time.monotonic() + 10.0
++            stderr_lines = []
++            while time.monotonic() < deadline:
++                if proc.poll() is not None:
++                    break
++                line = proc.stderr.readline() if proc.stderr else ""
++                if not line:
++                    time.sleep(0.05)
++                    continue
++                stderr_lines.append(line.strip())
++                m = re.search(r"DevTools listening on ws://[^:]+:(\d+)/", line)
++                if m:
++                    port = int(m.group(1))
++                    break
++            if not port:
++                tail = stderr_lines[-1] if stderr_lines else "no DevTools port reported"
++                return None, f"chrome CDP startup failed: {tail}"
++
++            page_ws_url = None
++            list_deadline = time.monotonic() + 5.0
++            while time.monotonic() < list_deadline:
++                try:
++                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as resp:
++                        targets = json.loads(resp.read().decode("utf-8"))
++                    for t in targets:
++                        if t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
++                            page_ws_url = t["webSocketDebuggerUrl"]
++                            break
++                    if page_ws_url:
++                        break
++                except Exception:
++                    time.sleep(0.1)
++            if not page_ws_url:
++                return None, "chrome CDP page target not found"
++
++            ws = _SimpleWS(page_ws_url, timeout=15.0)
++            msg_id = 0
++            errors = []
++            load_fired = False
++
++            def _handle_event(msg):
++                nonlocal load_fired
++                method = msg.get("method")
++                params = msg.get("params") or {}
++                if method == "Page.loadEventFired":
++                    load_fired = True
++                elif method == "Runtime.exceptionThrown":
++                    details = params.get("exceptionDetails") or {}
++                    exc = details.get("exception") or {}
++                    desc = exc.get("description") or details.get("text") or "uncaught exception"
++                    errors.append(f"pageerror: {desc.splitlines()[0]}")
++                elif method == "Runtime.consoleAPICalled" and params.get("type") == "error":
++                    parts = [
++                        str(a.get("value") if "value" in a else a.get("description", ""))
++                        for a in params.get("args") or []
++                    ]
++                    errors.append(f"console.error: {' '.join(p for p in parts if p)}")
++
++            def _call(method: str, params: dict | None = None):
++                nonlocal msg_id
++                msg_id += 1
++                cid = msg_id
++                ws.send_text(json.dumps({"id": cid, "method": method, "params": params or {}}))
++                end = time.monotonic() + 15.0
++                while time.monotonic() < end:
++                    raw = ws.recv_text(timeout=max(0.2, end - time.monotonic()))
++                    msg = json.loads(raw)
++                    if msg.get("id") == cid:
++                        if "error" in msg:
++                            raise RuntimeError(f"CDP {method} error: {msg['error']}")
++                        return msg.get("result") or {}
++                    _handle_event(msg)
++                raise TimeoutError(f"CDP {method} timed out")
++
++            _call("Page.enable")
++            _call("Runtime.enable")
++            _call(
++                "Emulation.setDeviceMetricsOverride",
++                {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False},
++            )
++            _call("Page.navigate", {"url": uri})
++
++            nav_deadline = time.monotonic() + 15.0
++            while not load_fired and time.monotonic() < nav_deadline:
++                try:
++                    msg = json.loads(ws.recv_text(timeout=0.5))
++                    _handle_event(msg)
++                except socket.timeout:
++                    continue
++
++            # Allow async DecompressionStream('gzip') hydration to settle
++            settle_end = time.monotonic() + 0.6
++            while time.monotonic() < settle_end:
++                try:
++                    msg = json.loads(ws.recv_text(timeout=max(0.05, settle_end - time.monotonic())))
++                    _handle_event(msg)
++                except socket.timeout:
++                    break
++
++            eval_res = _call("Runtime.evaluate", {"expression": _HUD_EVAL_JS, "returnByValue": True})
++            val = (eval_res.get("result") or {}).get("value") or {}
++            cnt = val.get("cnt")
++            rects = val.get("rects") or []
++
++            shot_res = _call("Page.captureScreenshot", {"format": "png"})
++            png_b64 = shot_res.get("data", "")
++            if png_b64:
++                shot.write_bytes(base64.b64decode(png_b64))
++
++            return {
++                "engine": "chrome-cdp",
++                "errors": errors,
++                "concept_count": cnt,
++                "hud_overlaps": hud_overlaps(rects),
++                "hud_checked": True,
++            }, None
++        except Exception as ex:
++            return None, f"chrome CDP failed: {ex.__class__.__name__}: {ex}"
++        finally:
++            if ws:
++                ws.close()
++            if proc.poll() is None:
++                proc.terminate()
++                try:
++                    proc.wait(timeout=3)
++                except subprocess.TimeoutExpired:
++                    proc.kill()
++                    proc.wait(timeout=2)
++    finally:
++        shutil.rmtree(tmpdir, ignore_errors=True)
++
++
++def _run_chrome_cli(binary: str, html: Path, shot: Path, width: int, height: int, extra_args: list[str]):
++    """Fallback CLI headless mode when CDP loopback is unavailable."""
+     uri = html.resolve().as_uri()
+     base = [binary, "--headless=new", "--disable-gpu", *extra_args]
+     try:
+         dom = subprocess.run(
+-            [*base, "--enable-logging=stderr", "--v=0", "--virtual-time-budget=5000", "--dump-dom", uri],
++            [*base, "--enable-logging=stderr", "--v=0", "--virtual-time-budget=2500", "--dump-dom", uri],
+             capture_output=True, text=True, timeout=60,
+         )
+         subprocess.run(
+-            [*base, f"--window-size={width},{height}", "--virtual-time-budget=4000", f"--screenshot={shot}", uri],
++            [*base, f"--window-size={width},{height}", "--virtual-time-budget=2500", f"--screenshot={shot}", uri],
+             capture_output=True, text=True, timeout=60,
+         )
+     except (OSError, subprocess.SubprocessError) as ex:
+@@ -120,41 +441,66 @@ def run_chrome(html: Path, shot: Path, width: int, height: int, extra_args):
+     return {"engine": "chrome", "errors": errors, "concept_count": cnt, "hud_overlaps": [], "hud_checked": False}, None
+ 
+ 
+-def main() -> int:
+-    ap = argparse.ArgumentParser(description="Runtime + screenshot acceptance check for a Flow Atlas HTML file")
+-    ap.add_argument("html", type=Path)
+-    ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <html>.preview.png)")
+-    ap.add_argument("--width", type=int, default=1920)
+-    ap.add_argument("--height", type=int, default=1080)
+-    ap.add_argument("--engine", choices=("auto", "playwright", "chrome"), default="auto")
+-    ap.add_argument("--chrome-arg", action="append", default=[], help="Extra flag passed to the Chrome binary (repeatable)")
+-    args = ap.parse_args()
++def run_chrome(
++    html: Path,
++    shot: Path,
++    width: int,
++    height: int,
++    extra_args: list[str],
++    chrome_bin: str | None = None,
++    allow_default_paths: bool = True,
++):
++    binary = find_chrome(explicit_bin=chrome_bin, allow_default_paths=allow_default_paths)
++    if not binary:
++        return None, f"no Chrome/Chromium binary found (checked PATH: {', '.join(CHROME_BINARIES)} and OS install paths)"
++    res, cdp_err = _run_chrome_cdp(binary, html, shot, width, height, extra_args)
++    if res:
++        return res, None
++    cli_res, cli_err = _run_chrome_cli(binary, html, shot, width, height, extra_args)
++    if cli_res:
++        cli_res["cdp_fallback_reason"] = cdp_err
++        return cli_res, None
++    return None, f"{cdp_err}; cli fallback: {cli_err}"
++
+ 
+-    if not args.html.is_file():
+-        print(json.dumps({"status": "failed", "reasons": [f"file not found: {args.html}"]}, ensure_ascii=False))
+-        return 1
+-    shot = args.screenshot or args.html.with_suffix(".preview.png")
++def verify_html(
++    html: Path,
++    screenshot: Path | None = None,
++    width: int = 1920,
++    height: int = 1080,
++    engine: str = "auto",
++    chrome_bin: str | None = None,
++    allow_default_paths: bool = True,
++    chrome_args: list[str] | None = None,
++) -> tuple[dict, int]:
++    """Run headless browser verification and return (report_dict, exit_code)."""
++    if not html.is_file():
++        return {"status": "failed", "reasons": [f"file not found: {html}"]}, 1
++    shot = screenshot or html.with_suffix(".preview.png")
+     shot.parent.mkdir(parents=True, exist_ok=True)
++    extra_args = list(chrome_args or [])
+ 
+     tried = []
+     result = None
+-    engines = ("playwright", "chrome") if args.engine == "auto" else (args.engine,)
+-    for engine in engines:
+-        if engine == "playwright":
+-            result, why = run_playwright(args.html, shot, args.width, args.height)
++    engines = ("playwright", "chrome") if engine == "auto" else (engine,)
++    for eng in engines:
++        if eng == "playwright":
++            result, why = run_playwright(html, shot, width, height)
+         else:
+-            result, why = run_chrome(args.html, shot, args.width, args.height, args.chrome_arg)
++            result, why = run_chrome(
++                html, shot, width, height, extra_args,
++                chrome_bin=chrome_bin, allow_default_paths=allow_default_paths,
++            )
+         if result:
+             break
+-        tried.append(f"{engine}: {why}")
++        tried.append(f"{eng}: {why}")
+ 
+     if not result:
+-        print(json.dumps({
++        return {
+             "status": "unverified",
+             "reasons": tried,
+             "hint": "install a headless browser (pip install playwright && playwright install chromium, or Chrome/Chromium) and rerun",
+-        }, ensure_ascii=False, indent=2))
+-        return 2
++        }, 2
+ 
+     reasons = list(result["errors"])
+     cnt = result["concept_count"]
+@@ -175,10 +521,37 @@ def main() -> int:
+         "reasons": reasons,
+         "next": "open the screenshot with an image viewer and confirm the main flow reads left-to-right without label collisions",
+     }
++    if result.get("cdp_fallback_reason"):
++        report["cdp_fallback_reason"] = result["cdp_fallback_reason"]
+     if tried:
+         report["fallback_from"] = tried
++    return report, (0 if not reasons else 1)
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Runtime + screenshot acceptance check for a Flow Atlas HTML file")
++    ap.add_argument("html", type=Path)
++    ap.add_argument("--screenshot", type=Path, default=None, help="PNG output path (default: <html>.preview.png)")
++    ap.add_argument("--width", type=int, default=1920)
++    ap.add_argument("--height", type=int, default=1080)
++    ap.add_argument("--engine", choices=("auto", "playwright", "chrome"), default="auto")
++    ap.add_argument("--chrome-bin", default=None, help="Explicit Chrome/Chromium/Edge binary path")
++    ap.add_argument("--no-default-paths", action="store_true", help="Do not scan OS standard Chrome installation directories")
++    ap.add_argument("--chrome-arg", action="append", default=[], help="Extra flag passed to the Chrome binary (repeatable)")
++    args = ap.parse_args()
++
++    report, code = verify_html(
++        args.html,
++        screenshot=args.screenshot,
++        width=args.width,
++        height=args.height,
++        engine=args.engine,
++        chrome_bin=args.chrome_bin,
++        allow_default_paths=not args.no_default_paths,
++        chrome_args=args.chrome_arg,
++    )
+     print(json.dumps(report, ensure_ascii=False, indent=2))
+-    return 0 if not reasons else 1
++    return code
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index f98357e..24e5ab2 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -11,6 +11,7 @@ from pathlib import Path
+ SKILL_DIR = Path(__file__).resolve().parents[1]
+ SCRIPTS_DIR = SKILL_DIR / "scripts"
+ EXAMPLE_SPEC = SKILL_DIR / "examples" / "order-payment-flow.spec.json"
++LOGICAL_EXAMPLE_SPEC = SKILL_DIR / "examples" / "order-payment-flow.logical.spec.json"
+ 
+ 
+ def run_py(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
+@@ -30,23 +31,36 @@ class FlowAtlasContractTest(unittest.TestCase):
+             SKILL_DIR / "references" / "spec-schema.md",
+             SKILL_DIR / "references" / "ui-principles.md",
+             SKILL_DIR / "assets" / "canvas_template.html",
++            SCRIPTS_DIR / "_geom.py",
++            SCRIPTS_DIR / "layout_flow.py",
+             SCRIPTS_DIR / "validate_flow.py",
+             SCRIPTS_DIR / "render_flow.py",
++            SCRIPTS_DIR / "build_atlas.py",
+             SCRIPTS_DIR / "export_md.py",
+             SCRIPTS_DIR / "verify_html.py",
+             EXAMPLE_SPEC,
++            LOGICAL_EXAMPLE_SPEC,
+         ]
+         for path in required:
+             self.assertTrue(path.is_file(), f"缺少必需文件: {path}")
+ 
+     def test_skill_md_references_and_workflow(self) -> None:
+-        text = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+-        self.assertIn("references/spec-schema.md", text)
+-        self.assertIn("references/ui-principles.md", text)
+-        self.assertIn("validate_flow.py", text)
+-        self.assertIn("render_flow.py", text)
+-        self.assertIn("export_md.py", text)
+-        self.assertIn("verify_html.py", text)
++        skill_md = SKILL_DIR / "SKILL.md"
++        text = skill_md.read_text(encoding="utf-8")
++        self.assertLessEqual(len(skill_md.read_bytes()), 8192, "SKILL.md 不应超过 8KB 指导线")
++        for token in (
++            "references/spec-schema.md",
++            "references/ui-principles.md",
++            "build_atlas.py",
++            "layout_flow.py",
++            "validate_flow.py",
++            "render_flow.py",
++            "export_md.py",
++            "verify_html.py",
++            "standard",
++            "deep",
++        ):
++            self.assertIn(token, text)
+ 
+     def test_open_source_docs_are_domain_agnostic(self) -> None:
+         doc_paths = [
+@@ -55,6 +69,7 @@ class FlowAtlasContractTest(unittest.TestCase):
+             SKILL_DIR / "references" / "spec-schema.md",
+             SKILL_DIR / "references" / "ui-principles.md",
+             EXAMPLE_SPEC,
++            LOGICAL_EXAMPLE_SPEC,
+         ]
+         forbidden_patterns = (
+             r"\b[a-z0-9-]+\.lan\b",
+@@ -272,6 +287,157 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+             res_ok = run_py("validate_flow.py", str(p_ok))
+             self.assertEqual(res_ok.returncode, 0, f"脱敏占位符不应误报:\n{res_ok.stderr}")
+ 
++    def test_validator_detects_badge_collision_tight_label_and_mode_filtering(self) -> None:
++        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
++
++        # 1. Service badge collides with lane badge (ERROR) + tight horizontal edge label (WARN)
++        bad_geom = copy.deepcopy(base)
++        bad_geom["nodes"][0]["y"] = 152  # svc_order top = 152-36=116, badge y=[105..126] -> overlaps lane_order badge [100..126]
++        bad_geom["nodes"][1]["y"] = 152
++        bad_geom["edges"][0]["label"] = "超长水平短段连线标签测试文本"
++        bad_geom["edges"][0]["points"] = [[274, 367], [340, 367]]
++
++        # 2. standard mode quiets non-milestone process flow warning & intra-service unlabeled edge warning
++        std = copy.deepcopy(base)
++        std["meta"]["mode"] = "standard"
++        std["nodes"][3].pop("flow", None)
++        std["nodes"][3].pop("inputs", None)
++        std["edges"][0].pop("flow", None)
++        std["edges"][0].pop("desc", None)
++        std["edges"][0].pop("plain", None)
++        std["edges"][0].pop("label", None)  # intra-service (both in svc_order), unlabeled
++
++        # Cross-service edge with no flow/desc/plain still warns
++        cross_empty = copy.deepcopy(std)
++        cross_empty["edges"][2].pop("flow", None)
++        cross_empty["edges"][2].pop("desc", None)
++        cross_empty["edges"][2].pop("plain", None)
++
++        with tempfile.TemporaryDirectory() as tmp:
++            p_geom = Path(tmp) / "geom.json"
++            p_geom.write_text(json.dumps(bad_geom, ensure_ascii=False), encoding="utf-8")
++            res_geom = run_py("validate_flow.py", str(p_geom), "--json")
++            self.assertNotEqual(res_geom.returncode, 0)
++            rep_geom = json.loads(res_geom.stdout)
++            self.assertTrue(any("collides with lane badge" in e for e in rep_geom["errors"]), rep_geom)
++            self.assertTrue(any("tight for horizontal segment" in w for w in rep_geom["warnings"]), rep_geom)
++
++            p_std = Path(tmp) / "std.json"
++            p_std.write_text(json.dumps(std, ensure_ascii=False), encoding="utf-8")
++            res_std = run_py("validate_flow.py", str(p_std), "--json")
++            self.assertEqual(res_std.returncode, 0, res_std.stdout)
++            rep_std = json.loads(res_std.stdout)
++            self.assertEqual(rep_std["mode"], "standard")
++            self.assertFalse(any("inventory_lock missing 'flow'" in w for w in rep_std["warnings"]), rep_std)
++            self.assertFalse(any("e_cart_to_order" in w for w in rep_std["warnings"]), rep_std)
++
++            p_cross = Path(tmp) / "cross.json"
++            p_cross.write_text(json.dumps(cross_empty, ensure_ascii=False), encoding="utf-8")
++            res_cross = run_py("validate_flow.py", str(p_cross), "--json")
++            rep_cross = json.loads(res_cross.stdout)
++            self.assertTrue(any("e_order_to_inv" in w for w in rep_cross["warnings"]), rep_cross)
++
++    def test_auto_layout_and_build_atlas_pipeline(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            out_html = Path(tmp) / "logical.html"
++            out_layout = Path(tmp) / "logical.layout.json"
++            out_md = Path(tmp) / "md-docs"
++            res = run_py(
++                "build_atlas.py",
++                str(LOGICAL_EXAMPLE_SPEC),
++                str(out_html),
++                "--auto-layout",
++                "--write-layout",
++                str(out_layout),
++                "--no-verify",
++                "--export-md",
++                str(out_md),
++            )
++            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++            report = json.loads(res.stdout)
++            self.assertEqual(report["status"], "rendered")
++            self.assertTrue(report["layout"]["applied"])
++            self.assertEqual(report["validation"]["mode"], "standard")
++            self.assertEqual(report["validation"]["error_count"], 0, report)
++            self.assertEqual(report["validation"]["warning_count"], 0, report)
++            self.assertTrue(out_html.is_file())
++            self.assertTrue(out_layout.is_file())
++            self.assertTrue((out_md / "INDEX.md").is_file())
++
++            laid = json.loads(out_layout.read_text(encoding="utf-8"))
++            for n in laid["nodes"]:
++                for k in ("x", "y", "w", "h"):
++                    self.assertIn(k, n)
++            fb_edge = next(e for e in laid["edges"] if e["id"] == "e_ledger_to_inv_confirm")
++            self.assertGreaterEqual(len(fb_edge.get("points", [])), 4)
++            self.assertIn("labelPos", fb_edge)
++
++            # Explicit coordinates preserved when force=False
++            sys.path.insert(0, str(SCRIPTS_DIR))
++            try:
++                import layout_flow
++                import validate_flow
++            finally:
++                sys.path.pop(0)
++            explicit_orig = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
++            preserved = layout_flow.layout_spec(explicit_orig, force=False)
++            self.assertEqual(preserved["nodes"][0]["x"], explicit_orig["nodes"][0]["x"])
++            self.assertEqual(preserved["nodes"][0]["y"], explicit_orig["nodes"][0]["y"])
++
++            # Container + inferred columns + cross-column feedback edge passes with 0 errors/warnings
++            mini = {
++                "meta": {"title": "容器与自动推导列测试", "mode": "standard"},
++                "lanes": [{"id": "l1", "label": "主处理阶段"}],
++                "services": [{"id": "s1", "name": "core-svc", "nodes": ["n1", "n2", "n3"]}],
++                "nodes": [
++                    {"id": "box_c", "entity": "WorkerGroup", "name": "分组容器", "kind": "process", "lane": "l1", "container": True},
++                    {"id": "n1", "entity": "IngestReq", "name": "入口", "kind": "entity", "lane": "l1", "parent": "box_c", "plain": "入口请求"},
++                    {"id": "n2", "entity": "RuleEval", "name": "规则计算", "kind": "process", "lane": "l1", "parent": "box_c", "plain": "执行规则"},
++                    {"id": "n3", "entity": "ResultOut", "name": "输出", "kind": "entity", "lane": "l1", "plain": "最终结果"},
++                ],
++                "edges": [
++                    {"id": "e1", "from": "n1", "to": "n2"},
++                    {"id": "e2", "from": "n2", "to": "n3"},
++                    {"id": "e3", "from": "n3", "to": "n1", "label": "重试回流", "plain": "失败回流重试"},
++                ],
++                "concepts": [],
++            }
++            mini_laid = layout_flow.layout_spec(mini)
++            mini_val = validate_flow.validate_spec(mini_laid)
++            self.assertTrue(mini_val["valid"], mini_val)
++            self.assertEqual(mini_val["warnings"], [], mini_val)
++
++            # build_atlas short-circuits on validation ERROR (exit 1, no HTML created)
++            broken_spec = Path(tmp) / "broken.json"
++            broken_spec.write_text(json.dumps({"meta": {}, "lanes": [], "nodes": []}), encoding="utf-8")
++            broken_html = Path(tmp) / "broken.html"
++            res_err = run_py("build_atlas.py", str(broken_spec), str(broken_html), "--no-verify")
++            self.assertEqual(res_err.returncode, 1)
++            self.assertEqual(json.loads(res_err.stdout)["status"], "validation_failed")
++            self.assertFalse(broken_html.exists())
++
++            # build_atlas returns exit 2 when HTML renders cleanly but browser is unavailable
++            unver_html = Path(tmp) / "unver.html"
++            res_unver = subprocess.run(
++                [
++                    sys.executable,
++                    str(SCRIPTS_DIR / "build_atlas.py"),
++                    str(LOGICAL_EXAMPLE_SPEC),
++                    str(unver_html),
++                    "--auto-layout",
++                    "--engine",
++                    "chrome",
++                    "--no-default-paths",
++                ],
++                capture_output=True,
++                text=True,
++                check=False,
++                env={"PATH": tmp},
++            )
++            self.assertEqual(res_unver.returncode, 2, res_unver.stdout + res_unver.stderr)
++            self.assertEqual(json.loads(res_unver.stdout)["status"], "rendered_unverified")
++            self.assertTrue(unver_html.is_file())
++
+ 
+ 
+ def _playwright_ready() -> bool:
+@@ -295,18 +461,37 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
+         self.assertEqual(verify_html.hud_overlaps([a, c]), [])
+         self.assertEqual(verify_html.hud_overlaps([a, b, None]), [".a overlaps .b"])
+ 
++    def test_find_chrome_platform_fallbacks_and_override(self) -> None:
++        sys.path.insert(0, str(SCRIPTS_DIR))
++        try:
++            import verify_html
++        finally:
++            sys.path.pop(0)
++        darwin_paths = verify_html.default_chrome_paths(platform_name="darwin", env={"HOME": "/Users/demo"})
++        self.assertIn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", darwin_paths)
++        win_paths = verify_html.default_chrome_paths(
++            platform_name="win32",
++            env={"PROGRAMFILES": r"C:\Program Files", "PROGRAMFILES(X86)": r"C:\Program Files (x86)", "LOCALAPPDATA": r"C:\Users\demo\AppData\Local"},
++        )
++        self.assertTrue(any(p.endswith("chrome.exe") for p in win_paths), win_paths)
++        with tempfile.TemporaryDirectory() as tmp:
++            fake = Path(tmp) / "fake-chrome"
++            fake.write_text("#!/bin/sh\n", encoding="utf-8")
++            found = verify_html.find_chrome(allow_default_paths=False, env={"PATH": "", "FLOW_ATLAS_CHROME_BIN": str(fake)})
++            self.assertEqual(found, str(fake))
++
+     def test_chrome_engine_without_binary_is_unverified(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+             html = Path(tmp) / "x.html"
+             html.write_text("<html></html>", encoding="utf-8")
+             res = subprocess.run(
+-                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome"],
++                [sys.executable, str(SCRIPTS_DIR / "verify_html.py"), str(html), "--engine", "chrome", "--no-default-paths"],
+                 capture_output=True, text=True, check=False, env={"PATH": tmp},
+             )
+             self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+             self.assertEqual(json.loads(res.stdout)["status"], "unverified")
+ 
+-    def test_rendered_example_passes_with_playwright(self) -> None:
++    def test_rendered_example_passes_with_playwright_and_chrome_cdp(self) -> None:
+         if not _playwright_ready():
+             self.skipTest("playwright + chromium not available")
+         with tempfile.TemporaryDirectory() as tmp:
+@@ -319,6 +504,34 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
+             self.assertEqual(report["concept_count"], "10")
+             self.assertTrue(Path(report["screenshot"]).is_file())
+ 
++            # Verify unified build_atlas.py --auto-layout with Playwright on logical example
++            logical_html = Path(tmp) / "logical.html"
++            res_logical = run_py("build_atlas.py", str(LOGICAL_EXAMPLE_SPEC), str(logical_html), "--auto-layout")
++            self.assertEqual(res_logical.returncode, 0, res_logical.stdout + res_logical.stderr)
++            rep_logical = json.loads(res_logical.stdout)
++            self.assertEqual(rep_logical["status"], "passed")
++            self.assertEqual(rep_logical["verify"]["concept_count"], "8")
++            self.assertTrue(rep_logical["verify"]["hud_checked"])
++
++            # Verify single-process pure-stdlib Chrome CDP engine using Playwright's Chromium binary
++            probe = subprocess.run(
++                [sys.executable, "-c", "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p: print(p.chromium.executable_path)"],
++                capture_output=True, text=True, check=False,
++            )
++            chrome_exe = probe.stdout.strip().splitlines()[0] if probe.stdout.strip() else ""
++            if chrome_exe and Path(chrome_exe).is_file():
++                cdp_shot = Path(tmp) / "cdp.png"
++                res_cdp = run_py(
++                    "verify_html.py", str(logical_html),
++                    "--engine", "chrome", "--chrome-bin", chrome_exe, "--screenshot", str(cdp_shot),
++                )
++                self.assertEqual(res_cdp.returncode, 0, res_cdp.stdout + res_cdp.stderr)
++                rep_cdp = json.loads(res_cdp.stdout)
++                self.assertEqual(rep_cdp["engine"], "chrome-cdp")
++                self.assertTrue(rep_cdp["hud_checked"])
++                self.assertEqual(rep_cdp["concept_count"], "8")
++                self.assertTrue(cdp_shot.is_file())
++
+             broken = Path(tmp) / "broken.html"
+             broken.write_text(out_html.read_text(encoding="utf-8").replace("<script>", "<script>throw new Error('boom');", 1), encoding="utf-8")
+             res_bad = run_py("verify_html.py", str(broken), "--engine", "playwright")

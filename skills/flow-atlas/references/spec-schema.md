@@ -1,6 +1,21 @@
 # flow-spec.json 契约
 
-`render_flow.py` 与 `validate_flow.py` 共同消费同一份 JSON 文件。
+`layout_flow.py`、`validate_flow.py`、`render_flow.py` 与 `build_atlas.py` 共同消费同一份 JSON 文件。
+
+## 档位模式（`meta.mode`）
+
+| 维度 | `standard`（默认，快速出图与评审） | `deep`（详尽梳理 / 归档 Markdown 知识库） |
+|---|---|---|
+| 源码核实 & 凭据脱敏 | 强约束：真实入口、停用标注、敏感凭据 `<redacted>` | 同左 |
+| 骨架与边界 | 完整泳道、服务虚线框、`spine[]`、主干节点与核心转换边 | 同左 |
+| 节点 `plain` / 交接 | 核心与里程碑节点配齐 `plain`、`inputs`/`outputs`；简单透传节点可仅写 `plain` 或 `desc` | 全部主线 `process` / `hub` 配齐 |
+| `flow[]` / `uses[]` / `sample` | 仅在核心业务逻辑、状态机、分支/循环节点填写 | 全主线 `process` 配齐嵌套 `flow[]` + `uses[]` + 关键 `sample` |
+| `pseudocode` | 仅复杂循环/分支/状态机核心节点填写 | 核心处理节点与关键转换边填写 |
+| 连线说明 | 带 `label` 或跨服务转换边写 `plain`/`desc`/`flow`；同服务普通直连边可省略 | 涉及转换/过滤/映射的连线配齐 `flow[]` 与 `pseudocode` |
+| `concepts` & `configs` | 核心实体/配置/枚举/ID，配置放 `configs{}` 去重 | 全量实体（含关键内存中间对象、`storage[]`/`fields[]`）与全量配置 |
+| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 白话拆解、对比表与误区纠偏 |
+
+> **大系统 `deep` 模式分块装配建议**：当链路跨越多个仓库或泳道时，优先先产出骨架（`meta` / `lanes` / `services` / `configs` / 核心 `concepts`），再按泳道分批生成 `nodes[]`、`edges[]` 与 `logicExplainers[]` 后由脚本合并，避免单次长输出截断或超时。
 
 ## 顶层结构
 
@@ -9,6 +24,7 @@
   "meta": {
     "title": "订单与支付数据流全景",
     "subtitle": "实体 · 配置 · ID · 状态流一体化视图",
+    "mode": "standard",
     "width": 1680,
     "height": 620
   },
@@ -42,6 +58,8 @@
 }
 ```
 
+- `meta.mode` 可省略（默认 `"standard"`），取值 `"standard"` 或 `"deep"`，`validate_flow.py` 会按该模式调整内容完整度告警。
+- `meta.width` / `meta.height` 在使用 `layout_flow.py` 或 `build_atlas.py --auto-layout` 时可省略，由布局引擎自动反算。
 - `categories` 可省略（默认即上述 5 类），也可按领域增减自定义分类。
 - `configs` 为去重真实全量配置仓库（推荐所有配置集中放这里，由 `nodes[]`、`concepts[]`、`logicExplainers[]` 通过 `configRef` / `configRefs` 引用，单份存储避免重复膨胀 HTML 体积；向后兼容直接写 `code`）。
 - `logicExplainers` 可省略；非空时在顶部工具栏「隐藏服务」按钮左侧自动渲染 **`核心逻辑解读 ✦`** 入口与多 Tab 弹窗。
@@ -77,7 +95,7 @@
 | `id` | 是 | 泳道唯一标识（供聚焦按钮使用） |
 | `label` | 是 | 泳道完整标题，如 `"离线数据流"` |
 | `shortLabel` | 否 | 聚焦按钮短名，如 `"离线"` |
-| `x`, `y`, `w`, `h` | 是 | 泳道背景框坐标与尺寸 |
+| `x`, `y`, `w`, `h` | 否（自动布局可省） | 泳道背景框坐标与尺寸；省略后由 `layout_flow.py` / `build_atlas.py --auto-layout` 按泳道顺序与节点包络自动计算 |
 | `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
 
 ### `services[]`（虚线边界）
@@ -101,7 +119,11 @@
 | `subtitle` | 否 | 节点底部小胶囊摘要（简洁 6~14 字） |
 | `kind` | 是 | `entity` \| `config` \| `process` \| `hub` |
 | `lane` | 是 | 所属泳道 `id` 或 `label` |
-| `x`, `y`, `w`, `h` | 是 | 节点坐标与尺寸 |
+| `x`, `y`, `w`, `h` | 否（自动布局可省） | 节点坐标与尺寸；省略后由 `layout_flow.py` 按中英文字符宽度与间距自动排布；已显式提供时默认保留（`--force-layout` 全量重排） |
+| `col` | 否（逻辑布局） | 泳道内逻辑列序号（整数 `0, 1, 2...`）；省略时自动按泳道内有向边拓扑层级推导 |
+| `tier` | 否（逻辑布局） | 纵向分层：`"config"`（主干上方配置位）\| `"main"`（水平主干中轴）\| `"aux"`（主干下方旁路/辅存储）；省略时按 `kind` 自动推断（`config → "config"`，其余默认 `"main"`） |
+| `order` | 否（逻辑布局） | 同 `(lane, col, tier)` 内的纵向排序号（整数，默认按声明顺序） |
+| `parent` | 否（逻辑布局） | 指向 `container: true` 父容器节点 `id`，自动布局时按子节点包络反算容器尺寸 |
 | `container` | 否 | `true` 表示父容器框，渲染在子节点下方 |
 | `milestone` | 否 | `true` 表示主链路关键里程碑节点（橙色醒目高亮框），用于强化视觉主轴层级 |
 | `mainline` | 否 | `true` 表示属于核心业务主线（供顶栏「仅看主线」一键淡化配置与旁路节点；全图均省略时自动将非 `config` 节点视为主线） |
@@ -168,8 +190,8 @@
 | `name` | 否 | 连线弹窗标题，如 `"OrderDraft → PaymentIntent 金额校验与映射"` |
 | `plain` | 否 | 一句话大白话说明该连线到底完成了什么事 |
 | `label` | 否 | 画布上的可点击短标签 |
-| `labelPos` | 否 | `[x, y]`，省略时自动取折线中点 |
-| `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时按起终点自动生成正交折线 |
+| `labelPos` | 否 | `[x, y]`，省略时由 `layout_flow.py` 自动搜索无碰撞走廊位（静态渲染默认取折线最长直线段中点） |
+| `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时 `layout_flow.py` 自动分配列间通道或上下独立走廊避开中间节点，`render_flow.py` 直接按起终点生成正交折线 |
 | `color`, `dashed`, `radius` | 否 | 线色（`#64748b` / `#0891b2` / `#ea580c`）、是否虚线、圆角半径（默认 14） |
 | `source`, `desc`, `flow[]`, `pseudocode`, `details[]`, `code` | 否 | 点击连线后弹窗展示的转换逻辑、支持缩进/样例的 `flow[]` 及标准伪代码（未填 `pseudocode` 但有 `code` 时亦启用双视图切换） |
 
