@@ -65,6 +65,7 @@ stdout 为 JSON。退出码：0 成功，1 校验或执行失败，2 等待确�
 1. 按 [references/maintenance.md](references/maintenance.md) 路由并重读各过期页 `sources` 与调用链，仅改受影响页、导航与变更路径；更新图源须重跑 Archify `finalize`；内容未变亦须核对后再 `verify`（刷新摘要不能替代语义复核）。
 2. 新增代码按需并入主题或建最小页，未覆盖区域保留 `draft`。
 3. 重跑 `build` + `check`，以 `stale_pages` 清空与 0 error 收口。
+4. 已建 Atlas 的仓库建议把 `atlasctl check --root docs/atlas` 接入合入前检查或 CI 重门禁（退出码 0 放行，1 阻断），把文档防腐化自动化。
 
 ## 与既有知识库/wiki 联动
 

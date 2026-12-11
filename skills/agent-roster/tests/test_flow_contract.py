@@ -95,3 +95,9 @@ class ContractTest(unittest.TestCase):
         self.assertIn("~/.cache/agent-roster/flows/", self.skill)
         self.assertIn("不进 git", self.spine)
         self.assertIn("orchestrator/<kind>", self.spine)
+    def test_role_slots_batch_confirmation_and_skill_preload(self) -> None:
+        roles = (ROOT / "references" / "roles.md").read_text(encoding="utf-8")
+        self.assertIn("model=<model-id>", roles)
+        self.assertIn("skills=<skill1,skill2>", roles)
+        self.assertIn("角色默认槽位批量确认", self.skill)
+        self.assertIn("沿用默认槽位", self.skill)

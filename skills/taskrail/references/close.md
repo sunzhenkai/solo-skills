@@ -15,6 +15,7 @@ criterion、验证证据、decisions、context/current、ROADMAP / 子任务状�
 ## 执行方法
 1. 写 `SUMMARY.md`：交付与验证、最终有效机制 / 根因、被推翻假设、关键决定、可复用经验、剩余风险、后续项和长期文档链接；未阻塞交付的 `F-n` 写入剩余风险或后续项。单一明确小改可用 3 段紧凑版（结果与验证、分支与合入方式、剩余风险），不硬凑空节。
 2. 只有跨任务仍成立的知识才提升到 AGENTS / ADR / glossary / 项目 wiki；任务特例留在 SUMMARY，不自动改 Skill。落点按内容分：
+   - 触及架构边界、锁死选型或反直觉取舍（难逆转、无上下文反直觉、存在真实权衡）的决定，按 [done.md](done.md) 从 `decisions.md` 提升为仓库内 `docs/adr/NNNN-*.md` 随代码提交（简洁记录动机、已落地选择与验证落点、备选及后果，可复用 `domain-modeling` 精简格式）。
    - 项目有 Atlas 时运行其 `status`，`stale_pages` 非空就把复核交给 `project-atlas`，或在 SUMMARY 后续项列出过期页。
    - 可复用经验、踩坑和操作台账写入既有知识库（无则留在 SUMMARY），保留来源、置信度与时效。
    - 跨项目验证的通用方案模式可交 `project-patterns` 沉淀为模式卡（未安装则留在 SUMMARY）。

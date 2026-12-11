@@ -24,7 +24,7 @@ description: >-
 
 ## 范围
 
-产物是能跑通的空壳：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README。业务功能、装机与系统包、部署、CI、commit / push 留给用户或其他流程；跨项目通用的功能/集成模式卡由 `project-patterns` 维护，可在脚手架就绪后按需叠加。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
+产物是能跑通的空壳与最小工程基建：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README、`scripts/worktree-setup.sh`（兼容 `taskflow` 自举钩子）、按需 `docs/playbooks/` 索引及两级 CI 模板（快门禁 + 重门禁）。业务功能、装机与系统包、部署、commit / push 留给用户或其他流程；跨项目通用的功能/集成模式卡由 `project-patterns` 维护，可在脚手架就绪后按需叠加。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
 
 ## 模式
 
@@ -78,8 +78,8 @@ Python 但不是 API（CLI / 库 / 脚本）→ 告知 v1 未覆盖并停下。
 - 模式（`init` / `align`）与目标路径
 - 依赖缺口与回退（无缺口可省略）
 - 采用的栈、各层选择与偏离默认说明
-- 启动方式、健康检查 URL 或 build / test 命令，以及修改文件（align 必列）
-- 明确未做项（业务、部署、CI、commit）
+- 启动方式、健康检查 URL、build / test 命令、worktree 自举脚本与两级 CI 入口，以及修改文件（align 必列）
+- 明确未做项（业务、部署、commit）
 
 ## 扩展
 

@@ -1,0 +1,111 @@
+diff --git a/skills/project-init/SKILL.md b/skills/project-init/SKILL.md
+index 48149a9..ae2c69c 100644
+--- a/skills/project-init/SKILL.md
++++ b/skills/project-init/SKILL.md
+@@ -24,7 +24,7 @@ description: >-
+ 
+ ## 范围
+ 
+-产物是能跑通的空壳：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README。业务功能、装机与系统包、部署、CI、commit / push 留给用户或其他流程；跨项目通用的功能/集成模式卡由 `project-patterns` 维护，可在脚手架就绪后按需叠加。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
++产物是能跑通的空壳与最小工程基建：配置、空布局、健康检查、`.env.example`（只放变量名与无害示例值）、`.gitignore`、README、`scripts/worktree-setup.sh`（兼容 `taskflow` 自举钩子）、按需 `docs/playbooks/` 索引及两级 CI 模板（快门禁 + 重门禁）。业务功能、装机与系统包、部署、commit / push 留给用户或其他流程；跨项目通用的功能/集成模式卡由 `project-patterns` 维护，可在脚手架就绪后按需叠加。扩栈改本 skill 的 reference，一次脚手架会话只用已有约定。
+ 
+ ## 模式
+ 
+@@ -78,8 +78,8 @@ Python 但不是 API（CLI / 库 / 脚本）→ 告知 v1 未覆盖并停下。
+ - 模式（`init` / `align`）与目标路径
+ - 依赖缺口与回退（无缺口可省略）
+ - 采用的栈、各层选择与偏离默认说明
+-- 启动方式、健康检查 URL 或 build / test 命令，以及修改文件（align 必列）
+-- 明确未做项（业务、部署、CI、commit）
++- 启动方式、健康检查 URL、build / test 命令、worktree 自举脚本与两级 CI 入口，以及修改文件（align 必列）
++- 明确未做项（业务、部署、commit）
+ 
+ ## 扩展
+ 
+diff --git a/skills/project-init/references/frontend.md b/skills/project-init/references/frontend.md
+index f1aac43..d528a32 100644
+--- a/skills/project-init/references/frontend.md
++++ b/skills/project-init/references/frontend.md
+@@ -53,6 +53,14 @@
+ 
+ Next.js 属于「特定场景再用」：仅当用户明确要 SSR / RSC / SEO / App Router 等、或点名 Next.js 时走下方 **Next.js 路径**（官方 `create-next-app`，TypeScript），再按 shadcn 的 Next 指南接入。不要与 Vite 并存。其余层（TS、React、Tailwind + tokens、shadcn/Radix、Lucide、Query、Zod、DESIGN.md、Storybook、Playwright、视觉回归）仍然适用，Build 改由 Next 承担；具体落地见 Next.js 路径一节。
+ 
++## Worktree 自举、Playbook 与两级 CI（两条路径共用）
++
++- `scripts/worktree-setup.sh`（可执行，供 `taskflow` 的 `--run-setup` 调用）：运行 `pnpm install --frozen-lockfile`（或已确认的 `npm ci`），复用包管理器全局 store，避免软链源仓 `node_modules` 引起路径解析异常；若存在 `.env.example` 且缺失 `.env.local`，按需提示或初始化占位。
++- `docs/playbooks/e2e.md`：记录 `playwright install`、运行 E2E 与 `--update-snapshots` 更新视觉回归基线的步骤，在根 `AGENTS.md` / README 用条件指针按需加载。
++- 两级 CI 模板（如 `.github/workflows/ci.yml`，按项目托管平台调整）：
++  - **快门禁**（每次 PR / push）：`tsc --noEmit` + lint + `build` + 密钥模式扫描；
++  - **重门禁**（合入前 / 手动或发版触发）：`storybook build` + Playwright E2E / 视觉回归（若仓库已建 `docs/atlas`，同时跑 `atlasctl check --root docs/atlas`）。
++
+ ## Vite 路径（默认）
+ 
+ ### 官方入口
+@@ -180,6 +188,7 @@ pnpm exec storybook build
+ | E2E | Playwright 配置 + 至少一条 smoke |
+ | Visual Regression | 至少一条 `toHaveScreenshot`（或用户明确拒绝视觉回归） |
+ | Unit | 用户要单测时才需要 Vitest |
++| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh`、`docs/playbooks/e2e.md` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
+ 
+ Vue / CRA / Svelte / 无打包静态页：报告「栈不兼容」，**不改代码**，除非用户明确要求迁移并确认计划。仅缺 shadcn/Tailwind、其余已是 Vite+React+TS 时，确认后按官方 `shadcn init` 补齐。
+ 
+@@ -318,5 +327,6 @@ pnpm exec storybook build
+ | E2E | Playwright 配置 + 至少一条 smoke |
+ | Visual Regression | 至少一条 `toHaveScreenshot`（或用户明确拒绝） |
+ | Unit | 用户要单测时才需要 Vitest |
++| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh`、`docs/playbooks/e2e.md` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
+ 
+ 仅缺 shadcn/Tailwind、其余已是 Next+React+TS 时，确认后按官方 `shadcn` Next 指南补齐。用户点名 Pages Router 或 JavaScript：按用户要求对照，并在摘要标明偏离，不要强改。
+diff --git a/skills/project-init/references/python-api.md b/skills/project-init/references/python-api.md
+index f0e576e..4b86c86 100644
+--- a/skills/project-init/references/python-api.md
++++ b/skills/project-init/references/python-api.md
+@@ -82,7 +82,15 @@ uv add --dev pytest httpx ruff pyright
+ 
+ `.gitignore` 至少覆盖：`.venv/`、`__pycache__/`、`*.py[cod]`、`.env`、`.ruff_cache/`、`.pytest_cache/`、`.mypy_cache/`。Django 路径另加 `db.sqlite3`、`staticfiles/`；SQLAlchemy 路径另加 `*.db`。
+ 
+-README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装），只写当前仓库真实存在的内容。
++README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装）、`scripts/worktree-setup.sh` 与两级 CI 入口，只写当前仓库真实存在的内容。
++
++### Worktree 自举、Playbook 与两级 CI
++
++- `scripts/worktree-setup.sh`（可执行，供 `taskflow` 的 `--run-setup` 调用）：运行 `uv sync --frozen`（无 `uv` 时初始化 `.venv` 并安装依赖），若 `.env` 不存在则从 `.env.example` 复制一份本地开发模板（保留已有 `.env`）。
++- `docs/playbooks/`：涉及 Playwright E2E 或多步测试准备时生成 `docs/playbooks/e2e.md`，并在根 `AGENTS.md` / README 用条件指针引用。
++- 两级 CI 模板（如 `.github/workflows/ci.yml`，按项目托管平台调整）：
++  - **快门禁**（每次 PR / push）：`ruff check .` + 类型检查（pyright/mypy）+ `pytest` + 密钥模式扫描；
++  - **重门禁**（合入前 / 手动或发版触发）：核心链路 E2E 与冒烟检查（若仓库已建 `docs/atlas`，同时跑 `atlasctl check --root docs/atlas` 拦截过期文档）。
+ 
+ ## FastAPI（默认）
+ 
+@@ -282,6 +290,7 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
+ | 配置 | 密钥与 `DATABASE_URL` 来自环境变量；无明文生产密钥入库 |
+ | 测试 | pytest 可运行；httpx 覆盖 health |
+ | Tooling | 已有 Ruff / 类型检查则不换实现；没有则按推荐提议 |
++| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
+ | Jobs / Playwright / SQLModel | 仅当项目已有该需求或用户要加 |
+ 
+ ### 已是 Django
+@@ -296,5 +305,6 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
+ | ORM | 沿用 Django ORM（保持既有生态） |
+ | 密钥 | 无明文生产密钥入库 |
+ | 测试 | pytest 可运行（pytest-django 或项目已有等价） |
++| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
+ 
+ 已是未点名且 v1 未覆盖的框架，或 Python 但不是 API：报告「栈不兼容」，给出若迁移需要替换的入口与依赖；**不改代码**，除非用户明确要求迁移并确认计划。
+diff --git a/skills/project-init/tests/test_project_init_contract.py b/skills/project-init/tests/test_project_init_contract.py
+index a3d3e62..e75ae45 100644
+--- a/skills/project-init/tests/test_project_init_contract.py
++++ b/skills/project-init/tests/test_project_init_contract.py
+@@ -184,3 +184,12 @@ class ContractTest(unittest.TestCase):
+         self.assertIn("DEBUG=true", py_ref)
+         self.assertNotIn("APP_SECRET_KEY=", py_ref)
+         self.assertNotIn("APP_DEBUG=", py_ref)
++    def test_worktree_setup_playbooks_and_two_tier_ci_contract(self) -> None:
++        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
++        py = (ROOT / "references" / "python-api.md").read_text(encoding="utf-8")
++        fe = (ROOT / "references" / "frontend.md").read_text(encoding="utf-8")
++        for needle in ("scripts/worktree-setup.sh", "docs/playbooks/", "两级 CI"):
++            self.assertIn(needle, skill)
++        for text in (py, fe):
++            for needle in ("scripts/worktree-setup.sh", "docs/playbooks/e2e.md", "快门禁", "重门禁", "atlasctl check"):
++                self.assertIn(needle, text)

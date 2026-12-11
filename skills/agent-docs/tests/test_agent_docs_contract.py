@@ -127,6 +127,12 @@ class AgentsMdContract(unittest.TestCase):
             self.assertIn(needle, AGENTS_MD)
 
 
+    def test_agents_md_defines_playbooks_and_selective_nested_files(self) -> None:
+        self.assertIn("docs/playbooks/<topic>.md", AGENTS_MD)
+        self.assertIn("按需建局部 `AGENTS.md`", AGENTS_MD)
+        self.assertIn("跑 E2E 前先读 `docs/playbooks/e2e.md`", AGENTS_MD)
+
+
 class ReviewContract(unittest.TestCase):
     def test_review_is_read_only_and_evidence_based(self) -> None:
         self.assertIn("评审保持只读", REVIEW)

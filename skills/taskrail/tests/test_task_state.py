@@ -411,5 +411,55 @@ class TaskStateTest(unittest.TestCase):
         self.assertIn('reopen_reason: "发现边界回归"', txt)
 
 
+    def test_summary_aggregates_needs_decision_and_ready_to_merge(self) -> None:
+        empty = self.run_state("summary", str(self.workspace), "--json")
+        self.assertEqual(empty.returncode, 0, empty.stdout)
+        self.assertEqual(json.loads(empty.stdout)["counts"]["total"], 0)
+
+        # 1) pending intent -> needs_decision
+        self.init("alpha")
+        # 2) blocked task -> needs_decision
+        self.init("beta")
+        self.run_state("update", str(self.workspace), "beta", "--status", "blocked", "--next", "等待接口文档")
+        # 3) close + SUMMARY.md + registered worktree branch -> ready_to_merge
+        self.init("gamma")
+        gamma = self.workspace / "tasks" / "ongoing" / "gamma"
+        self.confirm_intent(gamma)
+        self.confirm_plan(gamma)
+        (gamma / "SUMMARY.md").write_text("# 交付总结\n\n- 验证全过\n", encoding="utf-8")
+        self.run_state("update", str(self.workspace), "gamma", "--current-ref", "close")
+        wt_reg = self.workspace / "worktrees" / "gamma" / "registry.json"
+        wt_reg.parent.mkdir(parents=True, exist_ok=True)
+        wt_reg.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "task_id": "gamma",
+                    "repos": {"app": {"branch": "task/gamma", "worktree": str(self.workspace / "worktrees/gamma/app")}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        res_json = self.run_state("summary", str(self.workspace), "--json")
+        self.assertEqual(res_json.returncode, 0, res_json.stdout + res_json.stderr)
+        payload = json.loads(res_json.stdout)
+        self.assertEqual(payload["counts"]["total"], 3)
+        self.assertEqual(payload["counts"]["needs_decision"], 2)
+        self.assertEqual(payload["counts"]["ready_to_merge"], 1)
+        decision_ids = {item["task_path"]: item["reasons"] for item in payload["needs_decision"]}
+        self.assertIn("intent-pending", decision_ids["alpha"])
+        self.assertIn("blocked", decision_ids["beta"])
+        self.assertEqual(payload["ready_to_merge"][0]["task_path"], "gamma")
+        self.assertEqual(payload["ready_to_merge"][0]["branches"], ["task/gamma"])
+
+        res_text = self.run_state("summary", str(self.workspace))
+        self.assertEqual(res_text.returncode, 0, res_text.stdout + res_text.stderr)
+        self.assertIn("任务总览：共 3 项", res_text.stdout)
+        self.assertIn("待拍板：", res_text.stdout)
+        self.assertIn("待合入：", res_text.stdout)
+        self.assertIn("task/gamma", res_text.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

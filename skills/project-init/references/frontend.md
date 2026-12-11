@@ -53,6 +53,14 @@
 
 Next.js 属于「特定场景再用」：仅当用户明确要 SSR / RSC / SEO / App Router 等、或点名 Next.js 时走下方 **Next.js 路径**（官方 `create-next-app`，TypeScript），再按 shadcn 的 Next 指南接入。不要与 Vite 并存。其余层（TS、React、Tailwind + tokens、shadcn/Radix、Lucide、Query、Zod、DESIGN.md、Storybook、Playwright、视觉回归）仍然适用，Build 改由 Next 承担；具体落地见 Next.js 路径一节。
 
+## Worktree 自举、Playbook 与两级 CI（两条路径共用）
+
+- `scripts/worktree-setup.sh`（可执行，供 `taskflow` 的 `--run-setup` 调用）：运行 `pnpm install --frozen-lockfile`（或已确认的 `npm ci`），复用包管理器全局 store，避免软链源仓 `node_modules` 引起路径解析异常；若存在 `.env.example` 且缺失 `.env.local`，按需提示或初始化占位。
+- `docs/playbooks/e2e.md`：记录 `playwright install`、运行 E2E 与 `--update-snapshots` 更新视觉回归基线的步骤，在根 `AGENTS.md` / README 用条件指针按需加载。
+- 两级 CI 模板（如 `.github/workflows/ci.yml`，按项目托管平台调整）：
+  - **快门禁**（每次 PR / push）：`tsc --noEmit` + lint + `build` + 密钥模式扫描；
+  - **重门禁**（合入前 / 手动或发版触发）：`storybook build` + Playwright E2E / 视觉回归（若仓库已建 `docs/atlas`，同时跑 `atlasctl check --root docs/atlas`）。
+
 ## Vite 路径（默认）
 
 ### 官方入口
@@ -180,6 +188,7 @@ pnpm exec storybook build
 | E2E | Playwright 配置 + 至少一条 smoke |
 | Visual Regression | 至少一条 `toHaveScreenshot`（或用户明确拒绝视觉回归） |
 | Unit | 用户要单测时才需要 Vitest |
+| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh`、`docs/playbooks/e2e.md` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
 
 Vue / CRA / Svelte / 无打包静态页：报告「栈不兼容」，**不改代码**，除非用户明确要求迁移并确认计划。仅缺 shadcn/Tailwind、其余已是 Vite+React+TS 时，确认后按官方 `shadcn init` 补齐。
 
@@ -318,5 +327,6 @@ pnpm exec storybook build
 | E2E | Playwright 配置 + 至少一条 smoke |
 | Visual Regression | 至少一条 `toHaveScreenshot`（或用户明确拒绝） |
 | Unit | 用户要单测时才需要 Vitest |
+| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh`、`docs/playbooks/e2e.md` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
 
 仅缺 shadcn/Tailwind、其余已是 Next+React+TS 时，确认后按官方 `shadcn` Next 指南补齐。用户点名 Pages Router 或 JavaScript：按用户要求对照，并在摘要标明偏离，不要强改。
