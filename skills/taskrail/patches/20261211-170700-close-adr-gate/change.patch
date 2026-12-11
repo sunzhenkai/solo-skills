@@ -1,0 +1,45 @@
+diff --git a/skills/taskrail/references/close.md b/skills/taskrail/references/close.md
+index d312e52..b610017 100644
+--- a/skills/taskrail/references/close.md
++++ b/skills/taskrail/references/close.md
+@@ -15,6 +15,7 @@ criterion、验证证据、decisions、context/current、ROADMAP / 子任务状
+ ## 执行方法
+ 1. 写 `SUMMARY.md`：交付与验证、最终有效机制 / 根因、被推翻假设、关键决定、可复用经验、剩余风险、后续项和长期文档链接；未阻塞交付的 `F-n` 写入剩余风险或后续项。单一明确小改可用 3 段紧凑版（结果与验证、分支与合入方式、剩余风险），不硬凑空节。
+ 2. 只有跨任务仍成立的知识才提升到 AGENTS / ADR / glossary / 项目 wiki；任务特例留在 SUMMARY，不自动改 Skill。落点按内容分：
++   - 触及架构边界、锁死选型或反直觉取舍（难逆转、无上下文反直觉、存在真实权衡）的决定，按 [done.md](done.md) 从 `decisions.md` 提升为仓库内 `docs/adr/NNNN-*.md` 随代码提交（简洁记录动机、已落地选择与验证落点、备选及后果，可复用 `domain-modeling` 精简格式）。
+    - 项目有 Atlas 时运行其 `status`，`stale_pages` 非空就把复核交给 `project-atlas`，或在 SUMMARY 后续项列出过期页。
+    - 可复用经验、踩坑和操作台账写入既有知识库（无则留在 SUMMARY），保留来源、置信度与时效。
+    - 跨项目验证的通用方案模式可交 `project-patterns` 沉淀为模式卡（未安装则留在 SUMMARY）。
+diff --git a/skills/taskrail/references/done.md b/skills/taskrail/references/done.md
+index 7067177..ca00dba 100644
+--- a/skills/taskrail/references/done.md
++++ b/skills/taskrail/references/done.md
+@@ -9,7 +9,7 @@
+ 5. **父子闭环**：所有直接子任务 done，父 ROADMAP 集成项和总判据已验证。
+ 6. **评审处置**：Blocker / Major 均 fixed；未修复项的 accepted-recorded 在 human 下必须有用户明确接受，goal 不放行。
+ 7. **观感**：用户原话有观感目标时，下方验收已过。
+-8. **知识闭环**：SUMMARY.md 已写结果、验证、认知更正、可复用经验、剩余风险和合入方式。
++8. **知识闭环**：SUMMARY.md 已写结果、验证、认知更正、可复用经验、剩余风险和合入方式；凡触及架构边界、锁死选型或反直觉取舍（难逆转、无上下文反直觉、存在真实权衡）的决定，已从任务台账提升为仓库内 `docs/adr/NNNN-*.md` 随代码提交。
+ 9. **不少交付**：未验证项不能算过；验证不足、接受剩余风险、缩小 criterion 或交付面必须按确认协议获放行，否则保持未完成。
+ 
+ ## 观感验收
+diff --git a/skills/taskrail/tests/test_flow_closure_contract.py b/skills/taskrail/tests/test_flow_closure_contract.py
+index b7ff07a..19ba286 100644
+--- a/skills/taskrail/tests/test_flow_closure_contract.py
++++ b/skills/taskrail/tests/test_flow_closure_contract.py
+@@ -48,6 +48,15 @@ class TerminalTest(unittest.TestCase):
+         self.assertIn("不自动 push 或清理 worktree", report)
+ 
+ 
++    def test_close_and_done_require_adr_promotion_for_irreversible_tradeoffs(self) -> None:
++        done = (ROOT / "references" / "done.md").read_text(encoding="utf-8")
++        close = (ROOT / "references" / "close.md").read_text(encoding="utf-8")
++        self.assertIn("docs/adr/NNNN-*.md", done)
++        self.assertIn("难逆转", done)
++        self.assertIn("docs/adr/NNNN-*.md", close)
++        self.assertIn("decisions.md", close)
++
++
+ class ExecutionReadinessTest(unittest.TestCase):
+     def test_openspec_dependencies_checked_only_when_selected(self) -> None:
+         handoff = (ROOT / "references" / "handoff.md").read_text(encoding="utf-8")

@@ -1,0 +1,321 @@
+diff --git a/skills/taskrail/SKILL.md b/skills/taskrail/SKILL.md
+index 86c7771..60ec380 100644
+--- a/skills/taskrail/SKILL.md
++++ b/skills/taskrail/SKILL.md
+@@ -29,13 +29,14 @@ taskrail intent <一句话目标>
+ taskrail resume [task-id]
+ taskrail explain [task-id]
+ taskrail list
++taskrail summary
+ ```
+ 
+ `/goal`、`goal:` 或沿用的 `confirm_mode: goal` 只改变确认方式，不改变路由。停点统一见 [references/confirm-protocol.md](references/confirm-protocol.md)（其中**大型项目、重大改动或架构调整**无论 `human` 还是 `goal`，动工前均先人话对齐方案并等明确放行）。`intent` 只做意图确认，按 [references/intent.md](references/intent.md) 执行；没有任务目录就只在对话里给复述，不建执行分支。`explain` 只读说明当前环节、跳过理由、子任务和下一动作。
+ 
+ ## 绑定与恢复
+ 
+-按 [references/ledger.md](references/ledger.md) 确定 workspace、新建或恢复任务；手工补写 `PLAN` / `context/current` / `design` / `SUMMARY` 时按 [references/templates.md](references/templates.md) 格式。热状态、归档/重开与 INDEX 更新使用 `python3 <taskrail>/scripts/task_state.py <command> <workspace> ...`。
++按 [references/ledger.md](references/ledger.md) 确定 workspace、新建或恢复任务；手工补写 `PLAN` / `context/current` / `design` / `SUMMARY` 时按 [references/templates.md](references/templates.md) 格式。热状态、归档/重开、INDEX 更新与全量进度汇报（`summary`）使用 `python3 <taskrail>/scripts/task_state.py <command> <workspace> ...`；用户要求「汇报情况」或 `taskrail summary` 时直接运行 `task_state.py summary <workspace>` 汇总活跃任务、待拍板项与待合入分支。
+ 
+ resume 先跑 `reconcile`，只读 `TASK.md`、当前 `PLAN.md` / `ROADMAP.md` 就绪行、`context/current.md` 和当前 reference；不默认加载 history、兄弟子任务或全部 OpenSpec changes。driver 归档、目录位置或 checkbox 全勾都不能单独推出 done。
+ 
+diff --git a/skills/taskrail/references/confirm-protocol.md b/skills/taskrail/references/confirm-protocol.md
+index 2d7f188..db70633 100644
+--- a/skills/taskrail/references/confirm-protocol.md
++++ b/skills/taskrail/references/confirm-protocol.md
+@@ -25,4 +25,4 @@ criterion 可检查；当前 plan 能走到判据；交付标准无漏 / 越界
+ 
+ ## 异源模型审
+ 
+-使用另一个模型（与执行者不同、最好更强），附 criterion、不做、相关 plan / design 与证据。P0 / P1 挡路，P2 不挡；同问题两轮未解按 user-report 停。跨机器 / 跨模型委派可经 `agent-roster`（未装则用宿主异源 subagent）；派不出记录降级自审，不静默宣称通过。观感迭代停止以 `pretty-ui/references/critique.md`「迭代与停止」为准（未装 `pretty-ui` 时最多两轮）。
++使用另一个模型（与执行者不同、最好更强），附 criterion、不做、相关 plan / design 与证据。P0 / P1 挡路，P2 / P3 不挡；`goal` 模式下 P2 / P3 低优项由编排者结合 `criterion` 直接裁决修复或跳过并留痕，不作为停点打断用户；同问题两轮未解按 user-report 停。跨机器 / 跨模型委派可经 `agent-roster`（未装则用宿主异源 subagent）；派不出记录降级自审，不静默宣称通过。观感迭代停止以 `pretty-ui/references/critique.md`「迭代与停止」为准（未装 `pretty-ui` 时最多两轮）。
+diff --git a/skills/taskrail/references/review.md b/skills/taskrail/references/review.md
+index 0976ba1..c808036 100644
+--- a/skills/taskrail/references/review.md
++++ b/skills/taskrail/references/review.md
+@@ -15,7 +15,7 @@ criterion、当前提交号或 worktree diff、审与不审范围、相关 desig
+ ## 执行方法
+ 1. 调用 `role-review`（`mode=review` + 完整 `roles=` 与审阅边界）；需跨机器 / 跨模型 Endpoint 派发时带 `endpoint=` 经 `agent-roster` 执行。对应下游 skill 未安装或不可用时，按 [confirm-protocol.md](confirm-protocol.md)「异源模型审」派异源模型或显式记录降级自审，不静默宣称独立通过。纯 Git diff / MR / PR 自动化代码审查不纳入本环节，如需可提示用户另行调用 `way2cr`。
+ 2. 评审报告落 `reviews/<topic>.md`；Blocker / Major 按稳定编号 `RF-n` 跟踪。
+-3. 处置记录由本任务维护：`fixed` 需附修复后重验证据；`accepted-recorded` 在 human 需用户明确接受，goal 不放行 Blocker / Major。
++3. 处置记录由本任务维护：`fixed` 需附修复后重验证据；`accepted-recorded` 在 human 需用户明确接受，goal 不放行 Blocker / Major。`goal` 模式下，P2 / P3 低优或建议类 findings 由编排者（Leader）结合 `criterion`、影响面与变更成本直接裁决修复或跳过，并把裁决理由记入 `reviews/<topic>.md` 与 `decisions.md`，不逐条打断用户。
+ 
+ ## 产出
+ `reviews/<topic>.md` 评审报告与 findings 处置记录。
+diff --git a/skills/taskrail/scripts/task_state.py b/skills/taskrail/scripts/task_state.py
+index 2070ffa..b88b5d4 100644
+--- a/skills/taskrail/scripts/task_state.py
++++ b/skills/taskrail/scripts/task_state.py
+@@ -9,6 +9,7 @@ Commands:
+   task_state.py release <workspace> <task-path> [--owner WORKER-ID] [--force]
+   task_state.py rebuild-index <workspace>
+   task_state.py reconcile <workspace> <task-path> [--repair] [--json]
++  task_state.py summary <workspace> [--json]
+ 
+ <task-path> is a task id or <parent-id>/subtasks/<child-id>, relative to tasks/ongoing/.
+ """
+@@ -542,6 +543,156 @@ def reconcile(workspace: Path, value: str, repair: bool) -> dict:
+     return result
+ 
+ 
++
++def worktree_key_for(task_path: str) -> str:
++    _, parent, slug = split_task_path(task_path)
++    return f"{parent}--{slug}" if parent else slug
++
++
++def extract_next_action(text: str) -> str:
++    match = re.search(r"^##\s+下一动作\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
++    if not match:
++        return ""
++    for line in match.group(1).splitlines():
++        cleaned = line.strip().lstrip("-* ").strip()
++        if cleaned:
++            return cleaned
++    return ""
++
++
++def read_worktree_branches(workspace: Path, task_path: str) -> list[dict[str, str]]:
++    reg_path = workspace / "worktrees" / worktree_key_for(task_path) / "registry.json"
++    if not reg_path.is_file():
++        return []
++    try:
++        data = json.loads(reg_path.read_text(encoding="utf-8"))
++    except (OSError, json.JSONDecodeError):
++        return []
++    repos = data.get("repos")
++    if not isinstance(repos, dict):
++        return []
++    out: list[dict[str, str]] = []
++    for repo_id, entry in sorted(repos.items()):
++        if isinstance(entry, dict):
++            out.append(
++                {
++                    "repo_id": str(repo_id),
++                    "branch": str(entry.get("branch", "")),
++                    "worktree": str(entry.get("worktree", "")),
++                }
++            )
++    return out
++
++
++def summarize_tasks(workspace: Path) -> dict:
++    ongoing_root = workspace / "tasks" / "ongoing"
++    task_files = sorted(ongoing_root.glob("**/TASK.md")) if ongoing_root.is_dir() else []
++    tasks: list[dict] = []
++    needs_decision: list[dict] = []
++    ready_to_merge: list[dict] = []
++    status_counts = {"active": 0, "blocked": 0, "pending": 0, "done": 0}
++
++    for task_md in task_files:
++        task_root = task_md.parent
++        task_path = task_root.relative_to(ongoing_root).as_posix()
++        meta, text = parse_task(task_md)
++        status = meta.get("status", "unknown")
++        if status in status_counts:
++            status_counts[status] += 1
++        current_ref = meta.get("current_ref", "null")
++        title = text.split("# ", 1)[1].split("\n", 1)[0].strip() if "# " in text else meta.get("slug", task_path)
++        branches = read_worktree_branches(workspace, task_path)
++        reasons: list[str] = []
++        if status == "blocked":
++            reasons.append("blocked")
++        if current_ref == "approve":
++            reasons.append("awaiting-approval")
++        if status == "active" and current_ref == "intent" and intent_confirm_state(task_root) == "pending":
++            reasons.append("intent-pending")
++        if status == "active" and current_ref in {"plan", "execute"} and plan_confirm_state(task_root) == "pending":
++            reasons.append("plan-pending")
++        is_ready_merge = (
++            status == "active"
++            and current_ref == "close"
++            and has_valid_summary(task_root)
++            and bool(branches)
++        )
++        entry = {
++            "task_path": task_path,
++            "title": title,
++            "status": status,
++            "current_ref": current_ref,
++            "confirm_mode": meta.get("confirm_mode", "human"),
++            "claimed_by": meta.get("claimed_by", "null"),
++            "branches": [item["branch"] for item in branches if item["branch"]],
++            "next_action": extract_next_action(text),
++            "decision_reasons": reasons,
++            "ready_to_merge": is_ready_merge,
++        }
++        tasks.append(entry)
++        if reasons:
++            needs_decision.append(
++                {
++                    "task_path": task_path,
++                    "title": title,
++                    "reasons": reasons,
++                    "next_action": entry["next_action"],
++                }
++            )
++        if is_ready_merge:
++            ready_to_merge.append(
++                {
++                    "task_path": task_path,
++                    "title": title,
++                    "branches": entry["branches"],
++                    "repos": branches,
++                }
++            )
++
++    return {
++        "ok": True,
++        "workspace": str(workspace),
++        "counts": {
++            "total": len(tasks),
++            **status_counts,
++            "needs_decision": len(needs_decision),
++            "ready_to_merge": len(ready_to_merge),
++        },
++        "needs_decision": needs_decision,
++        "ready_to_merge": ready_to_merge,
++        "tasks": tasks,
++    }
++
++
++def format_summary(report: dict) -> str:
++    counts = report["counts"]
++    lines = [
++        f"任务总览：共 {counts['total']} 项（active {counts['active']} / blocked {counts['blocked']} / pending {counts['pending']} / done {counts['done']}），待拍板 {counts['needs_decision']}，待合入 {counts['ready_to_merge']}。"
++    ]
++    if report["needs_decision"]:
++        lines.append("")
++        lines.append("待拍板：")
++        for item in report["needs_decision"]:
++            reason_str = ", ".join(item["reasons"])
++            suffix = f" —— {item['next_action']}" if item["next_action"] else ""
++            lines.append(f"- {item['task_path']} [{reason_str}]{suffix}")
++    if report["ready_to_merge"]:
++        lines.append("")
++        lines.append("待合入：")
++        for item in report["ready_to_merge"]:
++            branch_str = ", ".join(item["branches"])
++            lines.append(f"- {item['task_path']} ({branch_str})")
++    if report["tasks"]:
++        lines.append("")
++        lines.append("进行中任务：")
++        for item in report["tasks"]:
++            owner = f" @{item['claimed_by']}" if item["claimed_by"] not in {"", "null", "None"} else ""
++            lines.append(
++                f"- {item['task_path']} | {item['status']}/{item['current_ref']} ({item['confirm_mode']}{owner})"
++            )
++    return "\n".join(lines)
++
++
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+     sub = parser.add_subparsers(dest="command", required=True)
+@@ -587,6 +738,9 @@ def main(argv: list[str] | None = None) -> int:
+     rec.add_argument("task_path")
+     rec.add_argument("--repair", action="store_true")
+     rec.add_argument("--json", action="store_true")
++    summ = sub.add_parser("summary")
++    summ.add_argument("workspace")
++    summ.add_argument("--json", action="store_true")
+     args = parser.parse_args(argv)
+     try:
+         workspace = Path(args.workspace).expanduser().resolve()
+@@ -611,6 +765,8 @@ def main(argv: list[str] | None = None) -> int:
+         elif args.command == "rebuild-index":
+             with state_lock(workspace):
+                 result = {"ok": True, "index": str(rebuild_index(workspace))}
++        elif args.command == "summary":
++            result = summarize_tasks(workspace)
+         else:
+             result = reconcile(workspace, args.task_path, args.repair)
+     except (StateError, OSError, json.JSONDecodeError) as exc:
+@@ -618,7 +774,10 @@ def main(argv: list[str] | None = None) -> int:
+         code = 1
+     else:
+         code = 0 if result.get("ok") else 1
+-    print(json.dumps(result, ensure_ascii=False, indent=2))
++    if args.command == "summary" and code == 0 and not getattr(args, "json", False):
++        print(format_summary(result))
++    else:
++        print(json.dumps(result, ensure_ascii=False, indent=2))
+     return code
+ 
+ 
+diff --git a/skills/taskrail/tests/test_confirm_contract.py b/skills/taskrail/tests/test_confirm_contract.py
+index cb0cfc9..38005b4 100644
+--- a/skills/taskrail/tests/test_confirm_contract.py
++++ b/skills/taskrail/tests/test_confirm_contract.py
+@@ -98,5 +98,13 @@ class ConfirmContractTest(unittest.TestCase):
+         self.assertNotIn("五元组", self.ur)
+ 
+ 
++    def test_goal_mode_allows_leader_triage_for_low_priority_review_findings(self) -> None:
++        review = (ROOT / "references" / "review.md").read_text(encoding="utf-8")
++        self.assertIn("P2 / P3", review)
++        self.assertIn("直接裁决修复或跳过", review)
++        self.assertIn("P2 / P3", self.text)
++        self.assertIn("直接裁决修复或跳过并留痕", self.text)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/skills/taskrail/tests/test_task_state.py b/skills/taskrail/tests/test_task_state.py
+index 651286f..7a13a84 100644
+--- a/skills/taskrail/tests/test_task_state.py
++++ b/skills/taskrail/tests/test_task_state.py
+@@ -411,5 +411,55 @@ class TaskStateTest(unittest.TestCase):
+         self.assertIn('reopen_reason: "发现边界回归"', txt)
+ 
+ 
++    def test_summary_aggregates_needs_decision_and_ready_to_merge(self) -> None:
++        empty = self.run_state("summary", str(self.workspace), "--json")
++        self.assertEqual(empty.returncode, 0, empty.stdout)
++        self.assertEqual(json.loads(empty.stdout)["counts"]["total"], 0)
++
++        # 1) pending intent -> needs_decision
++        self.init("alpha")
++        # 2) blocked task -> needs_decision
++        self.init("beta")
++        self.run_state("update", str(self.workspace), "beta", "--status", "blocked", "--next", "等待接口文档")
++        # 3) close + SUMMARY.md + registered worktree branch -> ready_to_merge
++        self.init("gamma")
++        gamma = self.workspace / "tasks" / "ongoing" / "gamma"
++        self.confirm_intent(gamma)
++        self.confirm_plan(gamma)
++        (gamma / "SUMMARY.md").write_text("# 交付总结\n\n- 验证全过\n", encoding="utf-8")
++        self.run_state("update", str(self.workspace), "gamma", "--current-ref", "close")
++        wt_reg = self.workspace / "worktrees" / "gamma" / "registry.json"
++        wt_reg.parent.mkdir(parents=True, exist_ok=True)
++        wt_reg.write_text(
++            json.dumps(
++                {
++                    "version": 1,
++                    "task_id": "gamma",
++                    "repos": {"app": {"branch": "task/gamma", "worktree": str(self.workspace / "worktrees/gamma/app")}},
++                }
++            ),
++            encoding="utf-8",
++        )
++
++        res_json = self.run_state("summary", str(self.workspace), "--json")
++        self.assertEqual(res_json.returncode, 0, res_json.stdout + res_json.stderr)
++        payload = json.loads(res_json.stdout)
++        self.assertEqual(payload["counts"]["total"], 3)
++        self.assertEqual(payload["counts"]["needs_decision"], 2)
++        self.assertEqual(payload["counts"]["ready_to_merge"], 1)
++        decision_ids = {item["task_path"]: item["reasons"] for item in payload["needs_decision"]}
++        self.assertIn("intent-pending", decision_ids["alpha"])
++        self.assertIn("blocked", decision_ids["beta"])
++        self.assertEqual(payload["ready_to_merge"][0]["task_path"], "gamma")
++        self.assertEqual(payload["ready_to_merge"][0]["branches"], ["task/gamma"])
++
++        res_text = self.run_state("summary", str(self.workspace))
++        self.assertEqual(res_text.returncode, 0, res_text.stdout + res_text.stderr)
++        self.assertIn("任务总览：共 3 项", res_text.stdout)
++        self.assertIn("待拍板：", res_text.stdout)
++        self.assertIn("待合入：", res_text.stdout)
++        self.assertIn("task/gamma", res_text.stdout)
++
++
+ if __name__ == "__main__":
+     unittest.main()

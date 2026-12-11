@@ -61,6 +61,42 @@ class ProbeAndResolveAlignmentTest(unittest.TestCase):
         resolve_role.self_check()
 
 
+    def test_resolve_role_parses_and_writes_model_and_skills_slots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            agents = Path(tmp) / "agents"
+            host_dir = agents / "example-host"
+            host_dir.mkdir(parents=True)
+            (host_dir / "codex.md").write_text(
+                "# example-host/codex\n\n## 探测状态\n\n- 2026-01-01 00:00 —— L1 ✅ x —— L2 ✅ ok\n",
+                encoding="utf-8",
+            )
+            rc_write = resolve_role.run(
+                [
+                    "--write",
+                    "developer",
+                    "example-host/codex",
+                    "--model",
+                    "gpt-5",
+                    "--skills",
+                    "taskflow,way2fix",
+                ],
+                agents,
+            )
+            self.assertEqual(rc_write, 0)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc_read = resolve_role.run(["developer"], agents)
+            self.assertEqual(rc_read, 0)
+            rendered = out.getvalue()
+            self.assertIn("verdict: use", rendered)
+            self.assertIn("endpoint: example-host/codex", rendered)
+            self.assertIn("model: gpt-5", rendered)
+            self.assertIn("skills: taskflow,way2fix", rendered)
+            slots = resolve_role.load_role_slots((agents / "roles.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(slots["developer"]["skills"], ["taskflow", "way2fix"])
+            self.assertEqual(resolve_role.load_roles((agents / "roles.yaml").read_text(encoding="utf-8"))["developer"], "example-host/codex")
+
+
 class SmokeGatePrecisionTest(unittest.TestCase):
     def test_cross_host_and_candidate_mentions_do_not_bypass_smoke_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

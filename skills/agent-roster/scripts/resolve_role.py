@@ -20,7 +20,8 @@ from pathlib import Path
 
 ROLE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 ENDPOINT_RE = re.compile(r"^[^/\s]+/[^/\s]+$")
-ROLE_LINE_RE = re.compile(r"^([a-z][a-z0-9-]*)\s*:\s*(\S*)\s*$")
+ROLE_LINE_RE = re.compile(r"^([a-z][a-z0-9-]*)\s*:\s*(.*)$")
+SKILL_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
 def section(text: str, header_prefix: str) -> str:
@@ -32,8 +33,8 @@ def section(text: str, header_prefix: str) -> str:
     return rest[: nxt.start()] if nxt else rest
 
 
-def load_roles(text: str) -> dict[str, str]:
-    roles: dict[str, str] = {}
+def load_role_slots(text: str) -> dict[str, dict[str, object]]:
+    slots: dict[str, dict[str, object]] = {}
     for i, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -41,25 +42,68 @@ def load_roles(text: str) -> dict[str, str]:
         m = ROLE_LINE_RE.match(line)
         if not m:
             raise ValueError(f"roles.yaml:{i} 无法识别: {raw}")
-        endpoint = m.group(2)
-        if endpoint and not ENDPOINT_RE.match(endpoint):
+        role = m.group(1)
+        rhs = m.group(2).strip()
+        if not rhs:
+            slots[role] = {"endpoint": "", "model": None, "skills": []}
+            continue
+        parts = [part.strip() for part in rhs.split("|")]
+        endpoint = parts[0]
+        if not ENDPOINT_RE.match(endpoint):
             raise ValueError(f"roles.yaml:{i} Endpoint 须为 host/kind")
-        roles[m.group(1)] = endpoint
-    return roles
+        model: str | None = None
+        skills: list[str] = []
+        for meta_part in parts[1:]:
+            if not meta_part or "=" not in meta_part:
+                raise ValueError(f"roles.yaml:{i} 槽位属性须为 key=value: {meta_part}")
+            k, v = [seg.strip() for seg in meta_part.split("=", 1)]
+            if k == "model":
+                if not v or any(ch.isspace() for ch in v):
+                    raise ValueError(f"roles.yaml:{i} model 不能为空或含空白")
+                model = v
+            elif k == "skills":
+                parsed_skills = [s.strip() for s in v.split(",") if s.strip()]
+                if not parsed_skills or any(not SKILL_RE.match(s) for s in parsed_skills):
+                    raise ValueError(f"roles.yaml:{i} skills 须为逗号分隔小写 skill id")
+                skills = parsed_skills
+            else:
+                raise ValueError(f"roles.yaml:{i} 未知槽位属性: {k}")
+        slots[role] = {"endpoint": endpoint, "model": model, "skills": skills}
+    return slots
 
 
-def upsert(text: str, role: str, endpoint: str) -> str:
+def load_roles(text: str) -> dict[str, str]:
+    return {role: str(slot["endpoint"]) for role, slot in load_role_slots(text).items()}
+
+
+def format_slot_value(endpoint: str, model: str | None = None, skills: list[str] | None = None) -> str:
+    parts = [endpoint]
+    if model:
+        parts.append(f"model={model}")
+    if skills:
+        parts.append(f"skills={','.join(skills)}")
+    return " | ".join(parts)
+
+
+def upsert(
+    text: str,
+    role: str,
+    endpoint: str,
+    model: str | None = None,
+    skills: list[str] | None = None,
+) -> str:
+    rendered = f"{role}: {format_slot_value(endpoint, model, skills)}"
     out: list[str] = []
     found = False
     pat = re.compile(rf"^{re.escape(role)}\s*:")
     for raw in text.splitlines():
         if pat.match(raw.strip()):
-            out.append(f"{role}: {endpoint}")
+            out.append(rendered)
             found = True
         else:
             out.append(raw)
     if not found:
-        out.append(f"{role}: {endpoint}")
+        out.append(rendered)
     body = "\n".join(out)
     if not body.endswith("\n"):
         body += "\n"
@@ -105,13 +149,24 @@ def decide(binding: str | None, profile_exists: bool, profile_text: str) -> tupl
     return "use", None
 
 
-def emit(verdict: str, role: str, reason: str | None, endpoint: str | None) -> None:
+def emit(
+    verdict: str,
+    role: str,
+    reason: str | None,
+    endpoint: str | None,
+    model: str | None = None,
+    skills: list[str] | None = None,
+) -> None:
     print(f"verdict: {verdict}")
     if reason:
         print(f"reason: {reason}")
     print(f"role: {role}")
     if endpoint:
         print(f"endpoint: {endpoint}")
+    if model:
+        print(f"model: {model}")
+    if skills:
+        print(f"skills: {','.join(skills)}")
 
 
 def run(argv: list[str], agents: Path) -> int:
@@ -119,6 +174,8 @@ def run(argv: list[str], agents: Path) -> int:
     p.add_argument("role", nargs="?", help="role id")
     p.add_argument("endpoint", nargs="?", help="仅与 --write 合用：host/kind")
     p.add_argument("--write", action="store_true", help="写入对照表；调用前须已得到使用者明确同意")
+    p.add_argument("--model", help="与 --write 合用：该角色默认 model id")
+    p.add_argument("--skills", help="与 --write 合用：逗号分隔的开工预加载 skill id")
     args = p.parse_args(argv)
 
     if not args.role or not ROLE_RE.match(args.role):
@@ -130,7 +187,7 @@ def run(argv: list[str], agents: Path) -> int:
 
     path = agents / "roles.yaml"
     try:
-        roles = load_roles(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        slots = load_role_slots(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -139,22 +196,35 @@ def run(argv: list[str], agents: Path) -> int:
         if not args.endpoint or not ENDPOINT_RE.match(args.endpoint):
             print("error: --write 需要 host/kind", file=sys.stderr)
             return 2
+        parsed_skills: list[str] = []
+        if args.skills:
+            parsed_skills = [s.strip() for s in args.skills.split(",") if s.strip()]
+            if not parsed_skills or any(not SKILL_RE.match(s) for s in parsed_skills):
+                print("error: --skills 须为逗号分隔小写 skill id", file=sys.stderr)
+                return 2
+        if args.model is not None and (not args.model.strip() or any(ch.isspace() for ch in args.model)):
+            print("error: --model 不能为空或含空白", file=sys.stderr)
+            return 2
         host, kind = args.endpoint.split("/", 1)
         profile = agents / host / f"{kind}.md"
         if not profile.is_file():
             print(f"error: 名册里没有 {args.endpoint}", file=sys.stderr)
             return 2
         existing = path.read_text(encoding="utf-8") if path.is_file() else ""
-        path.write_text(upsert(existing, args.role, args.endpoint), encoding="utf-8")
-        print(f"wrote: {args.role}: {args.endpoint}")
+        value = format_slot_value(args.endpoint, args.model, parsed_skills)
+        path.write_text(upsert(existing, args.role, args.endpoint, args.model, parsed_skills), encoding="utf-8")
+        print(f"wrote: {args.role}: {value}")
         return 0
 
     if args.endpoint:
         print("error: 解析时不要带 Endpoint；写入请加 --write", file=sys.stderr)
         return 2
 
-    binding = roles.get(args.role, "")
+    slot = slots.get(args.role, {"endpoint": "", "model": None, "skills": []})
+    binding = str(slot["endpoint"])
     endpoint = binding or None
+    slot_model = slot["model"] if isinstance(slot["model"], str) else None
+    slot_skills = slot["skills"] if isinstance(slot["skills"], list) else []
     profile_text = ""
     profile_exists = False
     if binding:
@@ -165,7 +235,14 @@ def run(argv: list[str], agents: Path) -> int:
             profile_text = profile.read_text(encoding="utf-8")
     verdict, reason = decide(binding or None, profile_exists, profile_text)
     shown = endpoint if verdict != "ask" or reason != "unbound" else None
-    emit(verdict, args.role, reason, shown if verdict == "ask" or verdict == "use" else None)
+    emit(
+        verdict,
+        args.role,
+        reason,
+        shown if verdict == "ask" or verdict == "use" else None,
+        slot_model if verdict == "use" else None,
+        slot_skills if verdict == "use" else None,
+    )
     if verdict == "use":
         return 0
     return 1

@@ -29,13 +29,14 @@ taskrail intent <一句话目标>
 taskrail resume [task-id]
 taskrail explain [task-id]
 taskrail list
+taskrail summary
 ```
 
 `/goal`、`goal:` 或沿用的 `confirm_mode: goal` 只改变确认方式，不改变路由。停点统一见 [references/confirm-protocol.md](references/confirm-protocol.md)（其中**大型项目、重大改动或架构调整**无论 `human` 还是 `goal`，动工前均先人话对齐方案并等明确放行）。`intent` 只做意图确认，按 [references/intent.md](references/intent.md) 执行；没有任务目录就只在对话里给复述，不建执行分支。`explain` 只读说明当前环节、跳过理由、子任务和下一动作。
 
 ## 绑定与恢复
 
-按 [references/ledger.md](references/ledger.md) 确定 workspace、新建或恢复任务；手工补写 `PLAN` / `context/current` / `design` / `SUMMARY` 时按 [references/templates.md](references/templates.md) 格式。热状态、归档/重开与 INDEX 更新使用 `python3 <taskrail>/scripts/task_state.py <command> <workspace> ...`。
+按 [references/ledger.md](references/ledger.md) 确定 workspace、新建或恢复任务；手工补写 `PLAN` / `context/current` / `design` / `SUMMARY` 时按 [references/templates.md](references/templates.md) 格式。热状态、归档/重开、INDEX 更新与全量进度汇报（`summary`）使用 `python3 <taskrail>/scripts/task_state.py <command> <workspace> ...`；用户要求「汇报情况」或 `taskrail summary` 时直接运行 `task_state.py summary <workspace>` 汇总活跃任务、待拍板项与待合入分支。
 
 resume 先跑 `reconcile`，只读 `TASK.md`、当前 `PLAN.md` / `ROADMAP.md` 就绪行、`context/current.md` 和当前 reference；不默认加载 history、兄弟子任务或全部 OpenSpec changes。driver 归档、目录位置或 checkbox 全勾都不能单独推出 done。
 

@@ -9,6 +9,7 @@ Commands:
   task_state.py release <workspace> <task-path> [--owner WORKER-ID] [--force]
   task_state.py rebuild-index <workspace>
   task_state.py reconcile <workspace> <task-path> [--repair] [--json]
+  task_state.py summary <workspace> [--json]
 
 <task-path> is a task id or <parent-id>/subtasks/<child-id>, relative to tasks/ongoing/.
 """
@@ -542,6 +543,156 @@ def reconcile(workspace: Path, value: str, repair: bool) -> dict:
     return result
 
 
+
+def worktree_key_for(task_path: str) -> str:
+    _, parent, slug = split_task_path(task_path)
+    return f"{parent}--{slug}" if parent else slug
+
+
+def extract_next_action(text: str) -> str:
+    match = re.search(r"^##\s+下一动作\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+    if not match:
+        return ""
+    for line in match.group(1).splitlines():
+        cleaned = line.strip().lstrip("-* ").strip()
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def read_worktree_branches(workspace: Path, task_path: str) -> list[dict[str, str]]:
+    reg_path = workspace / "worktrees" / worktree_key_for(task_path) / "registry.json"
+    if not reg_path.is_file():
+        return []
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    repos = data.get("repos")
+    if not isinstance(repos, dict):
+        return []
+    out: list[dict[str, str]] = []
+    for repo_id, entry in sorted(repos.items()):
+        if isinstance(entry, dict):
+            out.append(
+                {
+                    "repo_id": str(repo_id),
+                    "branch": str(entry.get("branch", "")),
+                    "worktree": str(entry.get("worktree", "")),
+                }
+            )
+    return out
+
+
+def summarize_tasks(workspace: Path) -> dict:
+    ongoing_root = workspace / "tasks" / "ongoing"
+    task_files = sorted(ongoing_root.glob("**/TASK.md")) if ongoing_root.is_dir() else []
+    tasks: list[dict] = []
+    needs_decision: list[dict] = []
+    ready_to_merge: list[dict] = []
+    status_counts = {"active": 0, "blocked": 0, "pending": 0, "done": 0}
+
+    for task_md in task_files:
+        task_root = task_md.parent
+        task_path = task_root.relative_to(ongoing_root).as_posix()
+        meta, text = parse_task(task_md)
+        status = meta.get("status", "unknown")
+        if status in status_counts:
+            status_counts[status] += 1
+        current_ref = meta.get("current_ref", "null")
+        title = text.split("# ", 1)[1].split("\n", 1)[0].strip() if "# " in text else meta.get("slug", task_path)
+        branches = read_worktree_branches(workspace, task_path)
+        reasons: list[str] = []
+        if status == "blocked":
+            reasons.append("blocked")
+        if current_ref == "approve":
+            reasons.append("awaiting-approval")
+        if status == "active" and current_ref == "intent" and intent_confirm_state(task_root) == "pending":
+            reasons.append("intent-pending")
+        if status == "active" and current_ref in {"plan", "execute"} and plan_confirm_state(task_root) == "pending":
+            reasons.append("plan-pending")
+        is_ready_merge = (
+            status == "active"
+            and current_ref == "close"
+            and has_valid_summary(task_root)
+            and bool(branches)
+        )
+        entry = {
+            "task_path": task_path,
+            "title": title,
+            "status": status,
+            "current_ref": current_ref,
+            "confirm_mode": meta.get("confirm_mode", "human"),
+            "claimed_by": meta.get("claimed_by", "null"),
+            "branches": [item["branch"] for item in branches if item["branch"]],
+            "next_action": extract_next_action(text),
+            "decision_reasons": reasons,
+            "ready_to_merge": is_ready_merge,
+        }
+        tasks.append(entry)
+        if reasons:
+            needs_decision.append(
+                {
+                    "task_path": task_path,
+                    "title": title,
+                    "reasons": reasons,
+                    "next_action": entry["next_action"],
+                }
+            )
+        if is_ready_merge:
+            ready_to_merge.append(
+                {
+                    "task_path": task_path,
+                    "title": title,
+                    "branches": entry["branches"],
+                    "repos": branches,
+                }
+            )
+
+    return {
+        "ok": True,
+        "workspace": str(workspace),
+        "counts": {
+            "total": len(tasks),
+            **status_counts,
+            "needs_decision": len(needs_decision),
+            "ready_to_merge": len(ready_to_merge),
+        },
+        "needs_decision": needs_decision,
+        "ready_to_merge": ready_to_merge,
+        "tasks": tasks,
+    }
+
+
+def format_summary(report: dict) -> str:
+    counts = report["counts"]
+    lines = [
+        f"任务总览：共 {counts['total']} 项（active {counts['active']} / blocked {counts['blocked']} / pending {counts['pending']} / done {counts['done']}），待拍板 {counts['needs_decision']}，待合入 {counts['ready_to_merge']}。"
+    ]
+    if report["needs_decision"]:
+        lines.append("")
+        lines.append("待拍板：")
+        for item in report["needs_decision"]:
+            reason_str = ", ".join(item["reasons"])
+            suffix = f" —— {item['next_action']}" if item["next_action"] else ""
+            lines.append(f"- {item['task_path']} [{reason_str}]{suffix}")
+    if report["ready_to_merge"]:
+        lines.append("")
+        lines.append("待合入：")
+        for item in report["ready_to_merge"]:
+            branch_str = ", ".join(item["branches"])
+            lines.append(f"- {item['task_path']} ({branch_str})")
+    if report["tasks"]:
+        lines.append("")
+        lines.append("进行中任务：")
+        for item in report["tasks"]:
+            owner = f" @{item['claimed_by']}" if item["claimed_by"] not in {"", "null", "None"} else ""
+            lines.append(
+                f"- {item['task_path']} | {item['status']}/{item['current_ref']} ({item['confirm_mode']}{owner})"
+            )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -587,6 +738,9 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("task_path")
     rec.add_argument("--repair", action="store_true")
     rec.add_argument("--json", action="store_true")
+    summ = sub.add_parser("summary")
+    summ.add_argument("workspace")
+    summ.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         workspace = Path(args.workspace).expanduser().resolve()
@@ -611,6 +765,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "rebuild-index":
             with state_lock(workspace):
                 result = {"ok": True, "index": str(rebuild_index(workspace))}
+        elif args.command == "summary":
+            result = summarize_tasks(workspace)
         else:
             result = reconcile(workspace, args.task_path, args.repair)
     except (StateError, OSError, json.JSONDecodeError) as exc:
@@ -618,7 +774,10 @@ def main(argv: list[str] | None = None) -> int:
         code = 1
     else:
         code = 0 if result.get("ok") else 1
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.command == "summary" and code == 0 and not getattr(args, "json", False):
+        print(format_summary(result))
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     return code
 
 

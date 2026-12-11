@@ -25,4 +25,4 @@ criterion 可检查；当前 plan 能走到判据；交付标准无漏 / 越界�
 
 ## 异源模型审
 
-使用另一个模型（与执行者不同、最好更强），附 criterion、不做、相关 plan / design 与证据。P0 / P1 挡路，P2 不挡；同问题两轮未解按 user-report 停。跨机器 / 跨模型委派可经 `agent-roster`（未装则用宿主异源 subagent）；派不出记录降级自审，不静默宣称通过。观感迭代停止以 `pretty-ui/references/critique.md`「迭代与停止」为准（未装 `pretty-ui` 时最多两轮）。
+使用另一个模型（与执行者不同、最好更强），附 criterion、不做、相关 plan / design 与证据。P0 / P1 挡路，P2 / P3 不挡；`goal` 模式下 P2 / P3 低优项由编排者结合 `criterion` 直接裁决修复或跳过并留痕，不作为停点打断用户；同问题两轮未解按 user-report 停。跨机器 / 跨模型委派可经 `agent-roster`（未装则用宿主异源 subagent）；派不出记录降级自审，不静默宣称通过。观感迭代停止以 `pretty-ui/references/critique.md`「迭代与停止」为准（未装 `pretty-ui` 时最多两轮）。

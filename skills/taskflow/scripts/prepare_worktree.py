@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare or resume one task worktree without touching the source checkout.
 
-Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--json]
+Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
 Only Python's standard library and the git CLI are required.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None
 
 SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+SETUP_CANDIDATES = (".agents/worktree-setup.sh", "scripts/worktree-setup.sh")
 
 
 class WorktreeError(Exception):
@@ -180,6 +181,69 @@ def integrate_branches(target: Path, refs: list[str]) -> bool:
     return merged_any
 
 
+
+def detect_setup_script(worktree: Path) -> Path | None:
+    root = canonical(worktree)
+    for rel in SETUP_CANDIDATES:
+        candidate = root / rel
+        if not candidate.is_file():
+            continue
+        resolved = canonical(candidate)
+        if root == resolved or root not in resolved.parents:
+            continue
+        return candidate
+    return None
+
+
+def run_setup_script(
+    worktree: Path,
+    script: Path,
+    source: Path,
+    task_id: str,
+    repo_id: str,
+    branch: str,
+    timeout: int,
+) -> None:
+    rel = script.relative_to(canonical(worktree)).as_posix()
+    env = os.environ.copy()
+    env.update(
+        {
+            "WORKTREE_PATH": str(worktree),
+            "SOURCE_REPO": str(source),
+            "TASK_ID": task_id,
+            "REPO_ID": repo_id,
+            "WORKTREE_BRANCH": branch,
+        }
+    )
+    try:
+        proc = subprocess.run(
+            ["bash", str(script)],
+            cwd=str(worktree),
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise WorktreeError(
+            f"worktree setup timed out after {timeout}s: {rel}",
+            6,
+            extra={"worktree": str(worktree), "branch": branch, "setup_script": rel},
+        ) from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip() or "setup script failed")[-1000:]
+        raise WorktreeError(
+            f"worktree setup failed ({proc.returncode}): {rel}: {detail}",
+            6,
+            extra={
+                "worktree": str(worktree),
+                "branch": branch,
+                "setup_script": rel,
+                "setup_returncode": proc.returncode,
+            },
+        )
+
+
 def prepare(
     workspace: Path,
     task_id: str,
@@ -187,6 +251,8 @@ def prepare(
     source: Path,
     base: str | None,
     integrate: list[str] | None = None,
+    run_setup: bool = False,
+    setup_timeout: int = 300,
 ) -> dict:
     worktree_key, task_path = parse_task_ref(task_id)
     validate_id(repo_id, "repo-id")
@@ -254,7 +320,19 @@ def prepare(
         registry.setdefault("repos", {})[repo_id] = record
         registry["updated"] = datetime.now(timezone.utc).isoformat()
         atomic_json(reg_path, registry)
-        return {"ok": True, "action": action, **record}
+        setup_script = detect_setup_script(target)
+        result = {"ok": True, "action": action, **record}
+        if setup_script is not None:
+            rel_setup = setup_script.relative_to(canonical(target)).as_posix()
+            result["setup_script"] = rel_setup
+            if run_setup:
+                run_setup_script(target, setup_script, source, worktree_key, repo_id, branch, setup_timeout)
+                result["setup_status"] = "ran"
+            else:
+                result["setup_status"] = "available"
+        elif run_setup:
+            result["setup_status"] = "none"
+        return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("source_repo")
     parser.add_argument("--base")
     parser.add_argument("--integrate", action="append", default=[])
+    parser.add_argument("--run-setup", action="store_true")
+    parser.add_argument("--setup-timeout", type=int, default=300)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -275,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.source_repo),
             args.base,
             args.integrate,
+            args.run_setup,
+            args.setup_timeout,
         )
     except (WorktreeError, json.JSONDecodeError, OSError) as exc:
         result = {"ok": False, "error": str(exc)}

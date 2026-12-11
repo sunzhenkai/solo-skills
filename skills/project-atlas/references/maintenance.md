@@ -46,3 +46,9 @@
 - 本轮涉及的复杂逻辑图与文字一致，Archify `finalize` 已通过，静态 HTML 中的 Markdown 链接已生成对应 HTML 跳转。
 - 主链路涉及的领域、架构、数据和横切结论相互链接，没有因本次变化留下相互矛盾的解释。
 - 未覆盖范围仍标 `draft`，回执明确说明，避免把局部覆盖描述成全量覆盖。
+
+## 合入前与 CI 挂钩
+
+- 在 PR 合入前检查或 CI 重门禁执行：`python3 <atlas-skill>/scripts/atlasctl.py check --root docs/atlas`。
+- 门禁语义：退出码 `0` 表示 `check.ok=true` 且无过期页与断链；退出码 `1` 表示存在 `stale_pages`、`missing_sources`、断链或未 `finalize` 图回执，阻断合入直到完成语义复核与 `verify`。
+- 未覆盖模块允许保持 `draft` 而不触发阻断；已建页面一旦源码变化即由 `source_digest` 自动标记过期，防止文档随迭代腐化。

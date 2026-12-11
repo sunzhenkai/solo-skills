@@ -48,6 +48,15 @@ class TerminalTest(unittest.TestCase):
         self.assertIn("不自动 push 或清理 worktree", report)
 
 
+    def test_close_and_done_require_adr_promotion_for_irreversible_tradeoffs(self) -> None:
+        done = (ROOT / "references" / "done.md").read_text(encoding="utf-8")
+        close = (ROOT / "references" / "close.md").read_text(encoding="utf-8")
+        self.assertIn("docs/adr/NNNN-*.md", done)
+        self.assertIn("难逆转", done)
+        self.assertIn("docs/adr/NNNN-*.md", close)
+        self.assertIn("decisions.md", close)
+
+
 class ExecutionReadinessTest(unittest.TestCase):
     def test_openspec_dependencies_checked_only_when_selected(self) -> None:
         handoff = (ROOT / "references" / "handoff.md").read_text(encoding="utf-8")

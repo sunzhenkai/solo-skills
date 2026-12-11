@@ -119,5 +119,14 @@ class ProjectAtlasContractTest(unittest.TestCase):
             self.assertTrue((ROOT / rel).is_file(), rel)
 
 
+    def test_merge_gate_and_ci_hook_documented(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        maintenance = (ROOT / "references" / "maintenance.md").read_text(encoding="utf-8")
+        self.assertIn("atlasctl check --root docs/atlas", skill)
+        self.assertIn("CI 重门禁", skill)
+        self.assertIn("## 合入前与 CI 挂钩", maintenance)
+        self.assertIn("阻断合入", maintenance)
+
+
 if __name__ == "__main__":
     unittest.main()

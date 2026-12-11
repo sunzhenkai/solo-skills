@@ -82,7 +82,15 @@ uv add --dev pytest httpx ruff pyright
 
 `.gitignore` 至少覆盖：`.venv/`、`__pycache__/`、`*.py[cod]`、`.env`、`.ruff_cache/`、`.pytest_cache/`、`.mypy_cache/`。Django 路径另加 `db.sqlite3`、`staticfiles/`；SQLAlchemy 路径另加 `*.db`。
 
-README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装），只写当前仓库真实存在的内容。
+README 写清：安装依赖、启动、health URL、`pytest`、Ruff（若已装）、`scripts/worktree-setup.sh` 与两级 CI 入口，只写当前仓库真实存在的内容。
+
+### Worktree 自举、Playbook 与两级 CI
+
+- `scripts/worktree-setup.sh`（可执行，供 `taskflow` 的 `--run-setup` 调用）：运行 `uv sync --frozen`（无 `uv` 时初始化 `.venv` 并安装依赖），若 `.env` 不存在则从 `.env.example` 复制一份本地开发模板（保留已有 `.env`）。
+- `docs/playbooks/`：涉及 Playwright E2E 或多步测试准备时生成 `docs/playbooks/e2e.md`，并在根 `AGENTS.md` / README 用条件指针引用。
+- 两级 CI 模板（如 `.github/workflows/ci.yml`，按项目托管平台调整）：
+  - **快门禁**（每次 PR / push）：`ruff check .` + 类型检查（pyright/mypy）+ `pytest` + 密钥模式扫描；
+  - **重门禁**（合入前 / 手动或发版触发）：核心链路 E2E 与冒烟检查（若仓库已建 `docs/atlas`，同时跑 `atlasctl check --root docs/atlas` 拦截过期文档）。
 
 ## FastAPI（默认）
 
@@ -282,6 +290,7 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
 | 配置 | 密钥与 `DATABASE_URL` 来自环境变量；无明文生产密钥入库 |
 | 测试 | pytest 可运行；httpx 覆盖 health |
 | Tooling | 已有 Ruff / 类型检查则不换实现；没有则按推荐提议 |
+| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
 | Jobs / Playwright / SQLModel | 仅当项目已有该需求或用户要加 |
 
 ### 已是 Django
@@ -296,5 +305,6 @@ uv add "litestar[standard]" sqlalchemy pydantic-settings
 | ORM | 沿用 Django ORM（保持既有生态） |
 | 密钥 | 无明文生产密钥入库 |
 | 测试 | pytest 可运行（pytest-django 或项目已有等价） |
+| Worktree 自举与两级 CI | 有 `scripts/worktree-setup.sh` 与快/重两级 CI 门禁（缺则建议补齐，已有则沿用） |
 
 已是未点名且 v1 未覆盖的框架，或 Python 但不是 API：报告「栈不兼容」，给出若迁移需要替换的入口与依赖；**不改代码**，除非用户明确要求迁移并确认计划。

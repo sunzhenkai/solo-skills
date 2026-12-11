@@ -1,0 +1,296 @@
+diff --git a/skills/agent-roster/references/flow.md b/skills/agent-roster/references/flow.md
+index 90c43e5..8765df6 100644
+--- a/skills/agent-roster/references/flow.md
++++ b/skills/agent-roster/references/flow.md
+@@ -52,6 +52,10 @@ python3 <skill-dir>/scripts/list_assignments.py --stage <stage-id> [--probe]
+ 
+ Resident Stage（理解）不派出：仍在 spine 记录当前 Orchestrator 的 Agent Kind 与 Model，并向使用者亮出来。
+ 
++### 角色默认槽位批量确认
++
++当本轮 Track 所需派出 Stage 均已在 `roles.yaml` 绑定可用槽位（`resolve_role.py` 返回 `verdict: use` 且含 `endpoint` 与 `model`）时，可在 Track 确认同轮一次性展示全 Stage 槽位表（含 `endpoint`、`model` 与 `skills`），使用者回复确认「沿用默认槽位」后，即可将各常规 Stage 的 Assignment 预写入 spine 并把槽位声明的 `skills` 带入 Frozen Input，减少逐段重复选人；遇槽位 `down`/`unbound`、范围变化或高风险硬闸仍停回本会话重选，`decision.md` 与冒烟门禁照常执行。
++
+ ## 委托
+ 
+ 只在 Assignment 不是 `human`、且该 Stage 需要派出时。完成标准：`$agent-roster` 返回 `completed` / `failed` / `timeout`，且 Handoff 路径已写入 spine。
+diff --git a/skills/agent-roster/references/roles.md b/skills/agent-roster/references/roles.md
+index 05b3b3c..6d73c91 100644
+--- a/skills/agent-roster/references/roles.md
++++ b/skills/agent-roster/references/roles.md
+@@ -28,3 +28,15 @@
+ exit 1 是「要问人」，不是脚本故障。exit 2 才是对照表或参数坏了。
+ 
+ `--write <role-id> <host>/<kind>` 改这个文件里的一行。只接受名册里已有画像的 Endpoint。何时允许调用，见 `selection.md` 的「角色」一节。
++
++## 声明式角色槽位（可选扩展）
++
++同一行可在 Endpoint 右侧附加可选默认模型与开工预加载 Skill（向后兼容旧单行格式）：
++
++```text
++<role-id>: <host>/<kind> | model=<model-id> | skills=<skill1,skill2>
++```
++
++- `model=` 与 `skills=` 均可选；示例：`developer: example-host/codex | model=gpt-5 | skills=taskflow`、`code-reviewer: example-host/claude | model=claude-sonnet | skills=way2cr`。
++- `resolve_role.py <role-id>` 返回 `verdict: use` 时一并输出 `model:` 与 `skills:`，委派 prompt 将声明的 `skills` 写入受派方开工加载清单。
++- 写入槽位使用 `resolve_role.py --write <role-id> <host>/<kind> [--model <id>] [--skills <s1,s2>]`（仍须先获使用者明确同意）。
+diff --git a/skills/agent-roster/scripts/resolve_role.py b/skills/agent-roster/scripts/resolve_role.py
+index 609838e..9690c17 100644
+--- a/skills/agent-roster/scripts/resolve_role.py
++++ b/skills/agent-roster/scripts/resolve_role.py
+@@ -20,7 +20,8 @@ from pathlib import Path
+ 
+ ROLE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+ ENDPOINT_RE = re.compile(r"^[^/\s]+/[^/\s]+$")
+-ROLE_LINE_RE = re.compile(r"^([a-z][a-z0-9-]*)\s*:\s*(\S*)\s*$")
++ROLE_LINE_RE = re.compile(r"^([a-z][a-z0-9-]*)\s*:\s*(.*)$")
++SKILL_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+ 
+ 
+ def section(text: str, header_prefix: str) -> str:
+@@ -32,8 +33,8 @@ def section(text: str, header_prefix: str) -> str:
+     return rest[: nxt.start()] if nxt else rest
+ 
+ 
+-def load_roles(text: str) -> dict[str, str]:
+-    roles: dict[str, str] = {}
++def load_role_slots(text: str) -> dict[str, dict[str, object]]:
++    slots: dict[str, dict[str, object]] = {}
+     for i, raw in enumerate(text.splitlines(), 1):
+         line = raw.strip()
+         if not line or line.startswith("#"):
+@@ -41,25 +42,68 @@ def load_roles(text: str) -> dict[str, str]:
+         m = ROLE_LINE_RE.match(line)
+         if not m:
+             raise ValueError(f"roles.yaml:{i} 无法识别: {raw}")
+-        endpoint = m.group(2)
+-        if endpoint and not ENDPOINT_RE.match(endpoint):
++        role = m.group(1)
++        rhs = m.group(2).strip()
++        if not rhs:
++            slots[role] = {"endpoint": "", "model": None, "skills": []}
++            continue
++        parts = [part.strip() for part in rhs.split("|")]
++        endpoint = parts[0]
++        if not ENDPOINT_RE.match(endpoint):
+             raise ValueError(f"roles.yaml:{i} Endpoint 须为 host/kind")
+-        roles[m.group(1)] = endpoint
+-    return roles
++        model: str | None = None
++        skills: list[str] = []
++        for meta_part in parts[1:]:
++            if not meta_part or "=" not in meta_part:
++                raise ValueError(f"roles.yaml:{i} 槽位属性须为 key=value: {meta_part}")
++            k, v = [seg.strip() for seg in meta_part.split("=", 1)]
++            if k == "model":
++                if not v or any(ch.isspace() for ch in v):
++                    raise ValueError(f"roles.yaml:{i} model 不能为空或含空白")
++                model = v
++            elif k == "skills":
++                parsed_skills = [s.strip() for s in v.split(",") if s.strip()]
++                if not parsed_skills or any(not SKILL_RE.match(s) for s in parsed_skills):
++                    raise ValueError(f"roles.yaml:{i} skills 须为逗号分隔小写 skill id")
++                skills = parsed_skills
++            else:
++                raise ValueError(f"roles.yaml:{i} 未知槽位属性: {k}")
++        slots[role] = {"endpoint": endpoint, "model": model, "skills": skills}
++    return slots
+ 
+ 
+-def upsert(text: str, role: str, endpoint: str) -> str:
++def load_roles(text: str) -> dict[str, str]:
++    return {role: str(slot["endpoint"]) for role, slot in load_role_slots(text).items()}
++
++
++def format_slot_value(endpoint: str, model: str | None = None, skills: list[str] | None = None) -> str:
++    parts = [endpoint]
++    if model:
++        parts.append(f"model={model}")
++    if skills:
++        parts.append(f"skills={','.join(skills)}")
++    return " | ".join(parts)
++
++
++def upsert(
++    text: str,
++    role: str,
++    endpoint: str,
++    model: str | None = None,
++    skills: list[str] | None = None,
++) -> str:
++    rendered = f"{role}: {format_slot_value(endpoint, model, skills)}"
+     out: list[str] = []
+     found = False
+     pat = re.compile(rf"^{re.escape(role)}\s*:")
+     for raw in text.splitlines():
+         if pat.match(raw.strip()):
+-            out.append(f"{role}: {endpoint}")
++            out.append(rendered)
+             found = True
+         else:
+             out.append(raw)
+     if not found:
+-        out.append(f"{role}: {endpoint}")
++        out.append(rendered)
+     body = "\n".join(out)
+     if not body.endswith("\n"):
+         body += "\n"
+@@ -105,13 +149,24 @@ def decide(binding: str | None, profile_exists: bool, profile_text: str) -> tupl
+     return "use", None
+ 
+ 
+-def emit(verdict: str, role: str, reason: str | None, endpoint: str | None) -> None:
++def emit(
++    verdict: str,
++    role: str,
++    reason: str | None,
++    endpoint: str | None,
++    model: str | None = None,
++    skills: list[str] | None = None,
++) -> None:
+     print(f"verdict: {verdict}")
+     if reason:
+         print(f"reason: {reason}")
+     print(f"role: {role}")
+     if endpoint:
+         print(f"endpoint: {endpoint}")
++    if model:
++        print(f"model: {model}")
++    if skills:
++        print(f"skills: {','.join(skills)}")
+ 
+ 
+ def run(argv: list[str], agents: Path) -> int:
+@@ -119,6 +174,8 @@ def run(argv: list[str], agents: Path) -> int:
+     p.add_argument("role", nargs="?", help="role id")
+     p.add_argument("endpoint", nargs="?", help="仅与 --write 合用：host/kind")
+     p.add_argument("--write", action="store_true", help="写入对照表；调用前须已得到使用者明确同意")
++    p.add_argument("--model", help="与 --write 合用：该角色默认 model id")
++    p.add_argument("--skills", help="与 --write 合用：逗号分隔的开工预加载 skill id")
+     args = p.parse_args(argv)
+ 
+     if not args.role or not ROLE_RE.match(args.role):
+@@ -130,7 +187,7 @@ def run(argv: list[str], agents: Path) -> int:
+ 
+     path = agents / "roles.yaml"
+     try:
+-        roles = load_roles(path.read_text(encoding="utf-8")) if path.is_file() else {}
++        slots = load_role_slots(path.read_text(encoding="utf-8")) if path.is_file() else {}
+     except ValueError as exc:
+         print(f"error: {exc}", file=sys.stderr)
+         return 2
+@@ -139,22 +196,35 @@ def run(argv: list[str], agents: Path) -> int:
+         if not args.endpoint or not ENDPOINT_RE.match(args.endpoint):
+             print("error: --write 需要 host/kind", file=sys.stderr)
+             return 2
++        parsed_skills: list[str] = []
++        if args.skills:
++            parsed_skills = [s.strip() for s in args.skills.split(",") if s.strip()]
++            if not parsed_skills or any(not SKILL_RE.match(s) for s in parsed_skills):
++                print("error: --skills 须为逗号分隔小写 skill id", file=sys.stderr)
++                return 2
++        if args.model is not None and (not args.model.strip() or any(ch.isspace() for ch in args.model)):
++            print("error: --model 不能为空或含空白", file=sys.stderr)
++            return 2
+         host, kind = args.endpoint.split("/", 1)
+         profile = agents / host / f"{kind}.md"
+         if not profile.is_file():
+             print(f"error: 名册里没有 {args.endpoint}", file=sys.stderr)
+             return 2
+         existing = path.read_text(encoding="utf-8") if path.is_file() else ""
+-        path.write_text(upsert(existing, args.role, args.endpoint), encoding="utf-8")
+-        print(f"wrote: {args.role}: {args.endpoint}")
++        value = format_slot_value(args.endpoint, args.model, parsed_skills)
++        path.write_text(upsert(existing, args.role, args.endpoint, args.model, parsed_skills), encoding="utf-8")
++        print(f"wrote: {args.role}: {value}")
+         return 0
+ 
+     if args.endpoint:
+         print("error: 解析时不要带 Endpoint；写入请加 --write", file=sys.stderr)
+         return 2
+ 
+-    binding = roles.get(args.role, "")
++    slot = slots.get(args.role, {"endpoint": "", "model": None, "skills": []})
++    binding = str(slot["endpoint"])
+     endpoint = binding or None
++    slot_model = slot["model"] if isinstance(slot["model"], str) else None
++    slot_skills = slot["skills"] if isinstance(slot["skills"], list) else []
+     profile_text = ""
+     profile_exists = False
+     if binding:
+@@ -165,7 +235,14 @@ def run(argv: list[str], agents: Path) -> int:
+             profile_text = profile.read_text(encoding="utf-8")
+     verdict, reason = decide(binding or None, profile_exists, profile_text)
+     shown = endpoint if verdict != "ask" or reason != "unbound" else None
+-    emit(verdict, args.role, reason, shown if verdict == "ask" or verdict == "use" else None)
++    emit(
++        verdict,
++        args.role,
++        reason,
++        shown if verdict == "ask" or verdict == "use" else None,
++        slot_model if verdict == "use" else None,
++        slot_skills if verdict == "use" else None,
++    )
+     if verdict == "use":
+         return 0
+     return 1
+diff --git a/skills/agent-roster/tests/test_flow_contract.py b/skills/agent-roster/tests/test_flow_contract.py
+index fc8c47c..962a75d 100644
+--- a/skills/agent-roster/tests/test_flow_contract.py
++++ b/skills/agent-roster/tests/test_flow_contract.py
+@@ -95,3 +95,9 @@ class ContractTest(unittest.TestCase):
+         self.assertIn("~/.cache/agent-roster/flows/", self.skill)
+         self.assertIn("不进 git", self.spine)
+         self.assertIn("orchestrator/<kind>", self.spine)
++    def test_role_slots_batch_confirmation_and_skill_preload(self) -> None:
++        roles = (ROOT / "references" / "roles.md").read_text(encoding="utf-8")
++        self.assertIn("model=<model-id>", roles)
++        self.assertIn("skills=<skill1,skill2>", roles)
++        self.assertIn("角色默认槽位批量确认", self.skill)
++        self.assertIn("沿用默认槽位", self.skill)
+diff --git a/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+index 064f136..cdbaf8e 100644
+--- a/skills/agent-roster/tests/test_scripts_reliability.py
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -61,6 +61,42 @@ class ProbeAndResolveAlignmentTest(unittest.TestCase):
+         resolve_role.self_check()
+ 
+ 
++    def test_resolve_role_parses_and_writes_model_and_skills_slots(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            agents = Path(tmp) / "agents"
++            host_dir = agents / "example-host"
++            host_dir.mkdir(parents=True)
++            (host_dir / "codex.md").write_text(
++                "# example-host/codex\n\n## 探测状态\n\n- 2026-01-01 00:00 —— L1 ✅ x —— L2 ✅ ok\n",
++                encoding="utf-8",
++            )
++            rc_write = resolve_role.run(
++                [
++                    "--write",
++                    "developer",
++                    "example-host/codex",
++                    "--model",
++                    "gpt-5",
++                    "--skills",
++                    "taskflow,way2fix",
++                ],
++                agents,
++            )
++            self.assertEqual(rc_write, 0)
++            out = io.StringIO()
++            with redirect_stdout(out):
++                rc_read = resolve_role.run(["developer"], agents)
++            self.assertEqual(rc_read, 0)
++            rendered = out.getvalue()
++            self.assertIn("verdict: use", rendered)
++            self.assertIn("endpoint: example-host/codex", rendered)
++            self.assertIn("model: gpt-5", rendered)
++            self.assertIn("skills: taskflow,way2fix", rendered)
++            slots = resolve_role.load_role_slots((agents / "roles.yaml").read_text(encoding="utf-8"))
++            self.assertEqual(slots["developer"]["skills"], ["taskflow", "way2fix"])
++            self.assertEqual(resolve_role.load_roles((agents / "roles.yaml").read_text(encoding="utf-8"))["developer"], "example-host/codex")
++
++
+ class SmokeGatePrecisionTest(unittest.TestCase):
+     def test_cross_host_and_candidate_mentions_do_not_bypass_smoke_gate(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:

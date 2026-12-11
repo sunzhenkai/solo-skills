@@ -28,3 +28,15 @@
 exit 1 是「要问人」，不是脚本故障。exit 2 才是对照表或参数坏了。
 
 `--write <role-id> <host>/<kind>` 改这个文件里的一行。只接受名册里已有画像的 Endpoint。何时允许调用，见 `selection.md` 的「角色」一节。
+
+## 声明式角色槽位（可选扩展）
+
+同一行可在 Endpoint 右侧附加可选默认模型与开工预加载 Skill（向后兼容旧单行格式）：
+
+```text
+<role-id>: <host>/<kind> | model=<model-id> | skills=<skill1,skill2>
+```
+
+- `model=` 与 `skills=` 均可选；示例：`developer: example-host/codex | model=gpt-5 | skills=taskflow`、`code-reviewer: example-host/claude | model=claude-sonnet | skills=way2cr`。
+- `resolve_role.py <role-id>` 返回 `verdict: use` 时一并输出 `model:` 与 `skills:`，委派 prompt 将声明的 `skills` 写入受派方开工加载清单。
+- 写入槽位使用 `resolve_role.py --write <role-id> <host>/<kind> [--model <id>] [--skills <s1,s2>]`（仍须先获使用者明确同意）。

@@ -52,6 +52,10 @@ python3 <skill-dir>/scripts/list_assignments.py --stage <stage-id> [--probe]
 
 Resident Stage（理解）不派出：仍在 spine 记录当前 Orchestrator 的 Agent Kind 与 Model，并向使用者亮出来。
 
+### 角色默认槽位批量确认
+
+当本轮 Track 所需派出 Stage 均已在 `roles.yaml` 绑定可用槽位（`resolve_role.py` 返回 `verdict: use` 且含 `endpoint` 与 `model`）时，可在 Track 确认同轮一次性展示全 Stage 槽位表（含 `endpoint`、`model` 与 `skills`），使用者回复确认「沿用默认槽位」后，即可将各常规 Stage 的 Assignment 预写入 spine 并把槽位声明的 `skills` 带入 Frozen Input，减少逐段重复选人；遇槽位 `down`/`unbound`、范围变化或高风险硬闸仍停回本会话重选，`decision.md` 与冒烟门禁照常执行。
+
 ## 委托
 
 只在 Assignment 不是 `human`、且该 Stage 需要派出时。完成标准：`$agent-roster` 返回 `completed` / `failed` / `timeout`，且 Handoff 路径已写入 spine。

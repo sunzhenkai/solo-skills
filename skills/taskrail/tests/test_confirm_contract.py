@@ -98,5 +98,13 @@ class ConfirmContractTest(unittest.TestCase):
         self.assertNotIn("五元组", self.ur)
 
 
+    def test_goal_mode_allows_leader_triage_for_low_priority_review_findings(self) -> None:
+        review = (ROOT / "references" / "review.md").read_text(encoding="utf-8")
+        self.assertIn("P2 / P3", review)
+        self.assertIn("直接裁决修复或跳过", review)
+        self.assertIn("P2 / P3", self.text)
+        self.assertIn("直接裁决修复或跳过并留痕", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

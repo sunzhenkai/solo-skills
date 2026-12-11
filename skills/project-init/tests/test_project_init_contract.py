@@ -184,3 +184,12 @@ class ContractTest(unittest.TestCase):
         self.assertIn("DEBUG=true", py_ref)
         self.assertNotIn("APP_SECRET_KEY=", py_ref)
         self.assertNotIn("APP_DEBUG=", py_ref)
+    def test_worktree_setup_playbooks_and_two_tier_ci_contract(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        py = (ROOT / "references" / "python-api.md").read_text(encoding="utf-8")
+        fe = (ROOT / "references" / "frontend.md").read_text(encoding="utf-8")
+        for needle in ("scripts/worktree-setup.sh", "docs/playbooks/", "两级 CI"):
+            self.assertIn(needle, skill)
+        for text in (py, fe):
+            for needle in ("scripts/worktree-setup.sh", "docs/playbooks/e2e.md", "快门禁", "重门禁", "atlasctl check"):
+                self.assertIn(needle, text)

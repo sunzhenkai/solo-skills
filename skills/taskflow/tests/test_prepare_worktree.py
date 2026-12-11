@@ -216,5 +216,77 @@ class PrepareWorktreeTest(unittest.TestCase):
         self.assertEqual(git(wt_int, "status", "--porcelain"), "")
 
 
+    def test_setup_script_is_detected_but_skipped_by_default(self) -> None:
+        scripts_dir = self.source / "scripts"
+        scripts_dir.mkdir()
+        setup_script = scripts_dir / "worktree-setup.sh"
+        setup_script.write_text("#!/usr/bin/env bash\necho ran > .setup-marker\n", encoding="utf-8")
+        git(self.source, "add", "scripts/worktree-setup.sh")
+        git(self.source, "commit", "-m", "add setup hook")
+
+        result = self.run_prepare(task="hook-detect")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["setup_script"], "scripts/worktree-setup.sh")
+        self.assertEqual(payload["setup_status"], "available")
+        self.assertFalse((Path(payload["worktree"]) / ".setup-marker").exists())
+
+    def test_run_setup_executes_project_hook_with_worktree_env(self) -> None:
+        agents_dir = self.source / ".agents"
+        agents_dir.mkdir()
+        hook = agents_dir / "worktree-setup.sh"
+        hook.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'printf "%s|%s|%s|%s|%s\n" "$WORKTREE_PATH" "$SOURCE_REPO" "$TASK_ID" "$REPO_ID" "$WORKTREE_BRANCH" > .setup-env\n',
+            encoding="utf-8",
+        )
+        git(self.source, "add", ".agents/worktree-setup.sh")
+        git(self.source, "commit", "-m", "add agents setup hook")
+
+        proc = subprocess.run(
+            [
+                sys.executable, str(SCRIPT), str(self.workspace), "hook-run", "app", str(self.source),
+                "--run-setup", "--json",
+            ],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["setup_script"], ".agents/worktree-setup.sh")
+        self.assertEqual(payload["setup_status"], "ran")
+        env_text = (Path(payload["worktree"]) / ".setup-env").read_text(encoding="utf-8").strip()
+        self.assertEqual(
+            env_text,
+            f"{payload['worktree']}|{self.source.resolve()}|hook-run|app|task/hook-run",
+        )
+
+    def test_run_setup_failure_exits_6_and_preserves_registered_worktree(self) -> None:
+        scripts_dir = self.source / "scripts"
+        scripts_dir.mkdir()
+        (scripts_dir / "worktree-setup.sh").write_text(
+            "#!/usr/bin/env bash\necho 'missing tool' >&2\nexit 42\n",
+            encoding="utf-8",
+        )
+        git(self.source, "add", "scripts/worktree-setup.sh")
+        git(self.source, "commit", "-m", "add failing hook")
+
+        proc = subprocess.run(
+            [
+                sys.executable, str(SCRIPT), str(self.workspace), "hook-fail", "app", str(self.source),
+                "--run-setup", "--json",
+            ],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(proc.returncode, 6, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["setup_script"], "scripts/worktree-setup.sh")
+        self.assertEqual(payload["setup_returncode"], 42)
+        self.assertTrue(Path(payload["worktree"]).is_dir())
+        registry = json.loads((self.workspace / "worktrees" / "hook-fail" / "registry.json").read_text(encoding="utf-8"))
+        self.assertIn("app", registry["repos"])
+
+
 if __name__ == "__main__":
     unittest.main()

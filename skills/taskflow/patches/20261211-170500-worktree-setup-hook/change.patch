@@ -1,0 +1,253 @@
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+index 2d0d55b..73aeff1 100644
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -17,7 +17,7 @@ description: "代码执行与 worktree 隔离：按 taskrail 路由在 workspace
+ 执行前必读 [references/worktree.md](references/worktree.md)，并对每个必须修改的仓库运行：
+ 
+ ```bash
+-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> --json
++python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--run-setup] --json
+ ```
+ 
+ exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定，不自动 fetch、stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base 写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
+diff --git a/skills/taskflow/references/worktree.md b/skills/taskflow/references/worktree.md
+index 64885b3..474ff23 100644
+--- a/skills/taskflow/references/worktree.md
++++ b/skills/taskflow/references/worktree.md
+@@ -16,7 +16,7 @@ source checkout 可在 workspace 内外；workspace 本身也可以是项目仓
+ ## 唯一准备入口
+ 
+ ```bash
+-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--integrate <ref> ...] [--json]
++python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--integrate <ref> ...] [--run-setup] [--json]
+ ```
+ 
+ 脚本行为：
+@@ -52,4 +52,4 @@ python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [
+ 
+ - **依赖子任务基线**：同仓子任务依赖前序未合入子任务代码时，显式传 `--base task/<parent>--<dep-child>` 创建工作树。
+ - **父级多子任务同仓集成**：父任务进入 `verify` 时传入 `<parent>/integration` 与多个 `--integrate <branch>`，脚本在 `worktrees/<parent>--integration/<repo-id>/` 的独立分支 `task/<parent>--integration` 上按序 `--no-ff` 合并（已合入祖先自动跳过）；遇冲突立即 `git merge --abort` 并返回非 0 及冲突文件清单，绝不触碰源仓与默认分支。
+-- **未跟踪环境与重依赖**：新建 worktree 不包含源仓 gitignored 的 `.env`、`node_modules`、`.venv` 或构建缓存。运行测试前先检查缺口，优先按项目标准脚本初始化（如 `pnpm` 等依赖硬链接/虚拟存储的 Node 工作区应执行 `pnpm install --frozen-lockfile`，避免直接软链源仓 `node_modules` 导致路径解析异常），或在记录决定后只读引用共享配置；不自动复制源仓未提交改动，也不污染源仓。
++- **未跟踪环境与重依赖与项目自举钩子**：新建 worktree 不包含源仓 gitignored 的 `.env`、`node_modules`、`.venv` 或构建缓存。项目可提供约定钩子 `.agents/worktree-setup.sh` 或 `scripts/worktree-setup.sh` 固化轻量依赖安装（如 `uv sync --frozen`、`pnpm install --frozen-lockfile`）、只读 vendor 共享与 `.env.example` 引导（避免直接软链源仓 `node_modules` 导致路径解析异常）。`prepare_worktree.py` 默认只探测并返回 `setup_script`（`setup_status: "available"`），传 `--run-setup` 时在 worktree 根执行并注入 `WORKTREE_PATH`、`SOURCE_REPO`、`TASK_ID`、`REPO_ID`、`WORKTREE_BRANCH`；脚本失败返回退出码 6 并保留已登记 worktree 现场。无钩子时运行测试前检查缺口并按项目标准命令初始化，不自动复制源仓未提交改动，也不污染源仓。
+diff --git a/skills/taskflow/scripts/prepare_worktree.py b/skills/taskflow/scripts/prepare_worktree.py
+index fb46a11..2885bfd 100644
+--- a/skills/taskflow/scripts/prepare_worktree.py
++++ b/skills/taskflow/scripts/prepare_worktree.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+ """Prepare or resume one task worktree without touching the source checkout.
+ 
+-Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--json]
++Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
+ Only Python's standard library and the git CLI are required.
+ """
+ from __future__ import annotations
+@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - Windows fallback
+     fcntl = None
+ 
+ SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
++SETUP_CANDIDATES = (".agents/worktree-setup.sh", "scripts/worktree-setup.sh")
+ 
+ 
+ class WorktreeError(Exception):
+@@ -180,6 +181,69 @@ def integrate_branches(target: Path, refs: list[str]) -> bool:
+     return merged_any
+ 
+ 
++
++def detect_setup_script(worktree: Path) -> Path | None:
++    root = canonical(worktree)
++    for rel in SETUP_CANDIDATES:
++        candidate = root / rel
++        if not candidate.is_file():
++            continue
++        resolved = canonical(candidate)
++        if root == resolved or root not in resolved.parents:
++            continue
++        return candidate
++    return None
++
++
++def run_setup_script(
++    worktree: Path,
++    script: Path,
++    source: Path,
++    task_id: str,
++    repo_id: str,
++    branch: str,
++    timeout: int,
++) -> None:
++    rel = script.relative_to(canonical(worktree)).as_posix()
++    env = os.environ.copy()
++    env.update(
++        {
++            "WORKTREE_PATH": str(worktree),
++            "SOURCE_REPO": str(source),
++            "TASK_ID": task_id,
++            "REPO_ID": repo_id,
++            "WORKTREE_BRANCH": branch,
++        }
++    )
++    try:
++        proc = subprocess.run(
++            ["bash", str(script)],
++            cwd=str(worktree),
++            env=env,
++            text=True,
++            capture_output=True,
++            timeout=timeout,
++        )
++    except subprocess.TimeoutExpired as exc:
++        raise WorktreeError(
++            f"worktree setup timed out after {timeout}s: {rel}",
++            6,
++            extra={"worktree": str(worktree), "branch": branch, "setup_script": rel},
++        ) from exc
++    if proc.returncode != 0:
++        detail = (proc.stderr.strip() or proc.stdout.strip() or "setup script failed")[-1000:]
++        raise WorktreeError(
++            f"worktree setup failed ({proc.returncode}): {rel}: {detail}",
++            6,
++            extra={
++                "worktree": str(worktree),
++                "branch": branch,
++                "setup_script": rel,
++                "setup_returncode": proc.returncode,
++            },
++        )
++
++
+ def prepare(
+     workspace: Path,
+     task_id: str,
+@@ -187,6 +251,8 @@ def prepare(
+     source: Path,
+     base: str | None,
+     integrate: list[str] | None = None,
++    run_setup: bool = False,
++    setup_timeout: int = 300,
+ ) -> dict:
+     worktree_key, task_path = parse_task_ref(task_id)
+     validate_id(repo_id, "repo-id")
+@@ -254,7 +320,19 @@ def prepare(
+         registry.setdefault("repos", {})[repo_id] = record
+         registry["updated"] = datetime.now(timezone.utc).isoformat()
+         atomic_json(reg_path, registry)
+-        return {"ok": True, "action": action, **record}
++        setup_script = detect_setup_script(target)
++        result = {"ok": True, "action": action, **record}
++        if setup_script is not None:
++            rel_setup = setup_script.relative_to(canonical(target)).as_posix()
++            result["setup_script"] = rel_setup
++            if run_setup:
++                run_setup_script(target, setup_script, source, worktree_key, repo_id, branch, setup_timeout)
++                result["setup_status"] = "ran"
++            else:
++                result["setup_status"] = "available"
++        elif run_setup:
++            result["setup_status"] = "none"
++        return result
+ 
+ 
+ def main(argv: list[str] | None = None) -> int:
+@@ -265,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
+     parser.add_argument("source_repo")
+     parser.add_argument("--base")
+     parser.add_argument("--integrate", action="append", default=[])
++    parser.add_argument("--run-setup", action="store_true")
++    parser.add_argument("--setup-timeout", type=int, default=300)
+     parser.add_argument("--json", action="store_true")
+     args = parser.parse_args(argv)
+     try:
+@@ -275,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
+             Path(args.source_repo),
+             args.base,
+             args.integrate,
++            args.run_setup,
++            args.setup_timeout,
+         )
+     except (WorktreeError, json.JSONDecodeError, OSError) as exc:
+         result = {"ok": False, "error": str(exc)}
+diff --git a/skills/taskflow/tests/test_prepare_worktree.py b/skills/taskflow/tests/test_prepare_worktree.py
+index 2588b3b..eb1ffc0 100644
+--- a/skills/taskflow/tests/test_prepare_worktree.py
++++ b/skills/taskflow/tests/test_prepare_worktree.py
+@@ -216,5 +216,77 @@ class PrepareWorktreeTest(unittest.TestCase):
+         self.assertEqual(git(wt_int, "status", "--porcelain"), "")
+ 
+ 
++    def test_setup_script_is_detected_but_skipped_by_default(self) -> None:
++        scripts_dir = self.source / "scripts"
++        scripts_dir.mkdir()
++        setup_script = scripts_dir / "worktree-setup.sh"
++        setup_script.write_text("#!/usr/bin/env bash\necho ran > .setup-marker\n", encoding="utf-8")
++        git(self.source, "add", "scripts/worktree-setup.sh")
++        git(self.source, "commit", "-m", "add setup hook")
++
++        result = self.run_prepare(task="hook-detect")
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        payload = json.loads(result.stdout)
++        self.assertEqual(payload["setup_script"], "scripts/worktree-setup.sh")
++        self.assertEqual(payload["setup_status"], "available")
++        self.assertFalse((Path(payload["worktree"]) / ".setup-marker").exists())
++
++    def test_run_setup_executes_project_hook_with_worktree_env(self) -> None:
++        agents_dir = self.source / ".agents"
++        agents_dir.mkdir()
++        hook = agents_dir / "worktree-setup.sh"
++        hook.write_text(
++            "#!/usr/bin/env bash\n"
++            "set -euo pipefail\n"
++            'printf "%s|%s|%s|%s|%s\n" "$WORKTREE_PATH" "$SOURCE_REPO" "$TASK_ID" "$REPO_ID" "$WORKTREE_BRANCH" > .setup-env\n',
++            encoding="utf-8",
++        )
++        git(self.source, "add", ".agents/worktree-setup.sh")
++        git(self.source, "commit", "-m", "add agents setup hook")
++
++        proc = subprocess.run(
++            [
++                sys.executable, str(SCRIPT), str(self.workspace), "hook-run", "app", str(self.source),
++                "--run-setup", "--json",
++            ],
++            text=True, capture_output=True,
++        )
++        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
++        payload = json.loads(proc.stdout)
++        self.assertEqual(payload["setup_script"], ".agents/worktree-setup.sh")
++        self.assertEqual(payload["setup_status"], "ran")
++        env_text = (Path(payload["worktree"]) / ".setup-env").read_text(encoding="utf-8").strip()
++        self.assertEqual(
++            env_text,
++            f"{payload['worktree']}|{self.source.resolve()}|hook-run|app|task/hook-run",
++        )
++
++    def test_run_setup_failure_exits_6_and_preserves_registered_worktree(self) -> None:
++        scripts_dir = self.source / "scripts"
++        scripts_dir.mkdir()
++        (scripts_dir / "worktree-setup.sh").write_text(
++            "#!/usr/bin/env bash\necho 'missing tool' >&2\nexit 42\n",
++            encoding="utf-8",
++        )
++        git(self.source, "add", "scripts/worktree-setup.sh")
++        git(self.source, "commit", "-m", "add failing hook")
++
++        proc = subprocess.run(
++            [
++                sys.executable, str(SCRIPT), str(self.workspace), "hook-fail", "app", str(self.source),
++                "--run-setup", "--json",
++            ],
++            text=True, capture_output=True,
++        )
++        self.assertEqual(proc.returncode, 6, proc.stdout + proc.stderr)
++        payload = json.loads(proc.stdout)
++        self.assertFalse(payload["ok"])
++        self.assertEqual(payload["setup_script"], "scripts/worktree-setup.sh")
++        self.assertEqual(payload["setup_returncode"], 42)
++        self.assertTrue(Path(payload["worktree"]).is_dir())
++        registry = json.loads((self.workspace / "worktrees" / "hook-fail" / "registry.json").read_text(encoding="utf-8"))
++        self.assertIn("app", registry["repos"])
++
++
+ if __name__ == "__main__":
+     unittest.main()

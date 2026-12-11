@@ -15,7 +15,7 @@ criterion、当前提交号或 worktree diff、审与不审范围、相关 desig
 ## 执行方法
 1. 调用 `role-review`（`mode=review` + 完整 `roles=` 与审阅边界）；需跨机器 / 跨模型 Endpoint 派发时带 `endpoint=` 经 `agent-roster` 执行。对应下游 skill 未安装或不可用时，按 [confirm-protocol.md](confirm-protocol.md)「异源模型审」派异源模型或显式记录降级自审，不静默宣称独立通过。纯 Git diff / MR / PR 自动化代码审查不纳入本环节，如需可提示用户另行调用 `way2cr`。
 2. 评审报告落 `reviews/<topic>.md`；Blocker / Major 按稳定编号 `RF-n` 跟踪。
-3. 处置记录由本任务维护：`fixed` 需附修复后重验证据；`accepted-recorded` 在 human 需用户明确接受，goal 不放行 Blocker / Major。
+3. 处置记录由本任务维护：`fixed` 需附修复后重验证据；`accepted-recorded` 在 human 需用户明确接受，goal 不放行 Blocker / Major。`goal` 模式下，P2 / P3 低优或建议类 findings 由编排者（Leader）结合 `criterion`、影响面与变更成本直接裁决修复或跳过，并把裁决理由记入 `reviews/<topic>.md` 与 `decisions.md`，不逐条打断用户。
 
 ## 产出
 `reviews/<topic>.md` 评审报告与 findings 处置记录。
