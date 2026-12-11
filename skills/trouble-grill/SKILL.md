@@ -99,6 +99,6 @@ description: 根因排查时持续拷问 agent 自己：立可证伪锚点、给
 
 ## 落盘：每轮收口自动总结三件事
 
-每轮收口、每次用户纠正或切换方向前，即时把 **证据（带等级）+ 用户输入 + 排查路径（`dead-end`/`alive`）** 追加落盘（不覆盖、不抄聊天记录），具体追加格式、保存位置优先级、外部记忆确认门与知识库归档/弯路复盘衔接见 [references/persistence.md](references/persistence.md)。
+每轮收口、每次用户纠正或切换方向前，即时把 **证据（带等级）+ 用户输入 + 排查路径（`dead-end`/`alive`）** 追加落盘（不覆盖、不抄聊天记录），具体追加格式、保存位置优先级、外部记忆确认门与知识库归档/复盘提效衔接见 [references/persistence.md](references/persistence.md)。
 
 **铁律**：被证伪或用户纠正的瞬间就落盘，不要攒到收尾。

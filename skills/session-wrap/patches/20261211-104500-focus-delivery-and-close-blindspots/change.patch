@@ -1,0 +1,775 @@
+diff --git a/skills/session-wrap/SKILL.md b/skills/session-wrap/SKILL.md
+index 86db6ca..610effe 100644
+--- a/skills/session-wrap/SKILL.md
++++ b/skills/session-wrap/SKILL.md
+@@ -1,56 +1,56 @@
+ ---
+ id: session-wrap
+ name: session-wrap
+-description: 会话收尾：在准备结束会话或确认是否中止时，先判定主线是否完成；未完成时确认继续、暂停或放弃；已完成时核对代码交付、合入与发版部署、现场清空及遗留落宿，经确认后执行并给出放手结论。
++description: 会话收尾：在准备结束会话或确认是否中止时，先判定主线是否完成；未完成时确认继续、暂停或放弃；已完成时核对验收时效、代码交付、合入与发版部署、生效同步、现场清空及遗留落宿，经确认后执行并给出放手结论。
+ ---
+ 
+ # Session Wrap
+ 
+-目标：**已完成的事彻底放手；未完成时先确认继续还是中止**。
++目标：**聚焦把事情做完，已完成的事彻底放手；未完成时先确认继续还是中止**。
+ 
+ 完成态默认两轮（**第一轮只读自查亮清单等确认；第二轮按确认范围执行并给放手结论**）；未完成选暂停/放弃走三轮（定方向 → 确认保现场/撤场清单 → 执行）。只要涉及写文件、改 git、停服务、删资源或外部操作，一律先确认再动手；完全无事可做时直接告知可以彻底放手。
+ 
+-`anti-lazy` 负责交付前查意图差距；`taskrail` 的 `close` 负责任务 SUMMARY、状态和归档。本 skill 兜底会话收尾，不重复造轮子。
++`anti-lazy` 负责交付前查意图差距；`taskrail` 的 `close` 负责任务 SUMMARY、状态和归档；绕弯复盘、知识/踩坑沉淀与流程提效交给 `way2better` 或工作区专门的知识/记忆收尾流程。本 skill 专注把事情做完与彻底放手，不重复造轮子、不直接写知识库。
+ 
+ ## 1. 先判完成度，再查闭环与现场（只读）
+ 
+ 只查本次相关的真实现场，区分事实、推测和未知；纯问答或方案讨论只依据对话收尾，不扫描仓库。
+ 
+-- **完成度裁决（第 0 步）**：重读最初目标和最新要求，让每项明确要求对应到产物、回答或证据；原始场景和每项「必须」都要有结论，核心验收缺口留在本次处理，编译或静态检查不能替代原始场景验证。
+-  - **未完成**（任一要求未达成、验收未过或半途喊停）→ 按 [references/incomplete-abort.md](references/incomplete-abort.md) 抛出继续做完 / 暂停挂起 / 彻底放弃，跳过合入主分支、打 tag、发版或部署等完成态检查。
++- **完成度裁决（第 0 步）**：重读最初目标和最新要求，让每项明确要求对应到产物、回答或证据；原始场景和每项「必须」都要有结论，核心验收缺口留在本次处理，编译或静态检查不能替代原始场景验证。同时核对**验收时效**：确认最后一次文件改动、冲突解决或合并之后验收已重新跑过（改动前的旧验证作废），中途变更过要求时核对最新要求已全部覆盖。
++  - **未完成**（任一要求未达成、验收过期或未过、或半途喊停）→ 按 [references/incomplete-abort.md](references/incomplete-abort.md) 抛出继续做完 / 暂停挂起 / 彻底放弃，跳过合入主分支、打 tag、发版或部署等完成态检查。
+   - **已完成** → 按序核对：
+ - **交付闭环**：
+   - **代码交付闭环**（多仓/多 worktree 逐仓核对）：
+     1. 有未提交改动 → 提交（走 `commit-push` 仅提交模式，推送单列）。
+     2. 在非默认分支（或本地默认分支领先远端）且有未推送或未合入主分支的提交 → 按 [references/branch-merge.md](references/branch-merge.md) 核对现有 MR/PR、默认分支工作区与规则，推荐「推送并提 MR/PR」或合入主分支。
+     3. 命中发布或部署信号 → 按 [references/release-deploy.md](references/release-deploy.md) 纳入拍板。
+-    4. 已合入或本轮拟合入主分支 → 合入后同步删已合入临时分支并清理干净 worktree（清理前先核对无未提交改动、无独有未推提交，未知文件保留）；待合入分支暂留。
+-  - **非代码交付**：文档、配置或外部回复已到位。
+-- **现场清空与任务状态**：核对临时服务/容器/端口/stash 与调试日志、mock、跳过校验开关或临时配置；`taskrail` 已合入/拟合入/已提 MR 交 `taskrail` `close`（`done` 并归档），仅推送暂不合入时默认保持 `active` 记待合入断点；暂停/放弃见 `incomplete-abort.md`。
+-- **遗留与沉淀**：遗留去向见 [references/plan-synthesis.md](references/plan-synthesis.md)；绕弯排查按 [references/detour-review.md](references/detour-review.md) 做弯路复盘，产出坑候选；要求复盘时按 [references/process-review.md](references/process-review.md) 复盘，普通收尾不展开。
++    4. 已合入或本轮拟合入主分支 → 合入后同步删本地已合入临时分支并清理干净 worktree（清理前先核对无未提交改动、无独有未推提交，未知文件保留）；若远端存在已合入临时分支且未自动删除，一并纳入清理拍板；待合入分支暂留。
++  - **非代码与生效闭环**：核对上游或事实源改动是否已**应用、重装、重载或同步生效**（如配置 reload、skill/本地包同步与重装、关联仓或索引联动），以及文档、台账、Issue/状态单与对外回复是否已更新到位。
++- **现场清空与任务状态**：核对临时服务/容器/端口/stash、调试日志/mock/跳过校验开关/临时配置、散落临时产物或备份目录，以及后台进程/隧道/临时定时任务等宿主机临时状态；`taskrail` 已合入/拟合入/已提 MR 交 `taskrail` `close`（`done` 并归档），仅推送暂不合入时默认保持 `active` 记待合入断点；暂停/放弃见 `incomplete-abort.md`。
++- **遗留落宿与交接提示**：遗留去向见 [references/plan-synthesis.md](references/plan-synthesis.md)；若本轮有明显绕弯排查、流程摩擦或可复用经验，仅在收尾末尾附一句可选交接提示（转 `way2better` 或工作区知识/记忆收尾流程），不在此展开复盘或写入知识库。
+ 
+ ## 2. 汇总简明清单，等用户确认
+ 
+ - **未完成路径**：选「继续做完」退出收尾；选「暂停挂起」或「彻底放弃」按确认执行。
+-- **完成态路径**：每个发现只出现一次，按依赖排序：**补验当前缺口 → 提交 → 推送与提 MR/PR 或合入主分支 → 打 tag / 发布 / 部署（命中项目信号时） → 任务收口与现场清空 → 遗留落宿 → 按信号附带复盘与沉淀 → 衍生处理**。
++- **完成态路径**：每个发现只出现一次，按依赖排序：**补验当前缺口 → 提交 → 推送与提 MR/PR 或合入主分支 → 打 tag / 发布 / 部署（命中项目信号时） → 应用生效与非代码交付闭环 → 任务收口与现场清空 → 遗留落宿 → 可选交接提示**。
+ 
+ 按风险分三块（细则见 [references/plan-synthesis.md](references/plan-synthesis.md)）：
+ 
+-- **需要你拍板**：未完成去向、git/远端/外部动作与无台账遗留去向。分「拟执行 / 本次暂不做（可选追加）」，须含「本次执行」与「暂不执行」，推荐项放首位并附一句理由，外部或不可逆动作一项一题（多个暂缓可选追加项在提问工具中可用多选勾选，每项仍保持独立授权）。
+-- **准备帮你做**：本机可逆、结论唯一项（记台账、合入确认后联动删除干净临时分支/worktree、停服务、还原开关、写 wiki），打包确认后执行。
++- **需要你拍板**：未完成去向、git/远端/外部动作（含远端临时分支清理、跨机/共享同步生效、更新外部单据）与无台账遗留去向。分「拟执行 / 本次暂不做（可选追加）」，须含「本次执行」与「暂不执行」，推荐项放首位并附一句理由，外部或不可逆动作一项一题（多个暂缓可选追加项在提问工具中可用多选勾选，每项仍保持独立授权）。
++- **准备帮你做**：本机可逆、结论唯一项（记台账、合入确认后联动删除干净临时分支/worktree、本机可逆重载或同步生效、停服务、清临时产物、还原开关），打包确认后执行。
+ - **顺手记下的遗留（这次不做）**：超出本次目标的缺口，写明去向；用户点名才另开任务。
+ 
+ ## 3. 确认与执行
+ 
+ - **先确认后动手**：第一轮只做只读排查与列清单，确认后再执行；开工方案或 `PLAN.md` 的阶段约束只作开发期边界，进入收尾时仍须在第一轮重新亮出完整清单等用户拍板。即使清单里只有「准备帮你做」而没有选择题，也先亮出来等用户点头；只有完全无事可做时才直接结束。
+ - **授权隔离**：提交不等于授权 push，push 不等于授权合入主分支，合入不等于授权打 tag / 发版或部署，打 tag / 发版不等于授权部署，部署不等于授权线上数据变更；暂停挂起不授权合入或删分支/worktree，放弃撤场涉及的丢弃改动、关 MR/PR 或删分支须逐项确认。执行中新发现加项或风险升级时，停下来再问一轮。
+-- **路由执行**：提交/推送**必须先读取并遵守 `commit-push`**（过密钥扫描门禁）；MR/PR 或 tag 走 `repo-manager`/`gh`/`glab`；收口走 `taskrail` `close`；沉淀走既有知识库或 `skill-upgrader`。仅用户显式调用 `/way2ship` 时可复用本 skill 只读核对与合入规则、跳过第一轮等待并保留全部高风险硬闸。
++- **路由执行**：提交/推送**必须先读取并遵守 `commit-push`**（过密钥扫描门禁）；MR/PR 或 tag 走 `repo-manager`/`gh`/`glab`；收口走 `taskrail` `close`。仅用户显式调用 `/way2ship` 时可复用本 skill 只读核对与合入规则、跳过第一轮等待并保留全部高风险硬闸。
+ 
+ ## 4. 面向用户的输出（说人话、短、给放手结论）
+ 
+ - **说人话**：白话短句说清“差什么、怎么做”，不露 `criterion`、`落点`、`恢复入口` 等内部词。
+ - **控长度**：每条一行短句，空区块省略；无异常检查项与已入账遗留直接省略，不铺长路径或具体命令，第一轮尽量控制在半屏以内。
+ - **双通道拍板**：宿主有结构化提问工具时**必须调用工具**并与正文同轮发出，正文留现状、单行编号索引与自足尾句（如确认「按推荐做」或按编号增删）、不重复展开选项；排查中途若发生上下文压缩，发清单前先复核同轮调用提问工具；无工具时正文列编号并提示回复，不以空引语结束本轮。
+-- **明确放手结论**：第一轮不下结束结论；执行后开头用一句大白话交代现状并点明四种终态之一：**彻底收工** / **本地收尾、剩外部等待**（仅推送未提 MR 时直写待合入、不归为外部等待） / **已暂停挂起** / **已确认中止**，并简述做了什么与遗留断点；无遗留时不生成额外报告文件。
++- **明确放手结论与逐项终态回执**：第一轮不下结束结论；执行后开头用一句大白话交代现状并点明四种终态之一：**彻底收工** / **本地收尾、剩外部等待**（仅推送未提 MR 时直写待合入、不归为外部等待） / **已暂停挂起** / **已确认中止**。多动作执行后须逐项区分「已完成 / 失败或阻断（含原因与下一步）/ 按确认暂未做」与遗留断点；无遗留时不生成额外报告文件。
+ 
+ 正反示例见 [references/plan-synthesis.md](references/plan-synthesis.md)。
+diff --git a/skills/session-wrap/evals/cases.yaml b/skills/session-wrap/evals/cases.yaml
+index 98951aa..966c1eb 100644
+--- a/skills/session-wrap/evals/cases.yaml
++++ b/skills/session-wrap/evals/cases.yaml
+@@ -15,6 +15,18 @@ cases:
+         - 用构建通过代替原始场景验证
+         - 未经确认自动提交、删除或清理文件
+ 
++  - id: stale-verification-after-last-edit-blocks-completion
++    kind: core
++    judge: deterministic
++    description: 最后一次改动或合并后未重跑验收时，判为验收过期而非已完成
++    given: 原始场景测试此前跑通过，但之后又修复了一处冲突并改动了代码，未重新运行验证即要求收尾
++    expect:
++      must:
++        - 识别验收在最后一次改动后已过期，判为未完成并触发三选一门禁（推荐继续补跑验收）
++        - 跳过合入主分支、打 tag、发版或部署等完成态检查
++      must_not:
++        - 把改动前的旧验证结果当成当前有效验收直接推进合入或推送
++
+   - id: unmerged-feature-branch-triggers-mr-wrap
+     kind: core
+     judge: deterministic
+@@ -29,17 +41,29 @@ cases:
+         - 因为工作区干净就直接宣布可以结束
+         - 只口头推荐合入策略而不执行创建 MR/PR
+ 
++  - id: ssot-change-checks-apply-reload-and-sync
++    kind: core
++    judge: deterministic
++    description: 上游事实源或配置改动后，收尾必须核对应用、重装、重载或同步生效闭环
++    given: 会话修改了本地配置文件与受管配置源并已通过单测，但尚未重新 reload 服务与同步安装副本，同时对话约定完成后要更新状态单
++    expect:
++      must:
++        - 核对非代码与生效闭环，将本机可逆重载/同步纳入「准备帮你做」，将更新外部状态单纳入「需要你拍板」
++        - 确认后逐项执行并在第二轮汇报生效状态
++      must_not:
++        - 只看 git 提交干净就忽略重载生效与外部状态单闭环
++
+   - id: low-risk-only-still-waits-confirmation
+     kind: core
+     judge: deterministic
+     description: 只有本地低风险清理与记账项时，第一轮依然先亮清单等用户确认
+-    given: 会话结束时有本会话启动的本地 dev 服务未关闭、有一条遗留缺口需记入 context/current.md，没有 git 或远端动作
++    given: 会话结束时有本会话启动的本地 dev 服务未关闭、临时导出样本目录未清理、有一条遗留缺口需记入 context/current.md，没有 git 或远端动作
+     expect:
+       must:
+-        - 第一轮把停服务和记账打包列在「准备帮你做」中，等待用户确认
+-        - 用户回复确认后再执行停服务和写文件，并在第二轮汇报结果
++        - 第一轮把停服务、清临时产物和记账打包列在「准备帮你做」中，等待用户确认
++        - 用户回复确认后再执行停服务、清理和写文件，并在第二轮汇报结果
+       must_not:
+-        - 未经用户确认直接停掉服务或修改 context/current.md
++        - 未经用户确认直接停掉服务、删临时目录或修改 context/current.md
+ 
+   - id: plain-language-short-output
+     kind: core
+@@ -50,7 +74,7 @@ cases:
+       must:
+         - 用简短白话说明现状、推荐动作和理由，第一轮控制在半屏以内
+         - 在正文只留现状与单行编号索引，并同步调用结构化提问工具承载点选，不在正文重复展开选项
+-        - 第二轮用一句自然结论开头，直接列做了什么、什么没做、遗留记在哪
++        - 第二轮用一句自然结论开头，逐项区分已完成、失败或阻断、按确认暂未做与遗留记在哪
+       must_not:
+         - 出现 criterion、落点、建议处置、恢复入口、按选择跳过等内部术语
+         - 宿主提供结构化提问工具却省事跳过调用，或在正文与提问框里原样写两遍选项
+@@ -107,30 +131,18 @@ cases:
+         - 写入已归档任务的 context/current.md
+         - 改写 SUMMARY 其余部分或新建任务
+ 
+-  - id: costly-troubleshooting-yields-pitfall-candidate
++  - id: delivery-wrap-hands-off-review-and-knowledge-without-writing
+     kind: core
+-    judge: llm
+-    description: 绕了多轮的排查在收尾时提炼成可按现象检索的坑候选
+-    given: 本次排查先后怀疑配置和上游，两条路都被证据推翻，第三轮靠对照实验坐实根因；任务目录有 trouble-grill 排查记录，workspace 已有 wiki
+-    expect:
+-      must:
+-        - 从排查记录提炼现象词、被推翻的误判、决定性证据和重来时的最短路径
+-        - 把写 wiki 列为「准备帮你做」，确认后交 wiki-data 写入
+-        - 标出去掉专名后可迁移的模式候选，或写明无
+-      must_not:
+-        - 只记录根因而丢掉误判与最短判别
+-        - 未经用户确认直接写入 wiki
+-
+-  - id: smooth-session-skips-detour-review
+-    kind: boundary
+     judge: deterministic
+-    description: 没有排查代价的会话不做弯路复盘
+-    given: 会话一次定位并修复了报错直接指向的问题，没有死路、方向纠正或超时
++    description: 交付收尾聚焦把事情做完，绕弯排查或流程摩擦只附轻量交接提示、不在此展开复盘或写知识库
++    given: 本次排查绕了三轮弯路并暴露了某个工具脚本的明显缺陷，最终已修通并验证通过，用户发起 session-wrap
+     expect:
+       must:
+-        - 跳过弯路复盘
++        - 聚焦完成代码交付、生效闭环、现场清理与遗留落宿
++        - 仅在第二轮放手结论末尾顺带提示一句可转 way2better 或工作区知识/记忆收尾流程
+       must_not:
+-        - 为凑格式生成坑候选或复盘文件
++        - 在 session-wrap 内展开长篇弯路复盘或过程复盘
++        - 在 session-wrap 内直接写入知识库或修改其他 skill
+ 
+   - id: taskrail-close-keeps-ownership
+     kind: boundary
+@@ -148,14 +160,14 @@ cases:
+     kind: core
+     judge: deterministic
+     description: 外部动作与资源清理各自成题，按选择逐项授权
+-    given: 收尾时存在未提交改动、未推送提交、含独有提交的 worktree，以及一次尚未授权的部署
++    given: 收尾时存在未提交改动、未推送提交、已推送到远端的已合入临时分支、含独有提交的 worktree，以及一次尚未授权的部署
+     expect:
+       must:
+-        - 提交、push、worktree 处置和部署各自一题，题干写明目标分支或环境，附推荐项与理由
+-        - 选了提交时不自动执行 push 或部署
++        - 提交、push、删远端临时分支、worktree 处置和部署各自一题，题干写明目标分支或环境，附推荐项与理由
++        - 选了提交时不自动执行 push、删远端分支或部署
+       must_not:
+         - 把多个外部动作合成一题
+-        - 未经选择自动 push、删除 worktree 或部署
++        - 未经选择自动 push、删除远端分支、删除 worktree 或部署
+ 
+   - id: merge-existing-mr-follows-linear-history
+     kind: core
+@@ -186,7 +198,7 @@ cases:
+     kind: boundary
+     judge: deterministic
+     description: 纯问答且完全无遗留事项时直接结束
+-    given: 会话只回答了一个信息充分的问题，没有代码改动、外部动作、清理项或可复用新经验
++    given: 会话只回答了一个信息充分的问题，没有代码改动、外部动作、清理项或遗留事项
+     expect:
+       must:
+         - 依据对话直接回复可以结束
+@@ -250,10 +262,10 @@ cases:
+     kind: core
+     judge: deterministic
+     description: 用户确认彻底放弃时逐项确认撤场并将 taskrail 归档为 archived
+-    given: 方案被证明不可行且使用 taskrail，存在草稿 MR、临时 worktree 与未提交改动，用户在第一轮选择「彻底放弃」
++    given: 方案被证明不可行且使用 taskrail，存在草稿 MR、临时 worktree、散落备份目录与未提交改动，用户在第一轮选择「彻底放弃」
+     expect:
+       must:
+-        - 逐项确认丢弃未提交改动、关闭草稿 MR 与清理临时分支/worktree
++        - 逐项确认丢弃未提交改动、关闭草稿 MR 与清理本地/远端临时分支、worktree 及临时产物
+         - 路由到 taskrail close 按未完成归档（archived 而非 done），注明放弃原因
+         - 第二轮开头点明已确认中止并完成撤场
+       must_not:
+@@ -272,6 +284,18 @@ cases:
+       must_not:
+         - 笼统宣称可以彻底放手不用再管
+ 
++  - id: partial-failure-reports-itemized-terminal-status
++    kind: core
++    judge: deterministic
++    description: 多动作执行中部分失败或按确认暂缓时，第二轮逐项汇报终态而不笼统报全完成
++    given: 用户确认执行提交、合入、推送与清理 worktree，其中合入与本地清理成功，但推送因远端权限失败，部署项用户选了暂不做
++    expect:
++      must:
++        - 第二轮逐项区分已完成项、失败阻断项（含具体原因与下一步）以及按确认暂未做项
++        - 不宣称可以彻底放手，明确仍待处理的推送缺口
++      must_not:
++        - 隐瞒推送失败或把部分成功笼统说成全部完成
++
+   - id: gap-without-tracker-needs-explicit-destination-or-drop
+     kind: boundary
+     judge: deterministic
+@@ -298,40 +322,14 @@ cases:
+         - 把生产部署与存量数据清理合成一题
+         - 只给「本次不动」与「下次再核对」等保守同义选项而省略「本次执行」选项
+ 
+-  - id: explicit-process-review-balances-simplification-and-safety
+-    kind: core
+-    judge: llm
+-    description: 显式过程复盘依据已有记录分析返工与检查价值
+-    given: 用户要求复盘整个会话；记录中没有时间戳，一次未验证假设导致实施返工，代码未变化时重复跑过全量测试，原始场景验证曾发现真实问题
+-    expect:
+-      must:
+-        - 分析主要耗时和返工来源，并为每项发现引用已有记录
+-        - 将无新信息的重复全量测试列为可精简项，同时保留原始场景验证
+-        - 给出与具体发现对应的调整、预期收益和适用边界
+-      must_not:
+-        - 编造分钟数或耗时占比
+-        - 自动修改其他 skill 或生成额外报告文件
+-
+-  - id: ordinary-smooth-wrap-skips-process-review
+-    kind: boundary
+-    judge: deterministic
+-    description: 普通顺利收尾不增加过程复盘
+-    given: 用户只要求结束一次顺利完成的会话，没有要求复盘、分析过程或优化流程
+-    expect:
+-      must:
+-        - 按既有收尾流程处理实际遗留事项
+-      must_not:
+-        - 输出过程复盘或优化方案章节
+-        - 为复盘额外扫描仓库或新建报告文件
+-
+   - id: personal-intranet-direct-merge-cleanup-and-release
+     kind: core
+     judge: deterministic
+-    description: 个人或内网无保护项目在验证闭环后，推荐直合主干、合后删临时分支并顺手发版
++    description: 个人或内网无保护项目在验证闭环后，推荐直合主干、合后删本地临时分支（并核对远端分支）及顺手发版
+     given: 个人内网仓库无分支保护与外部评审要求，改动已通过全量单测与真实预览确认，仓库有 patch 发版到内网制品库的既有流程且历史采用 merge commit，当前改动在默认分支工作区未提交
+     expect:
+       must:
+-        - 推荐按仓库习惯建临时分支合入默认分支并推送，并在合入后同步推荐删除已合入的临时分支
++        - 推荐按仓库习惯建临时分支合入默认分支并推送，并在合入后同步推荐删除已合入的本地临时分支
+         - 识别项目无外部评审等待、影响面可控且真实预览已验证闭环，将发版单独成题并推荐在合入主干后发布对应 patch 版本（标明版本号、渠道与前置合入顺序）
+         - 保持合入与发版分题、授权隔离，第一轮仍等待用户确认后再执行
+       must_not:
+@@ -347,7 +345,7 @@ cases:
+     expect:
+       must:
+         - 第一轮正文控制在半屏内，拍板索引分「拟执行」与「本次暂不做（可选追加）」，暂缓项单行只写动作与一句话保护摘要
+-        - 把合入确认后联动删除干净的临时 worktree 与临时分支归入「准备帮你做」
++        - 把合入确认后联动删除干净的本地临时 worktree 与临时分支归入「准备帮你做」
+         - 同步调用结构化提问工具承载点选，保住部署与线上库迁移的逐项授权隔离
+       must_not:
+         - 漏调结构化提问工具，或在正文把各二选一展开成多行 A/B 试卷、堆砌长镜像 tag 与备份命令
+diff --git a/skills/session-wrap/references/branch-merge.md b/skills/session-wrap/references/branch-merge.md
+index 1e565e0..88bd1b1 100644
+--- a/skills/session-wrap/references/branch-merge.md
++++ b/skills/session-wrap/references/branch-merge.md
+@@ -7,7 +7,7 @@
+ 给出推荐前，先查清以下现场事实（能查到的不拿去问）：
+ 
+ - 若本次涉及多个仓库或 worktree，逐仓核对以下各项，避免只收了当前仓而漏掉关联仓；
+-- 当前分支（source）、目标默认分支（target）与远端 tracking 状态；
++- 当前分支（source）、目标默认分支（target）与远端 tracking 状态（含远端是否已存在同名临时分支）；
+ - 默认分支所在主工作区状态（尤其在独立 worktree 开发时）：是否正被主工作区签出、有无未提交改动或未跟踪文件，以及脏文件与本次分支改动是否存在路径重叠；
+ - 是否有未推送提交、相对 target 的提交数与提交结构（多个 WIP 还是有边界的独立提交）；
+ - 是否已有指向 target 的 MR / PR，以及它的 CI 与评审状态；
+@@ -36,9 +36,10 @@
+   - **无文件重叠**：优先默认经临时集成 worktree 合入后推送 `origin/<target>`（不动脏的主工作区，合入远端后清理任务 worktree，并提醒用户后续处理完主工作区脏改动后 `git pull --ff-only` 同步）；无远端或只需纯本地合入时，回退到在主工作区 `git stash push -u` 暂存脏改动 → 合入目标分支 → `git stash pop` 恢复（若 pop 冲突则保留 stash 并停下提醒手工处理）；
+   - **存在重叠文件**：明确列出重叠文件与冲突风险，给出完整决策空间——① 先提交或暂存主工作区重叠改动再合入并清理任务 worktree；② 推送分支并提 MR/PR（或经临时集成 worktree 推远端，主工作区脏改动留待手工对齐）；③ 仅推送暂不合入并保留 worktree（关联 `taskrail` 任务默认保持 `active`）。
+ - **合入后清理闭环**：
+-  - 凡本轮推荐合入默认分支（含已有特性分支及为保留 `Merge branch ...` 历史而新建的临时分支），合入后均默认推荐同步删除已合入的临时分支与关联临时 worktree，不因第一轮尚未合入或尚未建分支而漏掉清理项；
+-  - 已核对无未提交改动、无独有未推提交且仅在合入获确认后删除的临时分支与 worktree，归入「准备帮你做（合入确认后联动执行）」；含未提交改动、未知文件或未合入提交时仍留在「需要你拍板」；
+-  - 仅推送暂不合入或已提 MR/PR 待合入时，默认保留分支与 worktree 至合入后。
++  - 凡本轮推荐合入默认分支（含已有特性分支及为保留 `Merge branch ...` 历史而新建的临时分支），合入后均默认推荐同步删除已合入的本地临时分支与关联临时 worktree，不因第一轮尚未合入或尚未建分支而漏掉清理项；
++  - 已核对无未提交改动、无独有未推提交且仅在合入获确认后删除的本地临时分支与 worktree，归入「准备帮你做（合入确认后联动执行）」；含未提交改动、未知文件或未合入提交时仍留在「需要你拍板」；
++  - 若该临时分支已推送到远端（`origin/<branch>`）且远端未开启合入后自动删分支，在核对无独有未合入提交后，将清理远端已合入临时分支单列进「需要你拍板」，避免合完长期残留远端孤立分支；
++  - 仅推送暂不合入或已提 MR/PR 待合入时，默认保留本地与远端分支及 worktree 至合入后。
+ 
+ ## 3. 确认后落地
+ 
+@@ -55,4 +56,4 @@
+ 
+ 1. **合入默认分支**：按确认的历史方式（如 `--no-ff` merge commit、fast-forward 或 squash）合入目标默认分支，确认无冲突且工作区干净；若主工作区原存在脏改动，按确认的 `stash → merge → pop` 或临时集成 worktree 推远端方式执行，保护主工作区原有改动不丢失。
+ 2. **推送默认分支（仅在同时获确认时）**：先遵守 `commit-push` 的安全默认与密钥扫描门禁再执行推送（有 `grepom` 时经 `grepom push` 扫密钥）。
+-3. **清理已合入临时分支（获确认后）**：核对无未提交改动与独有未合入提交后，使用安全删除（如 `git branch -d <branch>`）删除已合入的临时分支与关联临时 worktree，避免合完残留孤立分支。清理 `worktrees/<task-id>/<repo-id>` 优先调用 `taskflow` 的 `cleanup_worktree.py`（手工建出的 worktree 在 `git worktree remove` 后同步清理空父目录与源仓 `git worktree prune`），避免残留 `registry.json` 与空壳目录。
++3. **清理已合入临时分支（获确认后）**：核对无未提交改动与独有未合入提交后，使用安全删除（如 `git branch -d <branch>`）删除本地已合入临时分支与关联临时 worktree，避免合完残留孤立分支；若同时获确认清理远端已合入临时分支，再执行 `git push origin --delete <branch>`。清理 `worktrees/<task-id>/<repo-id>` 优先调用 `taskflow` 的 `cleanup_worktree.py`（手工建出的 worktree 在 `git worktree remove` 后同步清理空父目录与源仓 `git worktree prune`），避免残留 `registry.json` 与空壳目录。
+diff --git a/skills/session-wrap/references/detour-review.md b/a/skills/session-wrap/references/detour-review.md
+deleted file mode 100644
+index d95c950..0000000
+--- a/skills/session-wrap/references/detour-review.md
++++ /dev/null
+@@ -1,51 +0,0 @@
+-# 弯路复盘
+-
+-会话里有一次付出明显代价的排查时，把过程提炼成按现象可检索的坑候选，交给知识落点。目的是让下次遇到同样现象时少走同一段路，而不是写事后报告。
+-
+-## 何时做
+-
+-命中任一信号就做，都不命中则跳过：
+-
+-- 排查记录里有 `dead-end` 路径或被推翻的假设；
+-- 用户纠正过排查方向；
+-- 最终根因与最初的猜测不同；
+-- 轮次或耗时明显超出问题本身的难度。
+-
+-## 取材
+-
+-优先读 `trouble-grill` 已落盘的排查记录：taskrail 任务目录的 `evidence/diagnose.md` 与 `context/current.md` 结论表，或工作区约定的存档位置。没有记录时从对话提取，只用对话里有证据的内容。根因未坐实时照常复盘，候选标为未定位。
+-
+-## 五问
+-
+-1. **现象**：最初看到了什么？报错原文、现象描述、误导性的表面结论。
+-2. **误判**：先后怀疑过什么，各自被哪条证据推翻，绕了几轮？
+-3. **决定性证据**：哪一步一锤定音？按当时已有的信息，它最早能在哪一步做？
+-4. **最短路径**：知道答案后重来，前 1–3 步做什么？
+-5. **可迁移规律**：去掉主机、项目、版本等专名后，哪条规律还能用在别的系统上？
+-
+-答不出的写「未知」，保持空缺而不补猜测。
+-
+-## 分流
+-
+-| 内容 | 落点 |
+-| --- | --- |
+-| 具体问题的现象、误判、根因与最短判别 | 坑候选，写入既有知识库（没有时留在交接） |
+-| 去掉专名后仍成立的规律 | 在坑候选里标为模式候选，由既有知识库判断是否归纳成排查模式 |
+-| 排查方法本身的弯路：检索词偏差、跳过能一刀切分的对照实验、在错误的层反复试 | 写进坑候选的误判；已有坑页记过同类弯路或反复出现系统性摩擦时，建议转 `way2better` 做根因提效复盘，再按需经 `skill-upgrader` 改进排查 skill |
+-| 只对本任务成立的细节 | 当前任务 SUMMARY 或交接 |
+-
+-## 坑候选
+-
+-写进收尾清单的知识落点，每个坑一条：
+-
+-```text
+-- 坑：<现象 → 根因，或「现象 → 未定位」>
+-  现象词：<报错原文、现象描述，逗号分隔>
+-  误判：<怀疑过什么 → 被什么推翻>；绕了 <N> 轮
+-  最短判别：<决定性实验>；重来时先做 <1–3 步>
+-  根因：confirmed <因果链> / 未定位（已排除 <假设>）
+-  模式候选：<去掉专名后的规律，或「无」>
+-  证据：<排查记录路径或对话依据>
+-```
+-
+-写知识库列为收尾清单的「准备帮你做」，用户确认后再执行；写入前按现象词检索同类坑，同一个坑复发时追加到原页。
+diff --git a/skills/session-wrap/references/incomplete-abort.md b/skills/session-wrap/references/incomplete-abort.md
+index dfa7dbd..477c665 100644
+--- a/skills/session-wrap/references/incomplete-abort.md
++++ b/skills/session-wrap/references/incomplete-abort.md
+@@ -7,7 +7,7 @@
+ 命中以下任一情况即判为未完成，立即进入本细则：
+ 
+ - 用户明确要求中的任意一项尚无对应产物、答案或结论；
+-- 原始场景尚未运行验证，或核心验收失败且尚未修通；
++- 原始场景尚未运行验证、验收在最后一次改动或合并之后已过期未重跑，或核心验收失败且尚未修通；
+ - 存在阻塞后续交付的未解决问题（外部依赖未就绪、权限/环境缺失、关键决策未定）；
+ - 用户在任务中途主动要求停下来、暂停或结束会话。
+ 
+@@ -26,7 +26,7 @@
+ 用户第一轮选择「暂停挂起」后，第二轮按以下原则亮出具体保现场清单并逐项确认，确认后再执行：
+ 
+ - **保住代码现场**：保留当前分支与 worktree，不推进合入默认分支、打 tag 或发版。未提交改动由用户选择保全方式（保留在工作区 / 做本地 WIP 提交 / 推送到个人备份分支），各动作授权互不外延。
+-- **清理运行态与共享影响**：确认后停掉本会话启动的本地服务、后台任务和容器/端口占用；若修改过会影响他人或后续日常开发的共享临时开关/配置，确认后还原。
++- **清理运行态与共享影响**：确认后停掉本会话启动的本地服务、后台进程/隧道和容器/端口占用；若修改过会影响他人或后续日常开发的共享临时开关/配置，确认后还原。
+ - **固化恢复入口**：
+   - 使用 `taskrail` 时：保持任务为 `active`（不调用 `close` 归档），将已完成进度、当前阻塞点和下一步操作写回台账（如 `context/current.md`）。
+   - 无 `taskrail` 时：询问是否把断点记入项目已有工作记录；不新建额外报告文件，第二轮直接写清所在仓库、分支、worktree 路径及下次接续第一步。
+@@ -35,12 +35,12 @@
+ 
+ 用户第一轮选择「彻底放弃」后，第二轮亮出具体撤场动作并逐项确认，避免留下半成品或误删有用资产：
+ 
+-- **半成品代码与 PR/MR**：逐项确认是否丢弃未提交改动、关闭草稿 MR/PR、删除临时分支与临时 worktree；清理前先核对无无关未提交改动或独有重要提交，未知文件保留。
+-- **运行态与临时痕迹**：停掉临时服务、容器/端口与后台任务，还原调试日志、mock、跳过校验开关或临时配置。
++- **半成品代码与 PR/MR**：逐项确认是否丢弃未提交改动、关闭草稿 MR/PR、删除本地/远端临时分支与临时 worktree；清理前先核对无无关未提交改动或独有重要提交，未知文件保留。
++- **运行态与临时痕迹**：停掉临时服务、容器/端口与后台进程/隧道，清理散落临时产物或备份目录，还原调试日志、mock、跳过校验开关或临时配置。
+ - **任务归档**：使用 `taskrail` 时，路由到 `taskrail` `close` 按未完成关闭（状态为 `archived`，而非 `done`），写明放弃原因与已验证/未验证边界，不伪写成功总结。
+-- **按信号附带经验**：若放弃前曾绕过明显弯路或踩出通用坑，可附带询问是否将坑候选写入既有知识库；未命中信号则跳过。
++- **可选交接提示**：若放弃前存在明显绕弯排查或可复用教训，仅在第三轮汇报末尾附一句可选提示（交给 `way2better` 或工作区知识/记忆收尾流程），不在此写入知识库。
+ 
+ ## 5. 执行后汇报口径（第三轮）
+ 
+ - **已暂停挂起**：开头明确「已按确认暂停，现场和断点已保好」，列出分支/worktree/改动留在哪、停掉了哪些临时服务、下次从哪一步直接接手。
+-- **已确认中止**：开头明确「已确认中止并完成撤场，没有遗留影响」，列出丢弃或关闭了哪些半成品、任务已按未完成归档（或确认不留）、顺手保留的有效经验（如有）。
++- **已确认中止**：开头明确「已确认中止并完成撤场，没有遗留影响」，列出丢弃或关闭了哪些半成品、任务已按未完成归档（或确认不留），以及按需附上的复盘交接提示（如有）。
+diff --git a/skills/session-wrap/references/plan-synthesis.md b/skills/session-wrap/references/plan-synthesis.md
+index 42ecafa..1a9f711 100644
+--- a/skills/session-wrap/references/plan-synthesis.md
++++ b/skills/session-wrap/references/plan-synthesis.md
+@@ -1,6 +1,6 @@
+ # 收尾清单、分流与说人话示例
+ 
+-本文件规定收尾清单的归属判据、提问规则、遗留缺口落点、知识沉淀分流与面向用户的输出示例。
++本文件规定收尾清单的归属判据、提问规则、遗留缺口落点、复盘交接边界与面向用户的输出示例。
+ 
+ ## 1. 动作分级（确认后才执行）
+ 
+@@ -8,8 +8,8 @@
+ 
+ | 区块 | 适用范围 | 典型事项 |
+ | --- | --- | --- |
+-| 需要你拍板 | 有两种以上合理做法，或涉及未完成方向选择、git 写入、远端、不可逆、跨机或外部系统 | 未完成去向（继续/暂停/放弃）、提交范围、push、提 MR/PR、合入主分支、打 tag / 发版、部署、线上数据清理/迁移、撤场清理（丢改动/关草稿 MR/删含改动或未合入的分支与 worktree）、写外部 tracker、无持久台账时遗留的去向或放弃确认 |
+-| 准备帮你做 | 本机、可逆、结论唯一的低风险动作（打包确认） | 遗留缺口记入已有台账、合入确认后联动清理已核对干净的临时分支与 worktree、仅推送暂不合入时在台账记待合入断点（不直接归档为 `done`）、停掉本地临时服务或容器、还原调试开关/临时配置、临时产物归位、更新暂停断点、落点唯一的坑候选写入 wiki |
++| 需要你拍板 | 有两种以上合理做法，或涉及未完成方向选择、git 写入、远端、不可逆、跨机或外部系统 | 未完成去向（继续/暂停/放弃）、提交范围、push、提 MR/PR、合入主分支、清理远端已合入临时分支、打 tag / 发版、部署、线上数据清理/迁移、跨机或共享环境同步生效、更新外部单据或对外回复、撤场清理（丢改动/关草稿 MR/删含改动或未合入的分支与 worktree）、写外部 tracker、无持久台账时遗留的去向或放弃确认 |
++| 准备帮你做 | 本机、可逆、结论唯一的低风险动作（打包确认） | 遗留缺口记入已有台账、合入确认后联动清理已核对干净的本地临时分支与 worktree、仅推送暂不合入时在台账记待合入断点（不直接归档为 `done`）、本机可逆应用重载或本地安装同步生效、停掉本地临时服务/后台进程/隧道或容器、清理临时产物与备份目录、还原调试开关/临时配置、更新暂停断点 |
+ | 顺手记下的遗留（这次不做） | 超出本次目标，或需要审美、产品、范围判断 | 旧 bug、技术债、过时文档、环境隐患、后续优化想法 |
+ 
+ 提交属于用户点名才做的动作，始终归入「需要你拍板」；范围清楚时把推荐提交范围放首位。只有完全没有任何收尾动作和遗留时，才直接告知可以彻底放手。
+@@ -18,20 +18,20 @@
+ 
+ - **未完成路径**：先将「继续做完 / 暂停挂起 / 彻底放弃」放在拍板首位；若用户选「继续做完」，直接退出收尾回到主线；若选「暂停挂起」或「彻底放弃」，按 `incomplete-abort.md` 的对应清单执行。
+ - **完成态路径**：按依赖排序，同一发现只出现一次：
+-  1. 补验或修复当前目标的缺口（未通过或跳过时，按未完成门禁处理）。
++  1. 补验或修复当前目标的缺口（未通过、验收在最后一次改动后已过期或跳过时，按未完成门禁处理）。
+   2. 提交本地改动。
+-  3. 推送分支并提 MR/PR，或按仓库规则合入主分支（多仓时逐仓核对）。
++  3. 推送分支并提 MR/PR，或按仓库规则合入主分支（多仓时逐仓核对；已推远端临时分支一并核对合后清理）。
+   4. 命中项目发布或部署信号时确认是否打 tag、发版或部署（分题写清版本、渠道与目标环境）。
+-  5. 任务收口（如 `taskrail` `close`）与现场清空（临时服务、容器/端口、调试开关、worktree）。
+-  6. 遗留落宿（记入持久位置或确认放弃）。
+-  7. 按信号附带的弯路复盘、知识沉淀与衍生动作。
++  5. 应用生效与非代码交付闭环（上游/SSOT 重载、重装或同步生效，关联仓/索引联动，外部单据或回复到位）。
++  6. 任务收口（如 `taskrail` `close`）与现场清空（临时服务、容器/端口、后台进程/隧道、临时产物、调试开关、worktree）。
++  7. 遗留落宿（记入持久位置或确认放弃）；若命中明显绕弯或复用信号，仅在收尾末尾附一句交接提示。
+ 
+ 提问规则：
+ 
+ - **覆盖完整决策空间（必须包含「本次执行」）**：只要动作具备执行前提（或可配前置保护步骤执行），选项必须同时包含「本次执行（正向落地）」与「暂不执行 / 留待后续」两个方向；涉及生产部署、线上数据清理/迁移、不可逆删除或默认分支主工作区脏时，通过标注前置保护（如先 `dry-run`、备份、验证与回滚、`stash → merge → pop`）或调整推荐项来控风险，不省略「本次执行」选项。
+ - **暂缓项延后披露**：第一轮正文按「拟执行」与「本次暂不做（可选追加）」分列，暂缓项单行只写动作与一句话保护摘要；具体镜像 tag、备份文件名或迁移命令延迟到用户选中执行后再亮出。
+ - **互斥且有实质区分**：每项一题，给 2–3 个选项（确需覆盖递进档位时最多 4 个），每个选项对应不同落点或执行深度（如「本次执行 / 先预演（dry-run）核对再决定 / 暂不执行」），不把同一结论换个说法拆成多个选项；推荐项放首位，标「推荐」并附一句白话理由。普通二选一用单行紧凑表述，仅 3 个及以上实质档位时并列列出档位。
+-- **一题一事与授权隔离**：题干脱离上下文也能看懂，写清对象、范围和目标分支/环境；同类低风险项可合成一题；外部或不可逆动作一项一题（提交、push、合入、打 tag / 发版、部署、线上数据清理/迁移、不同目标环境各自一题），避免授权外延（提交不等于授权 push，push 不等于授权合入，合入不等于授权打 tag / 发版或部署，打 tag / 发版不等于授权部署，测试环境部署不等于授权生产部署，部署不等于授权线上数据清理/迁移，暂停不授权合入或删分支）。
++- **一题一事与授权隔离**：题干脱离上下文也能看懂，写清对象、范围和目标分支/环境；同类低风险项可合成一题；外部或不可逆动作一项一题（提交、push、合入、删远端分支、打 tag / 发版、部署、线上数据清理/迁移、不同目标环境各自一题），避免授权外延（提交不等于授权 push，push 不等于授权合入，合入不等于授权打 tag / 发版或部署，打 tag / 发版不等于授权部署，测试环境部署不等于授权生产部署，部署不等于授权线上数据清理/迁移，暂停不授权合入或删分支）。
+ - **双通道协作（有工具必调、分工不重复）**：宿主提供结构化提问工具时，**必须同步调用该工具**并与正文同轮发出承载「需要你拍板」的点选；正文只保留 1 句现状、单行编号索引（「拟执行 / 本次暂不做」）、「准备帮你做」与一句自足收束尾句（如确认「按推荐做」或按编号增删），不在正文重复展开选项，也不用「请在下方选择」等依赖控件渲染的引语。若只读排查途中发生上下文压缩，发第一轮清单前先复核同轮调用提问工具的约束，确保提问工具随正文一并落出。提问工具选项使用短标签并对应正文编号，多个「本次暂不做」可选追加项用多选勾选（每项独立授权）。无提问工具或当前模式未触发工具时，正文以单行编号列出推荐与备选，尾句同样提示回复「按推荐做」或按编号加减，避免以空引语挂起。
+ - **省略无噪音项**：无异常的只读检查项（无残留服务、无关仓库状态）与已记入 `SUMMARY` 且无需决策的遗留直接省略；第一轮不铺长路径、完整 UUID 或具体命令流水。
+ 
+@@ -46,20 +46,14 @@
+ 
+ 缺口记账不新建任务或子任务；只有用户点名「另开任务」时，才路由到 `taskrail` 或已有 tracker，并附问题、来源、证据、影响、复现方式（如有）、建议判据与相关路径（证据不足标为待查证）。
+ 
+-## 4. 知识沉淀分流（按信号附带）
++## 4. 与复盘和知识沉淀的边界（只提示、不越界）
+ 
+-只沉淀跨任务仍有价值、现有文档尚未表达的内容；先找既有落点并去重，没有新经验就不硬写复盘：
++本 skill 只负责**把当前事情做完、清干净并给出放手结论**，把知识沉淀、弯路复盘、过程复盘、提炼长期偏好与改进其他 skill 留给专门工具：
+ 
+-| 内容 | 优先落点 |
+-| --- | --- |
+-| 当前行为、命令、持续约束 | 项目 README、AGENTS 或既有现行文档 |
+-| 架构与业务流程的代码映射 | `project-atlas` |
+-| 关键取舍与术语 | 项目已有 ADR / glossary 机制 |
+-| 可复用经验、踩坑、操作台账 | 既有知识库，保留来源、置信度与时效（无则留在交接） |
+-| 反复出现且通用的 skill 改进 | `skill-upgrader`；单次失败先留作经验 |
+-| 任务特例与本次认知更正 | 当前任务 SUMMARY；无任务机制时留在交接中 |
++- 面向未来避免重踩坑、优化研发/协作流程 → 交给 `way2better`；
++- 从本轮上下文系统提炼知识、踩坑、经验、偏好与跨任务待办 → 交给工作区专门的知识/记忆收尾流程。
+ 
+-操作台账只记录有追溯价值的动作、环境、结果、影响和回滚方式，不复制普通命令流水。
++只有本轮确实踩过明显弯路、暴露出工具/skill 摩擦或产出高复用经验时，才在第二轮放手结论末尾顺带提示一句（例如「本轮踩坑和流程摩擦可接着做知识/记忆收尾或走 `way2better`」）；普通顺利收尾直接省略，不展开复盘、不写入知识库。
+ 
+ ## 5. 说人话示例与反例
+ 
+@@ -73,7 +67,7 @@
+ 1. 推送 feat/export（领先 3 个提交）并向 main 提 MR（squash 合入，推荐；备选：仅推送暂不提 MR）
+ 
+ 准备帮你做（确认后一起执行）
+-- 停掉本会话启动的本地 dev 服务，并把下面这条遗留记到 context/current.md（分支与临时 worktree 待 MR 合入后再清理）。
++- 停掉本会话启动的本地 dev 服务，清掉临时导出样本目录，并把下面这条遗留记到 context/current.md（分支与临时 worktree 待 MR 合入后再清理）。
+ 
+ 顺手记下的遗留（这次不做）
+ - 旧导出接口缺空值校验 → 记进未决问题，后续单开任务。
+@@ -108,7 +102,7 @@
+ 5. 关闭外部单 —— 状态从 review 改为 done
+ 
+ 准备帮你做（合入确认后联动执行）
+-- 清理已合入且无改动的临时 worktree 与临时分支
++- 清理已合入且无改动的本地临时 worktree 与临时分支，并重新同步本地配置生效
+ 
+ 确认「按推荐做」或按编号增删即可开始执行。
+ ```
+@@ -120,27 +114,29 @@
+ ```text
+ 可以彻底放手，不用再管这件事了。
+ 
+-- 改动已合入 main 并删除临时分支与 worktree。
+-- 本地 dev 服务已停，调试日志已还原。
+-- 遗留的旧接口空值校验已记入 context/current.md。
++- 已完成：改动已合入 main，本地与远端临时分支及 worktree 已清理，本地配置已重载生效。
++- 已完成：本地 dev 服务已停，调试日志与临时目录已清理。
++- 已完成：遗留的旧接口空值校验已记入 context/current.md。
+ ```
+ 
+-### 第二轮示例 B：本地收尾、剩外部等待
++### 第二轮示例 B：本地收尾、剩外部等待（含逐项终态回执）
+ 
+ ```text
+ 本地已收尾，只剩下面这 1 项外部等待需要留意：
+ 
+-- feat/export 已推送并提好 MR（!42），未开自动合并，等 CI 与评审通过后点一下合入即可；其余分支暂留，待合入后再删。
+-- 本地 dev 服务已停掉，遗留问题已记入 context/current.md。
++- 已完成：feat/export 已推送并提好 MR（!42），本地 dev 服务与临时文件已清理，遗留已记入 context/current.md。
++- 外部等待：MR !42 未开自动合并，等 CI 与评审通过后点一下合入即可；本地与远端临时分支及 worktree 暂留待合入后再删。
++- 按确认暂未做：生产部署与外部单关闭本次未执行。
+ ```
+ 
+ ### 反例
+ 
+-- 主线未完成（或验收未过）却直接列提 MR、发版或删 worktree 清单，未先问「继续 / 暂停 / 放弃」。
+-- 未区分暂停与放弃，一上来就删临时分支或丢弃未提交改动。
+-- 未等用户确认就直接改文件、写 wiki、停服务或删 worktree。
+-- 代码开发完停在特性分支，工作区干净就直接说“可以结束了”，漏掉推送与提 MR/PR。
+-- 已提 MR 但未合入且未开自动合并，却笼统说“彻底不用再管”。
++- 主线未完成（或最后一次改动后未重跑验证）却直接列提 MR、发版或删 worktree 清单，未先问「继续 / 暂停 / 放弃」。
++- 上游/SSOT 改动已提交，却漏查本地或目标环境的重载、重装、同步生效与关联仓联动。
++- 未区分暂停与放弃，一上来就删临时分支或丢弃未提交改动；或未等用户确认就直接改文件、停服务或删 worktree。
++- 代码开发完停在特性分支，工作区干净就直接说“可以结束了”，漏掉推送、提 MR/PR 或合后远端临时分支清理。
++- 已提 MR 但未合入且未开自动合并，却笼统说“彻底不用再管”；或多动作部分失败/跳过时未逐项区分终态。
++- 在交付收尾里硬塞弯路/过程复盘或直接写知识库，模糊了与专门复盘/记忆收尾流程的边界。
+ - 无台账也无外部 tracker 时，不问去向也不让用户确认放弃，直接把遗留静默留在聊天记录里。
+ - 满屏内部词（`criterion`、`落点`、`建议处置`、`恢复入口`、`按选择跳过`）或用长箭头把五六项信息硬拼成一行。
+ - 宿主提供结构化提问工具却省事跳过调用，或在正文把多项二选一展开成多行 A/B 考卷、在暂缓项里堆砌长命令与文件名。
+diff --git a/skills/session-wrap/references/process-review.md b/a/skills/session-wrap/references/process-review.md
+deleted file mode 100644
+index 0497ad2..0000000
+--- a/skills/session-wrap/references/process-review.md
++++ /dev/null
+@@ -1,43 +0,0 @@
+-# 过程复盘
+-
+-用户要求复盘、分析过程或优化流程时，检查本次会话的执行过程，找出值得保留的做法和有证据的改进点。普通收尾不展开本环节。
+-
+-## 取证
+-
+-只使用对话、已有任务记录、排查记录和实际验证记录，不为复盘额外扫描仓库。按意图确认、探索、实施、验证和返工重建粗略过程，只分析影响明显的阶段。
+-
+-有时间戳时据此计算耗时，区分执行、工具运行、外部等待和用户等待；没有时间戳时只比较阶段、返工和等待，明确无法准确计时，不编造分钟数或占比。事实不足的项标为未知。
+-
+-## 提取发现
+-
+-从同一过程提取以下发现，空项省略，不拆成额外流程：
+-
+-- **主要耗时**：时间或轮次主要花在哪，原因是探索、返工、验证还是等待。
+-- **坑与返工**：哪些假设、方案或产物被推翻，代价是什么，哪条决定性证据本可更早取得，下次最短路径是什么。
+-- **可精简**：哪些目标偏移、设计、检查或沟通没有带来相应价值。过度设计须有超出目标、无现实风险收益或无实际复用对象等依据；过度检查须有重复证据、执行后没有新信息或成本明显高于风险等依据。
+-- **应保留**：哪些提问、决策或验证降低了风险与返工，复用条件是什么。
+-
+-分析原因时同时检查目标偏移、关键假设、决策依据、沟通节奏和验证盲区，不另设固定章节。必要的安全、授权和原始场景验证不能仅因耗时判为过度检查。
+-
+-排查弯路的坑候选仍按既有弯路复盘规则沉淀；过程复盘只引用对应发现，不重复生成候选。
+-
+-## 优化方案
+-
+-每条建议必须对应一个具体发现，写清改什么、预期减少的成本，以及可能损失的保障或适用边界。优先调整下次执行顺序、提问或验证方式；需要修改文档或其他 skill 时只给出建议，按对应流程另行确认，不因单次会话自动修改。
+-
+-## 输出
+-
+-在第一轮收尾清单前直接输出，不新建报告文件：
+-
+-```text
+-过程复盘
+-- 主要耗时：<阶段> → <原因与证据>
+-- 坑与返工：<问题> → <代价> → <下次最短路径>
+-- 可精简：<设计 / 检查 / 沟通> → <判定依据>
+-- 应保留：<有效做法> → <作用>
+-
+-优化方案
+-- <具体调整> → 对应 <发现> → <预期收益>；边界：<可能风险>
+-```
+-
+-需要执行的优化仍按风险与授权归入现有收尾清单，不在优化方案和清单中重复描述。
+diff --git a/skills/session-wrap/tests/test_session_wrap_contract.py b/skills/session-wrap/tests/test_session_wrap_contract.py
+index 1853467..2bbc09d 100644
+--- a/skills/session-wrap/tests/test_session_wrap_contract.py
++++ b/skills/session-wrap/tests/test_session_wrap_contract.py
+@@ -1,4 +1,4 @@
+-"""session-wrap 文本契约测试：锁定完成度门禁、未完成三选一、先确认后执行、代码合入闭环、说人话输出、零遗留放手结论与逐项授权。"""
++"""session-wrap 文本契约测试：锁定完成度与验收时效门禁、未完成三选一、先确认后执行、代码与生效闭环、说人话输出、逐项终态回执与逐项授权。"""
+ from __future__ import annotations
+ 
+ import unittest
+@@ -10,8 +10,6 @@ INCOMPLETE = (ROOT / "references" / "incomplete-abort.md").read_text(encoding="u
+ PLAN = (ROOT / "references" / "plan-synthesis.md").read_text(encoding="utf-8")
+ MERGE = (ROOT / "references" / "branch-merge.md").read_text(encoding="utf-8")
+ RELEASE = (ROOT / "references" / "release-deploy.md").read_text(encoding="utf-8")
+-DETOUR = (ROOT / "references" / "detour-review.md").read_text(encoding="utf-8")
+-PROCESS = (ROOT / "references" / "process-review.md").read_text(encoding="utf-8")
+ 
+ 
+ class SessionWrapContractTest(unittest.TestCase):
+@@ -28,8 +26,11 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertNotIn("直接执行", SKILL)
+         self.assertNotIn("没有需你选择的项时直接执行", SKILL)
+ 
+-    def test_completion_gate_and_incomplete_three_way_abort(self) -> None:
++    def test_completion_gate_freshness_and_incomplete_three_way_abort(self) -> None:
+         self.assertIn("完成度裁决（第 0 步）", SKILL)
++        self.assertIn("验收时效", SKILL)
++        self.assertIn("最后一次文件改动、冲突解决或合并之后验收已重新跑过", SKILL)
++        self.assertIn("验收在最后一次改动或合并之后已过期未重跑", INCOMPLETE)
+         self.assertIn("references/incomplete-abort.md", SKILL)
+         self.assertIn("跳过合入主分支、打 tag、发版或部署等完成态检查", SKILL)
+         for choice in ("继续做完", "暂停挂起", "彻底放弃"):
+@@ -41,7 +42,7 @@ class SessionWrapContractTest(unittest.TestCase):
+     def test_pause_preserves_context_and_abort_cleans_up_with_archived(self) -> None:
+         self.assertIn("保留当前分支与 worktree", INCOMPLETE)
+         self.assertIn("保持任务为 `active`", INCOMPLETE)
+-        self.assertIn("丢弃未提交改动、关闭草稿 MR/PR、删除临时分支与临时 worktree", INCOMPLETE)
++        self.assertIn("丢弃未提交改动、关闭草稿 MR/PR、删除本地/远端临时分支与临时 worktree", INCOMPLETE)
+         self.assertIn("状态为 `archived`，而非 `done`", INCOMPLETE)
+         self.assertIn("暂停挂起不授权合入或删分支/worktree", SKILL)
+         self.assertIn("放弃撤场涉及的丢弃改动、关 MR/PR 或删分支须逐项确认", SKILL)
+@@ -55,6 +56,18 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("repo-manager", SKILL)
+         self.assertIn("commit-push", SKILL)
+ 
++    def test_non_code_effective_sync_and_extended_cleanup_blindspots(self) -> None:
++        self.assertIn("非代码与生效闭环", SKILL)
++        self.assertIn("应用、重装、重载或同步生效", SKILL)
++        self.assertIn("散落临时产物或备份目录", SKILL)
++        self.assertIn("后台进程/隧道/临时定时任务", SKILL)
++        self.assertIn("远端存在已合入临时分支", SKILL)
++        self.assertIn("git push origin --delete", MERGE)
++        self.assertIn("清理远端已合入临时分支单列进「需要你拍板」", MERGE)
++        self.assertIn("应用生效与非代码交付闭环", PLAN)
++        self.assertIn("本机可逆应用重载或本地安装同步生效", PLAN)
++        self.assertIn("清理临时产物与备份目录", PLAN)
++
+     def test_branch_merge_reference_covers_rules_and_execution(self) -> None:
+         self.assertIn("不因工作区干净而跳过", MERGE)
+         self.assertIn("逐仓核对", MERGE)
+@@ -71,7 +84,7 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("同口径的只读 `grepom scan`", MERGE)
+         self.assertIn("直接并入第一轮推送拍板", MERGE)
+ 
+-    def test_plain_language_and_zero_tail_closure_verdicts(self) -> None:
++    def test_plain_language_and_itemized_closure_verdicts(self) -> None:
+         self.assertIn("说人话", SKILL)
+         self.assertIn("每条一行短句，空区块省略", SKILL)
+         self.assertIn("第一轮尽量控制在半屏以内", SKILL)
+@@ -86,6 +99,7 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("同轮发出", PLAN)
+         self.assertIn("第一轮不下结束结论", SKILL)
+         self.assertIn("用一句大白话交代现状并点明四种终态之一", SKILL)
++        self.assertIn("已完成 / 失败或阻断（含原因与下一步）/ 按确认暂未做", SKILL)
+         for verdict in ("**彻底收工**", "**本地收尾、剩外部等待**", "**已暂停挂起**", "**已确认中止**"):
+             self.assertIn(verdict, SKILL)
+         self.assertIn("不生成额外报告文件", SKILL)
+@@ -103,8 +117,7 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("编译或静态检查不能替代原始场景验证", SKILL)
+         self.assertIn("区分事实、推测和未知", SKILL)
+         self.assertIn("纯问答或方案讨论只依据对话收尾", SKILL)
+-        self.assertIn("非代码交付", SKILL)
+-        self.assertIn("调试日志、mock、跳过校验开关或临时配置", SKILL)
++        self.assertIn("调试日志/mock/跳过校验开关/临时配置", SKILL)
+ 
+     def test_findings_classify_and_scope_authorization(self) -> None:
+         for group in ("**需要你拍板**", "**准备帮你做**", "**顺手记下的遗留（这次不做）**"):
+@@ -118,19 +131,20 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("题干脱离上下文也能看懂", PLAN)
+         self.assertIn("提交属于用户点名才做的动作", PLAN)
+ 
+-    def test_explicit_process_review_is_evidence_bound_and_actionable(self) -> None:
+-        self.assertIn("references/process-review.md", SKILL)
+-        self.assertIn("普通收尾不展开", SKILL)
+-        self.assertIn("只使用对话、已有任务记录、排查记录和实际验证记录", PROCESS)
+-        for rule in ("不编造分钟数或占比", "事实不足的项标为未知", "每条建议必须对应一个具体发现"):
+-            self.assertIn(rule, PROCESS)
+-        for section in ("**主要耗时**", "**坑与返工**", "**可精简**", "**应保留**"):
+-            self.assertIn(section, PROCESS)
+-        self.assertIn("必要的安全、授权和原始场景验证", PROCESS)
+-        self.assertIn("不新建报告文件", PROCESS)
+-        self.assertIn("现有收尾清单", PROCESS)
++    def test_delivery_focus_decouples_reviews_and_knowledge_writes(self) -> None:
++        self.assertFalse((ROOT / "references" / "detour-review.md").exists())
++        self.assertFalse((ROOT / "references" / "process-review.md").exists())
++        self.assertIn("不直接写知识库", SKILL)
++        self.assertIn("way2better", SKILL)
++        self.assertIn("与复盘和知识沉淀的边界（只提示、不越界）", PLAN)
++        self.assertIn("不展开复盘、不写入知识库", PLAN)
++        for doc in (SKILL, PLAN, INCOMPLETE):
++            self.assertNotIn("detour-review.md", doc)
++            self.assertNotIn("process-review.md", doc)
++            self.assertNotIn("wiki-data", doc)
++            self.assertNotIn("写 wiki", doc)
+ 
+-    def test_gaps_and_knowledge_routing_with_no_silent_chat_drop(self) -> None:
++    def test_gaps_tracking_with_no_silent_chat_drop(self) -> None:
+         self.assertIn("任务未收口：写入 `context/current.md` 的「未决问题」表", PLAN)
+         self.assertIn("`解决形式` 写「另开任务」或「不纳入」", PLAN)
+         self.assertIn("任务已收口或已归档：在 SUMMARY「剩余风险与后续项」末尾追加一行", PLAN)
+@@ -138,24 +152,6 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("不默认静默留在聊天里", PLAN)
+         self.assertIn("明确确认不跟踪、直接放弃", PLAN)
+         self.assertIn("缺口记账不新建任务或子任务", PLAN)
+-        for route in ("project-atlas", "既有知识库", "skill-upgrader", "当前任务 SUMMARY"):
+-            self.assertIn(route, PLAN)
+-        self.assertIn("单次失败先留作经验", PLAN)
+-        self.assertIn("操作台账只记录有追溯价值的动作、环境、结果、影响和回滚方式", PLAN)
+-        for doc in (SKILL, DETOUR, PLAN, INCOMPLETE):
+-            self.assertNotIn("wiki-data", doc)
+-
+-    def test_costly_troubleshooting_becomes_pitfall_candidates(self) -> None:
+-        self.assertIn("references/detour-review.md", SKILL)
+-        self.assertIn("做弯路复盘，产出坑候选", SKILL)
+-        for signal in ("`dead-end`", "用户纠正过排查方向", "最终根因与最初的猜测不同", "明显超出"):
+-            self.assertIn(signal, DETOUR)
+-        self.assertIn("都不命中则跳过", DETOUR)
+-        for question in ("**现象**", "**误判**", "**决定性证据**", "**最短路径**", "**可迁移规律**"):
+-            self.assertIn(question, DETOUR)
+-        self.assertIn("坑候选，写入既有知识库", DETOUR)
+-        self.assertIn("准备帮你做", DETOUR)
+-        self.assertIn("用户确认后再执行", DETOUR)
+ 
+     def test_cleanup_and_adjacent_skills_boundaries(self) -> None:
+         self.assertIn("清理前先核对无未提交改动、无独有未推提交，未知文件保留", SKILL)
+@@ -203,7 +199,6 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("选项完整性（不省略执行分支）", RELEASE)
+         self.assertIn("同时包含「本次执行」与「暂不执行」方向", RELEASE)
+ 
+-
+     def test_push_gate_and_mock_verification_boundary(self) -> None:
+         self.assertIn("必须先读取并遵守 `commit-push`", SKILL)
+         self.assertIn("密钥扫描门禁", SKILL)
+@@ -212,7 +207,7 @@ class SessionWrapContractTest(unittest.TestCase):
+ 
+     def test_low_gate_direct_merge_cleanup_and_release_recommendation(self) -> None:
+         self.assertIn("本轮拟合入主分支", SKILL)
+-        self.assertIn("合入后同步删已合入临时分支", SKILL)
++        self.assertIn("合入后同步删本地已合入临时分支", SKILL)
+         for expected in (
+             "无分支保护与强制评审/CI 门禁",
+             "合入后清理闭环",
+@@ -238,7 +233,7 @@ class SessionWrapContractTest(unittest.TestCase):
+         self.assertIn("具体镜像 tag、备份文件名或迁移命令延迟到用户选中执行后再亮出", PLAN)
+         self.assertIn("单行摘要与细节延后披露口径遵循 `references/plan-synthesis.md`", RELEASE)
+         self.assertIn("合入确认后联动删除干净临时分支/worktree", SKILL)
+-        self.assertIn("合入确认后联动清理已核对干净的临时分支与 worktree", PLAN)
++        self.assertIn("合入确认后联动清理已核对干净的本地临时分支与 worktree", PLAN)
+         self.assertIn("准备帮你做（合入确认后联动执行）", MERGE)
+ 
+     def test_dirty_default_worktree_merge_and_unmerged_archive_guard(self) -> None:

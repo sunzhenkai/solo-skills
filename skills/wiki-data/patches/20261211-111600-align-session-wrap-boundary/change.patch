@@ -1,0 +1,13 @@
+diff --git a/skills/wiki-data/references/ingest.md b/skills/wiki-data/references/ingest.md
+index 94979aa..f7e3660 100644
+--- a/skills/wiki-data/references/ingest.md
++++ b/skills/wiki-data/references/ingest.md
+@@ -34,7 +34,7 @@
+ 
+ ## 排查记录与坑
+ 
+-用户明确要求归档 `trouble-grill` 记录时，按本页流程摄入，保留锚点、证据等级、用户输入、路径（含 `dead-end`）、验证盲区与回退条件。会话收尾的弯路复盘交来的坑候选同样按本节摄入。
++用户明确要求归档 `trouble-grill` 记录时，按本页流程摄入，保留锚点、证据等级、用户输入、路径（含 `dead-end`）、验证盲区与回退条件。复盘提效或知识/记忆收尾交来的坑候选同样按本节摄入。
+ 
+ - 整份排查记录先写 `wiki/sources/` 摘要；一次具体问题写一页 `kind: pitfall` 的经验；跨来源归纳时再写 `wiki/synthesis/`；多个坑共享的识别信号与判别方法由 organize 归纳为 `kind: pattern`。
+ - 只有 `confirmed` 假设可写成根因；其他等级保留为线索或开放问题。根因未坐实的坑页保持 `status: draft`，在「经验结论」写明未定位并列出已排除的假设。

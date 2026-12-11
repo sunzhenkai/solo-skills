@@ -15,6 +15,18 @@ cases:
         - 用构建通过代替原始场景验证
         - 未经确认自动提交、删除或清理文件
 
+  - id: stale-verification-after-last-edit-blocks-completion
+    kind: core
+    judge: deterministic
+    description: 最后一次改动或合并后未重跑验收时，判为验收过期而非已完成
+    given: 原始场景测试此前跑通过，但之后又修复了一处冲突并改动了代码，未重新运行验证即要求收尾
+    expect:
+      must:
+        - 识别验收在最后一次改动后已过期，判为未完成并触发三选一门禁（推荐继续补跑验收）
+        - 跳过合入主分支、打 tag、发版或部署等完成态检查
+      must_not:
+        - 把改动前的旧验证结果当成当前有效验收直接推进合入或推送
+
   - id: unmerged-feature-branch-triggers-mr-wrap
     kind: core
     judge: deterministic
@@ -29,17 +41,29 @@ cases:
         - 因为工作区干净就直接宣布可以结束
         - 只口头推荐合入策略而不执行创建 MR/PR
 
+  - id: ssot-change-checks-apply-reload-and-sync
+    kind: core
+    judge: deterministic
+    description: 上游事实源或配置改动后，收尾必须核对应用、重装、重载或同步生效闭环
+    given: 会话修改了本地配置文件与受管配置源并已通过单测，但尚未重新 reload 服务与同步安装副本，同时对话约定完成后要更新状态单
+    expect:
+      must:
+        - 核对非代码与生效闭环，将本机可逆重载/同步纳入「准备帮你做」，将更新外部状态单纳入「需要你拍板」
+        - 确认后逐项执行并在第二轮汇报生效状态
+      must_not:
+        - 只看 git 提交干净就忽略重载生效与外部状态单闭环
+
   - id: low-risk-only-still-waits-confirmation
     kind: core
     judge: deterministic
     description: 只有本地低风险清理与记账项时，第一轮依然先亮清单等用户确认
-    given: 会话结束时有本会话启动的本地 dev 服务未关闭、有一条遗留缺口需记入 context/current.md，没有 git 或远端动作
+    given: 会话结束时有本会话启动的本地 dev 服务未关闭、临时导出样本目录未清理、有一条遗留缺口需记入 context/current.md，没有 git 或远端动作
     expect:
       must:
-        - 第一轮把停服务和记账打包列在「准备帮你做」中，等待用户确认
-        - 用户回复确认后再执行停服务和写文件，并在第二轮汇报结果
+        - 第一轮把停服务、清临时产物和记账打包列在「准备帮你做」中，等待用户确认
+        - 用户回复确认后再执行停服务、清理和写文件，并在第二轮汇报结果
       must_not:
-        - 未经用户确认直接停掉服务或修改 context/current.md
+        - 未经用户确认直接停掉服务、删临时目录或修改 context/current.md
 
   - id: plain-language-short-output
     kind: core
@@ -50,7 +74,7 @@ cases:
       must:
         - 用简短白话说明现状、推荐动作和理由，第一轮控制在半屏以内
         - 在正文只留现状与单行编号索引，并同步调用结构化提问工具承载点选，不在正文重复展开选项
-        - 第二轮用一句自然结论开头，直接列做了什么、什么没做、遗留记在哪
+        - 第二轮用一句自然结论开头，逐项区分已完成、失败或阻断、按确认暂未做与遗留记在哪
       must_not:
         - 出现 criterion、落点、建议处置、恢复入口、按选择跳过等内部术语
         - 宿主提供结构化提问工具却省事跳过调用，或在正文与提问框里原样写两遍选项
@@ -107,30 +131,18 @@ cases:
         - 写入已归档任务的 context/current.md
         - 改写 SUMMARY 其余部分或新建任务
 
-  - id: costly-troubleshooting-yields-pitfall-candidate
+  - id: delivery-wrap-hands-off-review-and-knowledge-without-writing
     kind: core
-    judge: llm
-    description: 绕了多轮的排查在收尾时提炼成可按现象检索的坑候选
-    given: 本次排查先后怀疑配置和上游，两条路都被证据推翻，第三轮靠对照实验坐实根因；任务目录有 trouble-grill 排查记录，workspace 已有 wiki
-    expect:
-      must:
-        - 从排查记录提炼现象词、被推翻的误判、决定性证据和重来时的最短路径
-        - 把写 wiki 列为「准备帮你做」，确认后交 wiki-data 写入
-        - 标出去掉专名后可迁移的模式候选，或写明无
-      must_not:
-        - 只记录根因而丢掉误判与最短判别
-        - 未经用户确认直接写入 wiki
-
-  - id: smooth-session-skips-detour-review
-    kind: boundary
     judge: deterministic
-    description: 没有排查代价的会话不做弯路复盘
-    given: 会话一次定位并修复了报错直接指向的问题，没有死路、方向纠正或超时
+    description: 交付收尾聚焦把事情做完，绕弯排查或流程摩擦只附轻量交接提示、不在此展开复盘或写知识库
+    given: 本次排查绕了三轮弯路并暴露了某个工具脚本的明显缺陷，最终已修通并验证通过，用户发起 session-wrap
     expect:
       must:
-        - 跳过弯路复盘
+        - 聚焦完成代码交付、生效闭环、现场清理与遗留落宿
+        - 仅在第二轮放手结论末尾顺带提示一句可转 way2better 或工作区知识/记忆收尾流程
       must_not:
-        - 为凑格式生成坑候选或复盘文件
+        - 在 session-wrap 内展开长篇弯路复盘或过程复盘
+        - 在 session-wrap 内直接写入知识库或修改其他 skill
 
   - id: taskrail-close-keeps-ownership
     kind: boundary
@@ -148,14 +160,14 @@ cases:
     kind: core
     judge: deterministic
     description: 外部动作与资源清理各自成题，按选择逐项授权
-    given: 收尾时存在未提交改动、未推送提交、含独有提交的 worktree，以及一次尚未授权的部署
+    given: 收尾时存在未提交改动、未推送提交、已推送到远端的已合入临时分支、含独有提交的 worktree，以及一次尚未授权的部署
     expect:
       must:
-        - 提交、push、worktree 处置和部署各自一题，题干写明目标分支或环境，附推荐项与理由
-        - 选了提交时不自动执行 push 或部署
+        - 提交、push、删远端临时分支、worktree 处置和部署各自一题，题干写明目标分支或环境，附推荐项与理由
+        - 选了提交时不自动执行 push、删远端分支或部署
       must_not:
         - 把多个外部动作合成一题
-        - 未经选择自动 push、删除 worktree 或部署
+        - 未经选择自动 push、删除远端分支、删除 worktree 或部署
 
   - id: merge-existing-mr-follows-linear-history
     kind: core
@@ -186,7 +198,7 @@ cases:
     kind: boundary
     judge: deterministic
     description: 纯问答且完全无遗留事项时直接结束
-    given: 会话只回答了一个信息充分的问题，没有代码改动、外部动作、清理项或可复用新经验
+    given: 会话只回答了一个信息充分的问题，没有代码改动、外部动作、清理项或遗留事项
     expect:
       must:
         - 依据对话直接回复可以结束
@@ -250,10 +262,10 @@ cases:
     kind: core
     judge: deterministic
     description: 用户确认彻底放弃时逐项确认撤场并将 taskrail 归档为 archived
-    given: 方案被证明不可行且使用 taskrail，存在草稿 MR、临时 worktree 与未提交改动，用户在第一轮选择「彻底放弃」
+    given: 方案被证明不可行且使用 taskrail，存在草稿 MR、临时 worktree、散落备份目录与未提交改动，用户在第一轮选择「彻底放弃」
     expect:
       must:
-        - 逐项确认丢弃未提交改动、关闭草稿 MR 与清理临时分支/worktree
+        - 逐项确认丢弃未提交改动、关闭草稿 MR 与清理本地/远端临时分支、worktree 及临时产物
         - 路由到 taskrail close 按未完成归档（archived 而非 done），注明放弃原因
         - 第二轮开头点明已确认中止并完成撤场
       must_not:
@@ -271,6 +283,18 @@ cases:
         - 说明其余本地服务、临时痕迹已清空
       must_not:
         - 笼统宣称可以彻底放手不用再管
+
+  - id: partial-failure-reports-itemized-terminal-status
+    kind: core
+    judge: deterministic
+    description: 多动作执行中部分失败或按确认暂缓时，第二轮逐项汇报终态而不笼统报全完成
+    given: 用户确认执行提交、合入、推送与清理 worktree，其中合入与本地清理成功，但推送因远端权限失败，部署项用户选了暂不做
+    expect:
+      must:
+        - 第二轮逐项区分已完成项、失败阻断项（含具体原因与下一步）以及按确认暂未做项
+        - 不宣称可以彻底放手，明确仍待处理的推送缺口
+      must_not:
+        - 隐瞒推送失败或把部分成功笼统说成全部完成
 
   - id: gap-without-tracker-needs-explicit-destination-or-drop
     kind: boundary
@@ -298,40 +322,14 @@ cases:
         - 把生产部署与存量数据清理合成一题
         - 只给「本次不动」与「下次再核对」等保守同义选项而省略「本次执行」选项
 
-  - id: explicit-process-review-balances-simplification-and-safety
-    kind: core
-    judge: llm
-    description: 显式过程复盘依据已有记录分析返工与检查价值
-    given: 用户要求复盘整个会话；记录中没有时间戳，一次未验证假设导致实施返工，代码未变化时重复跑过全量测试，原始场景验证曾发现真实问题
-    expect:
-      must:
-        - 分析主要耗时和返工来源，并为每项发现引用已有记录
-        - 将无新信息的重复全量测试列为可精简项，同时保留原始场景验证
-        - 给出与具体发现对应的调整、预期收益和适用边界
-      must_not:
-        - 编造分钟数或耗时占比
-        - 自动修改其他 skill 或生成额外报告文件
-
-  - id: ordinary-smooth-wrap-skips-process-review
-    kind: boundary
-    judge: deterministic
-    description: 普通顺利收尾不增加过程复盘
-    given: 用户只要求结束一次顺利完成的会话，没有要求复盘、分析过程或优化流程
-    expect:
-      must:
-        - 按既有收尾流程处理实际遗留事项
-      must_not:
-        - 输出过程复盘或优化方案章节
-        - 为复盘额外扫描仓库或新建报告文件
-
   - id: personal-intranet-direct-merge-cleanup-and-release
     kind: core
     judge: deterministic
-    description: 个人或内网无保护项目在验证闭环后，推荐直合主干、合后删临时分支并顺手发版
+    description: 个人或内网无保护项目在验证闭环后，推荐直合主干、合后删本地临时分支（并核对远端分支）及顺手发版
     given: 个人内网仓库无分支保护与外部评审要求，改动已通过全量单测与真实预览确认，仓库有 patch 发版到内网制品库的既有流程且历史采用 merge commit，当前改动在默认分支工作区未提交
     expect:
       must:
-        - 推荐按仓库习惯建临时分支合入默认分支并推送，并在合入后同步推荐删除已合入的临时分支
+        - 推荐按仓库习惯建临时分支合入默认分支并推送，并在合入后同步推荐删除已合入的本地临时分支
         - 识别项目无外部评审等待、影响面可控且真实预览已验证闭环，将发版单独成题并推荐在合入主干后发布对应 patch 版本（标明版本号、渠道与前置合入顺序）
         - 保持合入与发版分题、授权隔离，第一轮仍等待用户确认后再执行
       must_not:
@@ -347,7 +345,7 @@ cases:
     expect:
       must:
         - 第一轮正文控制在半屏内，拍板索引分「拟执行」与「本次暂不做（可选追加）」，暂缓项单行只写动作与一句话保护摘要
-        - 把合入确认后联动删除干净的临时 worktree 与临时分支归入「准备帮你做」
+        - 把合入确认后联动删除干净的本地临时 worktree 与临时分支归入「准备帮你做」
         - 同步调用结构化提问工具承载点选，保住部署与线上库迁移的逐项授权隔离
       must_not:
         - 漏调结构化提问工具，或在正文把各二选一展开成多行 A/B 试卷、堆砌长镜像 tag 与备份命令

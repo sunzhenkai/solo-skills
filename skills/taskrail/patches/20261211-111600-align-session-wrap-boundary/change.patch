@@ -1,0 +1,13 @@
+diff --git a/skills/taskrail/references/close.md b/skills/taskrail/references/close.md
+index be18e8f..d312e52 100644
+--- a/skills/taskrail/references/close.md
++++ b/skills/taskrail/references/close.md
+@@ -19,7 +19,7 @@ criterion、验证证据、decisions、context/current、ROADMAP / 子任务状
+    - 可复用经验、踩坑和操作台账写入既有知识库（无则留在 SUMMARY），保留来源、置信度与时效。
+    - 跨项目验证的通用方案模式可交 `project-patterns` 沉淀为模式卡（未安装则留在 SUMMARY）。
+    - 跨任务的 skill 改进交给 `skill-upgrader`，单次经验只留在 SUMMARY。
+-3. 完成通知按 [user-report.md](user-report.md) 突出交付结果、验证结论与落地方式；若改动仍在 worktree 或非默认分支、尚未推送或未合入默认分支，完成通知必须明说分支名与未合入状态，并主动提示转入 `session-wrap` 处理推送、提 MR/PR、清理 worktree 或弯路复盘，需要 diff / MR 级代码审查时可另行运行 `way2cr`（本环节不 push、不自动清理 worktree、不自动调用 `way2cr`）。
++3. 完成通知按 [user-report.md](user-report.md) 突出交付结果、验证结论与落地方式；若改动仍在 worktree 或非默认分支、尚未推送或未合入默认分支，完成通知必须明说分支名与未合入状态，并主动提示转入 `session-wrap` 处理推送、提 MR/PR 与清理 worktree（绕过明显弯路或需复盘提效时可另走 `way2better` 或工作区知识/记忆收尾流程），需要 diff / MR 级代码审查时可另行运行 `way2cr`（本环节不 push、不自动清理 worktree、不自动调用 `way2cr`）。
+ 4. 按分支交付态分流收口：
+    - **已合入默认分支、已提 MR/PR，或无待合入代码分支**：按 [done.md](done.md) 最终核对，执行 `task_state.py update ... --status done --current-ref close`（检查 SUMMARY 和所有直接子任务 done），并按「归档与重开」同轮归档整棵任务树并重建 INDEX。
+    - **改动仍在本地任务分支且尚未推送或合入**：写完 `SUMMARY.md` 并保持 `status: active`、`current_ref: close`，移交 `session-wrap` 决定合入或提 MR；合入/提 MR 完成后再由 `session-wrap` 触发最终 `done` 与归档（若用户选仅推送暂不合入，则维持 `active` 记待合入断点）。
