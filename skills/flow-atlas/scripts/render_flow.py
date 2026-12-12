@@ -52,6 +52,58 @@ def esc(s):
     return html.escape(str(s or ""), quote=True)
 
 
+def _parse_hex_rgb(color: str | None) -> tuple[int, int, int] | None:
+    if not color or not isinstance(color, str):
+        return None
+    s = color.strip()
+    if not s.startswith("#"):
+        return None
+    hx = s[1:]
+    if len(hx) == 3 and all(c in "0123456789abcdefABCDEF" for c in hx):
+        return (int(hx[0] * 2, 16), int(hx[1] * 2, 16), int(hx[2] * 2, 16))
+    if len(hx) == 6 and all(c in "0123456789abcdefABCDEF" for c in hx):
+        return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+    return None
+
+
+def _rel_luminance(rgb: tuple[int, int, int]) -> float:
+    def _chan(c: int) -> float:
+        v = c / 255.0
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return 0.2126 * _chan(r) + 0.7152 * _chan(g) + 0.0722 * _chan(b)
+
+
+def _contrast_ratio(c1: str | None, c2: str | None) -> float | None:
+    rgb1 = _parse_hex_rgb(c1)
+    rgb2 = _parse_hex_rgb(c2)
+    if rgb1 is None or rgb2 is None:
+        return None
+    l1 = _rel_luminance(rgb1)
+    l2 = _rel_luminance(rgb2)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _pick_readable_fg(
+    bg: str,
+    candidates: list[str | None],
+    fallback: str = "#1e293b",
+    min_ratio: float = 3.0,
+) -> str:
+    bg_rgb = _parse_hex_rgb(bg)
+    for cand in candidates:
+        if not cand or not isinstance(cand, str) or not cand.strip():
+            continue
+        if bg_rgb is None:
+            return cand
+        ratio = _contrast_ratio(cand, bg)
+        if ratio is None or ratio >= min_ratio:
+            return cand
+    return fallback
+
+
 def pretty_json_code(code_str):
     """Auto beauty-format valid JSON code blocks so they never render as a single minified line."""
     if not code_str or not isinstance(code_str, str):
@@ -359,7 +411,17 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
             sx, sy, sw, sh = spine_capsule_rect(sp, idx, lanes_by_id)
             sbg = sp.get("bg", lane_ref.get("bg", "#f8fafc") if lane_ref else "#f8fafc")
             sbd = sp.get("border", lane_ref.get("border", "#cbd5e1") if lane_ref else "#cbd5e1")
-            sfg = sp.get("fg", lane_ref.get("badgeFg", "#1d4ed8") if lane_ref else "#1d4ed8")
+            if sp.get("fg"):
+                sfg = sp["fg"]
+            elif lane_ref:
+                sfg = _pick_readable_fg(
+                    sbg,
+                    [lane_ref.get("badgeFg"), lane_ref.get("badgeBg"), lane_ref.get("border"), "#1d4ed8"],
+                    fallback="#1e293b",
+                    min_ratio=3.0,
+                )
+            else:
+                sfg = "#1d4ed8"
             lid = esc(sp.get("lane", ""))
             sp_title = sp.get("title") or sp.get("label", "")
             sp_sub = sp.get("sub", "")
@@ -571,7 +633,7 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
         for l in lanes
     ]
     legend_html = [
-        f'<div class="leg-item"><span class="leg-dot" style="background:{esc(l.get("badgeFg", "#3b82f6"))}"></span>{esc(l.get("shortLabel", l["label"]))}</div>'
+        f'<div class="leg-item"><span class="leg-dot" style="background:{esc(_pick_readable_fg("#ffffff", [l.get("badgeFg"), l.get("badgeBg"), l.get("border"), "#3b82f6"], fallback="#3b82f6", min_ratio=2.5))}"></span>{esc(l.get("shortLabel", l["label"]))}</div>'
         for l in lanes
     ]
 

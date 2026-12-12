@@ -486,17 +486,11 @@ def validate_spec(spec: dict) -> dict:
         outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
         svc_boxes.append((sid, outer, (sx, sy, sw, sh)))
         svc_name = str(s.get("name", ""))
-        svc_repo_outer = re.sub(r"\([^)]*\)|（[^）]*）", "", str(s.get("repo", "")))
-        member_kinds = {node_ids[nid].get("kind") for nid in s.get("nodes", []) if nid in node_ids}
         has_mixed_svc_name = bool(
             re.search(r"[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\s*[/+]\s*[A-Za-z0-9_-]+", svc_name, re.I)
             or re.search(r"[A-Za-z0-9_-]+\s*[/+]\s*[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\b", svc_name, re.I)
         )
-        has_mixed_repo = bool(
-            "process" in member_kinds
-            and re.search(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\s+\+\s+[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", svc_repo_outer)
-        )
-        if has_mixed_svc_name or has_mixed_repo:
+        if has_mixed_svc_name:
             warnings.append(
                 f"service {sid} name '{svc_name}' appears to mix multiple deployed services — split into one dashed box per deployed service"
             )

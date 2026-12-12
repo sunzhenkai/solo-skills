@@ -276,6 +276,45 @@ class FlowAtlasPipelineTest(unittest.TestCase):
             ):
                 self.assertIn(tok, res.stdout, f"缺少预期质量告警 '{tok}':\n{res.stdout}")
 
+    def test_single_service_with_embedded_library_repo_does_not_warn_mixed_services(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        spec = copy.deepcopy(base)
+        spec["services"][0]["name"] = "order-service"
+        spec["services"][0]["repo"] = "services/order-service + libs/payment-client"
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "embedded_lib.json"
+            p.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+            res = run_py("validate_flow.py", str(p))
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("appears to mix multiple deployed services", res.stdout)
+
+    def test_spine_and_legend_fallback_to_dark_fg_when_lane_badge_fg_is_white(self) -> None:
+        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        spec = copy.deepcopy(base)
+        spec["lanes"][0]["bg"] = "#eff6ff"
+        spec["lanes"][0]["badgeBg"] = "#1d4ed8"
+        spec["lanes"][0]["badgeFg"] = "#ffffff"
+        spec["lanes"][1]["bg"] = "#f0fdf4"
+        spec["lanes"][1]["badgeBg"] = "#dcfce7"
+        spec["lanes"][1]["badgeFg"] = "#15803d"
+        spec["spine"] = [
+            {"title": "阶段一", "sub": "深色标签泳道", "lane": spec["lanes"][0]["id"]},
+            {"title": "阶段二", "sub": "浅色标签泳道", "lane": spec["lanes"][1]["id"]},
+            {"title": "阶段三", "sub": "显式文字色", "lane": spec["lanes"][0]["id"], "fg": "#7c3aed"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "spine_contrast.json"
+            out_html = Path(tmp) / "spine_contrast.html"
+            p.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+            res = run_py("render_flow.py", str(p), str(out_html))
+            self.assertEqual(res.returncode, 0, res.stderr)
+            html_txt = out_html.read_text(encoding="utf-8")
+            self.assertIn('fill="#1d4ed8">阶段一</text>', html_txt)
+            self.assertNotIn('fill="#ffffff">阶段一</text>', html_txt)
+            self.assertIn('fill="#15803d">阶段二</text>', html_txt)
+            self.assertIn('fill="#7c3aed">阶段三</text>', html_txt)
+            self.assertNotIn('class="leg-dot" style="background:#ffffff"', html_txt)
+
     def test_validator_blocks_plaintext_secrets_and_allows_redacted(self) -> None:
         base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
 

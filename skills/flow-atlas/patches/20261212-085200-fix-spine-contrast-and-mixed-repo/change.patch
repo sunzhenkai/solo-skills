@@ -1,0 +1,164 @@
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index d57cf42..8565aae 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -52,6 +52,58 @@ def esc(s):
+     return html.escape(str(s or ""), quote=True)
+ 
+ 
++def _parse_hex_rgb(color: str | None) -> tuple[int, int, int] | None:
++    if not color or not isinstance(color, str):
++        return None
++    s = color.strip()
++    if not s.startswith("#"):
++        return None
++    hx = s[1:]
++    if len(hx) == 3 and all(c in "0123456789abcdefABCDEF" for c in hx):
++        return (int(hx[0] * 2, 16), int(hx[1] * 2, 16), int(hx[2] * 2, 16))
++    if len(hx) == 6 and all(c in "0123456789abcdefABCDEF" for c in hx):
++        return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
++    return None
++
++
++def _rel_luminance(rgb: tuple[int, int, int]) -> float:
++    def _chan(c: int) -> float:
++        v = c / 255.0
++        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
++
++    r, g, b = rgb
++    return 0.2126 * _chan(r) + 0.7152 * _chan(g) + 0.0722 * _chan(b)
++
++
++def _contrast_ratio(c1: str | None, c2: str | None) -> float | None:
++    rgb1 = _parse_hex_rgb(c1)
++    rgb2 = _parse_hex_rgb(c2)
++    if rgb1 is None or rgb2 is None:
++        return None
++    l1 = _rel_luminance(rgb1)
++    l2 = _rel_luminance(rgb2)
++    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
++    return (hi + 0.05) / (lo + 0.05)
++
++
++def _pick_readable_fg(
++    bg: str,
++    candidates: list[str | None],
++    fallback: str = "#1e293b",
++    min_ratio: float = 3.0,
++) -> str:
++    bg_rgb = _parse_hex_rgb(bg)
++    for cand in candidates:
++        if not cand or not isinstance(cand, str) or not cand.strip():
++            continue
++        if bg_rgb is None:
++            return cand
++        ratio = _contrast_ratio(cand, bg)
++        if ratio is None or ratio >= min_ratio:
++            return cand
++    return fallback
++
++
+ def pretty_json_code(code_str):
+     """Auto beauty-format valid JSON code blocks so they never render as a single minified line."""
+     if not code_str or not isinstance(code_str, str):
+@@ -359,7 +411,17 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
+             sx, sy, sw, sh = spine_capsule_rect(sp, idx, lanes_by_id)
+             sbg = sp.get("bg", lane_ref.get("bg", "#f8fafc") if lane_ref else "#f8fafc")
+             sbd = sp.get("border", lane_ref.get("border", "#cbd5e1") if lane_ref else "#cbd5e1")
+-            sfg = sp.get("fg", lane_ref.get("badgeFg", "#1d4ed8") if lane_ref else "#1d4ed8")
++            if sp.get("fg"):
++                sfg = sp["fg"]
++            elif lane_ref:
++                sfg = _pick_readable_fg(
++                    sbg,
++                    [lane_ref.get("badgeFg"), lane_ref.get("badgeBg"), lane_ref.get("border"), "#1d4ed8"],
++                    fallback="#1e293b",
++                    min_ratio=3.0,
++                )
++            else:
++                sfg = "#1d4ed8"
+             lid = esc(sp.get("lane", ""))
+             sp_title = sp.get("title") or sp.get("label", "")
+             sp_sub = sp.get("sub", "")
+@@ -571,7 +633,7 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
+         for l in lanes
+     ]
+     legend_html = [
+-        f'<div class="leg-item"><span class="leg-dot" style="background:{esc(l.get("badgeFg", "#3b82f6"))}"></span>{esc(l.get("shortLabel", l["label"]))}</div>'
++        f'<div class="leg-item"><span class="leg-dot" style="background:{esc(_pick_readable_fg("#ffffff", [l.get("badgeFg"), l.get("badgeBg"), l.get("border"), "#3b82f6"], fallback="#3b82f6", min_ratio=2.5))}"></span>{esc(l.get("shortLabel", l["label"]))}</div>'
+         for l in lanes
+     ]
+ 
+diff --git a/skills/flow-atlas/scripts/validate_flow.py b/skills/flow-atlas/scripts/validate_flow.py
+index 35b78c8..61b4694 100644
+--- a/skills/flow-atlas/scripts/validate_flow.py
++++ b/skills/flow-atlas/scripts/validate_flow.py
+@@ -486,17 +486,11 @@ def validate_spec(spec: dict) -> dict:
+         outer = (sx, sy - SVC_BADGE_PROTRUSION, sw, sh + SVC_BADGE_PROTRUSION)
+         svc_boxes.append((sid, outer, (sx, sy, sw, sh)))
+         svc_name = str(s.get("name", ""))
+-        svc_repo_outer = re.sub(r"\([^)]*\)|（[^）]*）", "", str(s.get("repo", "")))
+-        member_kinds = {node_ids[nid].get("kind") for nid in s.get("nodes", []) if nid in node_ids}
+         has_mixed_svc_name = bool(
+             re.search(r"[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\s*[/+]\s*[A-Za-z0-9_-]+", svc_name, re.I)
+             or re.search(r"[A-Za-z0-9_-]+\s*[/+]\s*[A-Za-z0-9_-]+(?:service|svc|server|worker|gateway|engine|scheduler|adapter|processor|api|proxy|daemon)\b", svc_name, re.I)
+         )
+-        has_mixed_repo = bool(
+-            "process" in member_kinds
+-            and re.search(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+\s+\+\s+[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", svc_repo_outer)
+-        )
+-        if has_mixed_svc_name or has_mixed_repo:
++        if has_mixed_svc_name:
+             warnings.append(
+                 f"service {sid} name '{svc_name}' appears to mix multiple deployed services — split into one dashed box per deployed service"
+             )
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index a3001fc..b09d13d 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -276,6 +276,45 @@ class FlowAtlasPipelineTest(unittest.TestCase):
+             ):
+                 self.assertIn(tok, res.stdout, f"缺少预期质量告警 '{tok}':\n{res.stdout}")
+ 
++    def test_single_service_with_embedded_library_repo_does_not_warn_mixed_services(self) -> None:
++        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
++        spec = copy.deepcopy(base)
++        spec["services"][0]["name"] = "order-service"
++        spec["services"][0]["repo"] = "services/order-service + libs/payment-client"
++        with tempfile.TemporaryDirectory() as tmp:
++            p = Path(tmp) / "embedded_lib.json"
++            p.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
++            res = run_py("validate_flow.py", str(p))
++            self.assertEqual(res.returncode, 0, res.stderr)
++            self.assertNotIn("appears to mix multiple deployed services", res.stdout)
++
++    def test_spine_and_legend_fallback_to_dark_fg_when_lane_badge_fg_is_white(self) -> None:
++        base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
++        spec = copy.deepcopy(base)
++        spec["lanes"][0]["bg"] = "#eff6ff"
++        spec["lanes"][0]["badgeBg"] = "#1d4ed8"
++        spec["lanes"][0]["badgeFg"] = "#ffffff"
++        spec["lanes"][1]["bg"] = "#f0fdf4"
++        spec["lanes"][1]["badgeBg"] = "#dcfce7"
++        spec["lanes"][1]["badgeFg"] = "#15803d"
++        spec["spine"] = [
++            {"title": "阶段一", "sub": "深色标签泳道", "lane": spec["lanes"][0]["id"]},
++            {"title": "阶段二", "sub": "浅色标签泳道", "lane": spec["lanes"][1]["id"]},
++            {"title": "阶段三", "sub": "显式文字色", "lane": spec["lanes"][0]["id"], "fg": "#7c3aed"},
++        ]
++        with tempfile.TemporaryDirectory() as tmp:
++            p = Path(tmp) / "spine_contrast.json"
++            out_html = Path(tmp) / "spine_contrast.html"
++            p.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
++            res = run_py("render_flow.py", str(p), str(out_html))
++            self.assertEqual(res.returncode, 0, res.stderr)
++            html_txt = out_html.read_text(encoding="utf-8")
++            self.assertIn('fill="#1d4ed8">阶段一</text>', html_txt)
++            self.assertNotIn('fill="#ffffff">阶段一</text>', html_txt)
++            self.assertIn('fill="#15803d">阶段二</text>', html_txt)
++            self.assertIn('fill="#7c3aed">阶段三</text>', html_txt)
++            self.assertNotIn('class="leg-dot" style="background:#ffffff"', html_txt)
++
+     def test_validator_blocks_plaintext_secrets_and_allows_redacted(self) -> None:
+         base = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+ 
