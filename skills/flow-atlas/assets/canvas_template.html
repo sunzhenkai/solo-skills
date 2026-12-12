@@ -1469,11 +1469,12 @@ function setupCfgViewer(detailsEl, raw){
   const toolsEl = detailsEl.querySelector(".cfg-tools");
   const treeEl = detailsEl.querySelector(".cfg-tree-wrap");
   const preEl = detailsEl.querySelector(".cfg-body-pre");
+  if(!preEl) return;
   const lineCount = raw ? raw.split("\n").length : 0;
   const parsedJson = lineCount > 16 ? tryParseJsonCfg(raw) : null;
   const useToolbar = !!parsedJson || lineCount > 25;
 
-  if(!useToolbar){
+  if(!useToolbar || !toolsEl || !treeEl){
     preEl.innerHTML = raw.length <= 40000 ? linkifyCode(raw) : escHtml(raw);
     preEl.dataset.hydrated = "1";
     return;

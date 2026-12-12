@@ -609,6 +609,10 @@ def validate_spec(spec: dict) -> dict:
         alias_str = str(c.get("alias") or "")
         if re.search(r"\.(?:proto|go|py|ts|js|java|cc|cpp|h|sql):\d+", alias_str):
             warnings.append(f"concept {cid} alias '{alias_str}' contains file:line — move path/line into 'source' to avoid symbol pollution")
+        if "{" in alias_str or "}" in alias_str or "*" in alias_str:
+            warnings.append(
+                f"concept {cid} alias '{alias_str}' contains brace/wildcard pattern — use distinct literal identifier(s) to avoid tokenized alias collisions"
+            )
 
         def _reg_sym(tok, origin):
             if not tok or len(tok) < 3 or tok.lower() in STOP_ALIAS:
@@ -670,10 +674,15 @@ def validate_spec(spec: dict) -> dict:
                         errors.append(f"logicExplainers[{tid}].jumps[{jidx}] references unknown tab '{jid}'")
                 for didx, demo in enumerate(exp.get("demos") or []):
                     for fidx, fcfg in enumerate(demo.get("foldableConfigs") or []):
-                        if isinstance(fcfg, dict) and fcfg.get("configRef"):
-                            rk = fcfg["configRef"]
-                            if rk not in configs:
-                                errors.append(f"logicExplainers[{tid}].demos[{didx}].foldableConfigs[{fidx}] references unknown configRef '{rk}'")
+                        if isinstance(fcfg, dict):
+                            if fcfg.get("configRef"):
+                                rk = fcfg["configRef"]
+                                if rk not in configs:
+                                    errors.append(f"logicExplainers[{tid}].demos[{didx}].foldableConfigs[{fidx}] references unknown configRef '{rk}'")
+                            if idx > 0 and fcfg.get("open") is True:
+                                warnings.append(
+                                    f"logicExplainers[{tid}].demos[{didx}].foldableConfigs[{fidx}] sets open=true in a non-first hidden tab — prefer open=false to avoid eager hydration on initial load"
+                                )
 
     # 5d. Cross-enum numeric code collision check
     num_enum_owners = {}

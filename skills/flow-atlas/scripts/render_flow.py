@@ -184,6 +184,8 @@ def render_foldable_config_html(item, configs_map):
             f'<span class="cfg-toggle-hint"></span></span>'
             f'</summary>'
             f'{meta_html}'
+            f'<div class="cfg-tools" style="display:none"></div>'
+            f'<div class="cfg-tree-wrap" style="display:none"></div>'
             f'<pre class="cfg-body-pre" data-hydrated="0"></pre>'
             f'</details>'
         )

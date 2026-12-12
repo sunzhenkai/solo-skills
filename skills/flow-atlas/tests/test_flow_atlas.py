@@ -595,6 +595,55 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
             self.assertEqual(res_bad.returncode, 1, res_bad.stdout)
             self.assertTrue(any("boom" in r for r in json.loads(res_bad.stdout)["reasons"]))
 
+    def test_hidden_tab_open_large_configref_renders_toolbar_and_passes_runtime(self) -> None:
+        spec = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        large_json = json.dumps({f"key_{i}": {"enabled": True, "threshold": i * 10} for i in range(20)}, indent=2)
+        spec.setdefault("configs", {})["large_demo_cfg"] = {
+            "title": "Large Demo Config",
+            "source": "demo/config.json",
+            "verifiedAt": "2026-12-12",
+            "content": large_json,
+        }
+        spec["logicExplainers"] = [
+            {
+                "id": "tab-first",
+                "tab": "Tab 1",
+                "tldr": "First tab summary",
+                "demos": [],
+            },
+            {
+                "id": "tab-second",
+                "tab": "Tab 2",
+                "tldr": "Second hidden tab with open large configRef",
+                "demos": [
+                    {
+                        "title": "Demo with open large configRef",
+                        "foldableConfigs": [{"configRef": "large_demo_cfg", "open": True}],
+                    }
+                ],
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = Path(tmp) / "hidden_open.spec.json"
+            html_path = Path(tmp) / "hidden_open.html"
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+
+            val_res = run_py("validate_flow.py", str(spec_path), "--json")
+            self.assertEqual(val_res.returncode, 0, val_res.stdout + val_res.stderr)
+            val_json = json.loads(val_res.stdout)
+            self.assertTrue(any("non-first hidden tab" in w for w in val_json["warnings"]))
+
+            ren_res = run_py("render_flow.py", str(spec_path), str(html_path))
+            self.assertEqual(ren_res.returncode, 0, ren_res.stdout + ren_res.stderr)
+            html_text = html_path.read_text(encoding="utf-8")
+            self.assertIn('<div class="cfg-tools" style="display:none"></div>', html_text)
+            self.assertIn('<div class="cfg-tree-wrap" style="display:none"></div>', html_text)
+
+            if _playwright_ready():
+                ver_res = run_py("verify_html.py", str(html_path), "--engine", "playwright")
+                self.assertEqual(ver_res.returncode, 0, ver_res.stdout + ver_res.stderr)
+                self.assertEqual(json.loads(ver_res.stdout)["status"], "passed")
+
 
 if __name__ == "__main__":
     unittest.main()
