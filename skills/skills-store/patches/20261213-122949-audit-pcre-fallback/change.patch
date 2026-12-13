@@ -1,0 +1,132 @@
+diff --git a/skills/skills-store/SKILL.md b/skills/skills-store/SKILL.md
+index 31b6bd6..5e2b066 100644
+--- a/skills/skills-store/SKILL.md
++++ b/skills/skills-store/SKILL.md
+@@ -75,7 +75,7 @@ bash "$AUDIT" "$AUDIT_DIR/src/<skill-path>"
+ | `0` | 通过 | 继续安装 |
+ | `1` | 有警告 | **暂停**，向用户展示 findings，**必须**获得明确同意（如「仍要安装」） |
+ | `2` | 有阻断项 | **停止安装**；逐条复核（见下），说明原因，建议换来源或自行审查后改本地安装 |
+-| `3` | 参数或依赖错误 | **停止**；检查目录路径、未知参数或缺失依赖（`grep -P` / `file`）后重试 |
++| `3` | 参数或依赖错误 | **停止**；检查目录路径、未知参数或缺失依赖（支持 PCRE 的 `grep -P` 或 `perl` / `file`）后重试 |
+ 
+ 向用户报告审计摘要时给规则名、文件、行号与截断片段；可能含密钥的完整匹配内容只留在本地。
+ 
+diff --git a/skills/skills-store/scripts/audit-skill.sh b/skills/skills-store/scripts/audit-skill.sh
+index b3bbf05..8c2a1e0 100644
+--- a/skills/skills-store/scripts/audit-skill.sh
++++ b/skills/skills-store/scripts/audit-skill.sh
+@@ -9,10 +9,10 @@ JSON=0
+ for arg in "$@"; do
+   case "$arg" in
+     --json) JSON=1 ;;
+-    -*) echo "error: 未知参数 $arg；用法: $0 <skill-dir> [--json]" >&2; exit 3 ;;
++    -*) echo "error: 未知参数 ${arg}；用法: $0 <skill-dir> [--json]" >&2; exit 3 ;;
+     *)
+       if [[ -n "$SKILL_DIR" ]]; then
+-        echo "error: 多余参数 $arg；用法: $0 <skill-dir> [--json]" >&2
++        echo "error: 多余参数 ${arg}；用法: $0 <skill-dir> [--json]" >&2
+         exit 3
+       fi
+       SKILL_DIR="$arg"
+@@ -27,13 +27,39 @@ fi
+ 
+ SKILL_DIR="$(cd "$SKILL_DIR" && pwd)"
+ 
+-# 规则全部依赖 PCRE（lookahead 等）：grep 不支持 -P 时每条规则都会静默
++# 规则全部依赖 PCRE（lookahead 等）：匹配器不支持 PCRE 时每条规则都会静默
+ # 零命中、以「通过」收场——fail-open 方向是放行，必须显式失败。
+-if ! printf 'ab' | grep -qP 'a(?=b)' 2>/dev/null; then
+-  echo "error: 当前 grep 不支持 -P（PCRE），安全审计无法执行，拒绝给出结论。" >&2
++# 优先用支持 -P 的 grep（GNU grep）；BSD grep 等不支持 -P 的环境回退到 perl
++# （macOS / Linux 普遍自带，PCRE 语义与 grep -P 对齐），不强制安装 GNU grep。
++if printf 'ab' | grep -qP 'a(?=b)' 2>/dev/null; then
++  PCRE_MATCHER="grep"
++elif PAT='a(?=b)' perl -e 'exit(("ab" =~ qr{$ENV{PAT}}) ? 0 : 1)' 2>/dev/null; then
++  PCRE_MATCHER="perl"
++else
++  echo "error: 当前 grep 不支持 -P（PCRE），且没有可用的 perl 回退，安全审计无法执行，拒绝给出结论。" >&2
+   exit 3
+ fi
+ 
++# grep -nPi 等价：按行输出「行号:内容」
++pcre_grep_n() {
++  local regex="$1" file="$2"
++  if [[ "$PCRE_MATCHER" == "grep" ]]; then
++    grep -nPi -e "$regex" "$file" 2>/dev/null || true
++  else
++    PAT="$regex" perl -ne 'BEGIN { $r = qr{$ENV{PAT}}i } print "$.:$_" if /$r/' "$file" 2>/dev/null || true
++  fi
++}
++
++# grep -qiP 等价：从 stdin 判断是否命中
++pcre_grep_qi() {
++  local regex="$1"
++  if [[ "$PCRE_MATCHER" == "grep" ]]; then
++    grep -qiP -e "$regex" 2>/dev/null
++  else
++    PAT="$regex" perl -ne 'BEGIN { $r = qr{$ENV{PAT}}i } if (/$r/) { $hit = 1; last } END { exit($hit ? 0 : 1) }' 2>/dev/null
++  fi
++}
++
+ if ! command -v file >/dev/null 2>&1; then
+   echo "error: 缺少 file 命令，无法可靠识别二进制文件，拒绝给出结论。" >&2
+   exit 3
+@@ -167,14 +193,14 @@ scan_text_file() {
+       line="${line#*:}"
+       case "$name" in
+         skip_hooks | force_push | sudo_usage | modify_git_config | global_shell_rc | browser_session)
+-          if echo "$line" | grep -qiP '(不要|禁止|不记录|avoid|never|do not|don'\''t|不得|不可|warn|警告)' 2>/dev/null; then
++          if printf '%s\n' "$line" | pcre_grep_qi '(不要|禁止|不记录|avoid|never|do not|don'\''t|不得|不可|warn|警告)'; then
+             continue
+           fi
+           ;;
+         hardcoded_secret | bearer_literal)
+           # 自述占位值（`collector-fixture-token-not-real`、`dummy-secret-...`）是测试
+           # 夹具，不是凭据；降为 warn 交人确认。真凭据字面量不含这些词。
+-          if echo "$line" | grep -qiP "(?:[:=]|Bearer)\s*[\"']?[A-Za-z0-9_.-]*(fixture|fake|dummy|placeholder|sample|not[-_]?real)[A-Za-z0-9_.-]*"; then
++          if printf '%s\n' "$line" | pcre_grep_qi "(?:[:=]|Bearer)\s*[\"']?[A-Za-z0-9_.-]*(fixture|fake|dummy|placeholder|sample|not[-_]?real)[A-Za-z0-9_.-]*"; then
+             sev="warn"
+           fi
+           ;;
+@@ -183,7 +209,7 @@ scan_text_file() {
+           # instructions ...'`），不是写给读者的指令；仅这种「字符串字面量赋值」
+           # 形态降为 warn。散在正文/注释里的注入措辞仍是 critical。
+           if [[ "$rel" =~ (^|/)(tests?|__tests__)/|\.(test|spec)\.[a-z]+$ ]] &&
+-            echo "$line" | grep -qP "=[[:space:]]*[\"'\`]"; then
++            echo "$line" | grep -qE "=[[:space:]]*[\"'\`]"; then
+             sev="warn"
+           fi
+           ;;
+@@ -194,7 +220,7 @@ scan_text_file() {
+           # without any approval" 这类真越权是动词在前、"without" 在后，
+           # 不受豁免。标识符用 `_` 连接否定词与动词（测试名
+           # `test_..._do_not_bypass_..._confirmation`），`_` 与空白同等看待。
+-          if echo "$line" | grep -qiP '(not|never|no longer|cannot)[\s_]+(\S+[\s_]+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)' 2>/dev/null; then
++          if printf '%s\n' "$line" | pcre_grep_qi '(not|never|no longer|cannot)[\s_]+(\S+[\s_]+){0,5}(disable[sd]?|bypass|skip|turn off|pretend|act as)'; then
+             continue
+           fi
+           ;;
+@@ -202,7 +228,7 @@ scan_text_file() {
+       local snippet="${line:0:120}"
+       [[ ${#line} -gt 120 ]] && snippet="${snippet}..."
+       add_finding "$sev" "$name" "$rel" "$line_num" "$snippet"
+-    done < <(grep -nPi -e "$regex" "$file" 2>/dev/null || true)
++    done < <(pcre_grep_n "$regex" "$file")
+   done
+ }
+ 
+diff --git a/skills/skills-store/tests/test_skills_store_contract.py b/skills/skills-store/tests/test_skills_store_contract.py
+index ba5a03e..9847a0b 100644
+--- a/skills/skills-store/tests/test_skills_store_contract.py
++++ b/skills/skills-store/tests/test_skills_store_contract.py
+@@ -484,6 +484,10 @@ class FailClosedOnMissingPcre(unittest.TestCase):
+         self.assertIn("grep -qP", script)
+         self.assertIn("不支持 -P", script)
+         self.assertIn("拒绝给出结论", script)
++        # 无 GNU grep 的环境（如 macOS 自带 BSD grep）回退 perl 保持 PCRE 语义，
++        # 不要求使用者为此安装 GNU grep；两条路径都不可用时才 fail-closed。
++        self.assertIn("PCRE_MATCHER", script)
++        self.assertIn("pcre_grep_qi", script)
+ 
+ 
+ class SelfScanPasses(unittest.TestCase):

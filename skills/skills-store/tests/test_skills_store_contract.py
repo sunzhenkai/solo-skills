@@ -484,6 +484,10 @@ class FailClosedOnMissingPcre(unittest.TestCase):
         self.assertIn("grep -qP", script)
         self.assertIn("不支持 -P", script)
         self.assertIn("拒绝给出结论", script)
+        # 无 GNU grep 的环境（如 macOS 自带 BSD grep）回退 perl 保持 PCRE 语义，
+        # 不要求使用者为此安装 GNU grep；两条路径都不可用时才 fail-closed。
+        self.assertIn("PCRE_MATCHER", script)
+        self.assertIn("pcre_grep_qi", script)
 
 
 class SelfScanPasses(unittest.TestCase):
