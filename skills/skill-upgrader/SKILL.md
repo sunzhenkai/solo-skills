@@ -14,9 +14,9 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进�
 
 | Skill | 职责 |
 |-------|------|
-| **本 skill** | 任意 Skill：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
+| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
 | `evolve` 模式（原 `skill-evolver`） | 基于多次真实执行：提案 → `evolutions/` 候选 → eval → 晋升生产稿；进入时读 [references/evolve.md](references/evolve.md) |
-| `agent-docs` | 从零创建 Skill、只读评审 agent 文档；评审发现需要改已有 Skill 时交回本 skill |
+| `agent-docs` | 提示词与文档内容的指导者与审阅者（从零创建 Skill、更新 `AGENTS.md`、独立评审，以及本 skill 改写正文时的信息落点、写作剪枝与自审准则源） |
 
 下文工作流与 patch 协议适用于 `update` / `self-upgrade`（不根据经验改核心行为）；按执行经验进化走 `evolve`（写 `evolutions/`）。
 

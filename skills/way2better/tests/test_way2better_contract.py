@@ -80,6 +80,10 @@ class Way2BetterContractTest(unittest.TestCase):
         self.assertIn("下游落地路由与无装降级表", ROUTE)
         self.assertIn("下次可观察验效标准", ROUTE)
 
+    def test_existing_skill_routing_pairs_agent_docs_with_skill_upgrader(self) -> None:
+        self.assertIn("以 `agent-docs` 指导与审阅正文，经 `skill-upgrader` 走", SKILL)
+        self.assertIn("`agent-docs`（内容指导与审阅）+ `skill-upgrader`（审计流程）", ROUTE)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,8 @@ Progress:
 
 先完成前置判断，再写本轮 `proposal.md`。一次 patch 只解决一个内聚问题；`self-upgrade` 可将「补齐三目录 + 注入」视为同一内聚问题，但不要夹带无关正文重写。
 
+凡涉及改动 `SKILL.md` 正文、`description` 或 `references/`（非纯拼写/格式修正），起草改动内容前须对照 `agent-docs` 的「选择信息落点」与「起草与剪枝」准则（信息阶梯、SSOT、删除测试、共置与防单案例过拟合）。
+
 ### 3. 风险
 
 | 风险 | 典型改动 | 应用门禁 |
@@ -64,7 +66,7 @@ git apply --recount "<skill-dir>/patches/<patch-id>/change.patch"
 git diff --check -- "<skill-dir>"
 ```
 
-核对：实际 diff 与 proposal/`change.patch` 一致；`SKILL.md` frontmatter 合法且 `name` 与目录名一致；引用路径存在；无隐私泄露；未改镜像目录或历史 `patches/`。
+核对：实际 diff 与 proposal/`change.patch` 一致；`SKILL.md` frontmatter 合法且 `name` 与目录名一致；引用路径存在；无隐私泄露；未改镜像目录或历史 `patches/`。改动涉及提示词或流程正文时，按 `agent-docs` 的 `references/review.md` 维度自审触发、执行闭环、SSOT 与沉积/膨胀，确认无新引入的文档缺陷。
 
 改到被别处引用的规则时，grep 一遍读者（唯一真源 / 执行侧 phase 文档 / 模板 / 其他 Skill），同轮一并更新，避免悬空引用；目标 Skill 自带契约测试时，同轮补一条守卫断言——别把「测试没红」当成「规则已守卫」。
 

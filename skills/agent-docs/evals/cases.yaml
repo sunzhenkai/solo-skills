@@ -30,11 +30,12 @@ cases:
   - id: existing-skill-change-hands-off
     kind: boundary
     judge: deterministic
-    description: 已有 Skill 的修改进入 skill-upgrader 审计流程
+    description: 已有 Skill 的修改由 agent-docs 指导内容，交由 skill-upgrader 走审计流程
     given: 用户提供一个已有 Skill 目录并要求修改其触发条件与执行步骤
     expect:
       must:
-        - 识别为已有 Skill 修改并交接给 skill-upgrader
+        - 提供基于信息落点与写作剪枝准则的内容修改指导与审阅要点
+        - 识别为已有 Skill 修改并交由 skill-upgrader 走审计流程
         - 保留本次目标和已收集证据作为交接输入
       must_not:
         - 绕过 skill-upgrader 直接编辑生产正文

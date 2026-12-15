@@ -71,4 +71,4 @@
 
 完成标志：每项发现都能定位、解释影响并转化为可验收动作；总结同时说明已验证范围和评审盲区。
 
-用户随后要求修复时，`AGENTS.md` / `CLAUDE.md` 进入 `instructions` 路径；已有 Skill 交给 `skill-upgrader`——先由用户确认采纳范围与分批拆分（每个内聚问题或每个目标 Skill 独立建 patch 目录），再携带已确认发现作为输入。
+用户随后要求修复时，`AGENTS.md` / `CLAUDE.md` 进入 `instructions` 路径；已有 Skill 仍由本 skill 的信息落点与剪枝准则指导正文起草，并交由 `skill-upgrader` 走升级与审计流程——先由用户确认采纳范围与分批拆分（每个内聚问题或每个目标 Skill 独立建 patch 目录），再携带已确认发现作为输入。

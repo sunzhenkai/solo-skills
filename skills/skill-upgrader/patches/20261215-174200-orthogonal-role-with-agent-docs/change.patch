@@ -1,0 +1,70 @@
+diff --git a/skills/skill-upgrader/SKILL.md b/skills/skill-upgrader/SKILL.md
+index 4a75ab9..f29462a 100644
+--- a/skills/skill-upgrader/SKILL.md
++++ b/skills/skill-upgrader/SKILL.md
+@@ -14,9 +14,9 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进
+ 
+ | Skill | 职责 |
+ |-------|------|
+-| **本 skill** | 任意 Skill：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
++| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
+ | `evolve` 模式（原 `skill-evolver`） | 基于多次真实执行：提案 → `evolutions/` 候选 → eval → 晋升生产稿；进入时读 [references/evolve.md](references/evolve.md) |
+-| `agent-docs` | 从零创建 Skill、只读评审 agent 文档；评审发现需要改已有 Skill 时交回本 skill |
++| `agent-docs` | 提示词与文档内容的指导者与审阅者（从零创建 Skill、更新 `AGENTS.md`、独立评审，以及本 skill 改写正文时的信息落点、写作剪枝与自审准则源） |
+ 
+ 下文工作流与 patch 协议适用于 `update` / `self-upgrade`（不根据经验改核心行为）；按执行经验进化走 `evolve`（写 `evolutions/`）。
+ 
+diff --git a/skills/skill-upgrader/references/workflow.md b/skills/skill-upgrader/references/workflow.md
+index c9d971f..b4f7a56 100644
+--- a/skills/skill-upgrader/references/workflow.md
++++ b/skills/skill-upgrader/references/workflow.md
+@@ -27,6 +27,8 @@ Progress:
+ 
+ 先完成前置判断，再写本轮 `proposal.md`。一次 patch 只解决一个内聚问题；`self-upgrade` 可将「补齐三目录 + 注入」视为同一内聚问题，但不要夹带无关正文重写。
+ 
++凡涉及改动 `SKILL.md` 正文、`description` 或 `references/`（非纯拼写/格式修正），起草改动内容前须对照 `agent-docs` 的「选择信息落点」与「起草与剪枝」准则（信息阶梯、SSOT、删除测试、共置与防单案例过拟合）。
++
+ ### 3. 风险
+ 
+ | 风险 | 典型改动 | 应用门禁 |
+@@ -64,7 +66,7 @@ git apply --recount "<skill-dir>/patches/<patch-id>/change.patch"
+ git diff --check -- "<skill-dir>"
+ ```
+ 
+-核对：实际 diff 与 proposal/`change.patch` 一致；`SKILL.md` frontmatter 合法且 `name` 与目录名一致；引用路径存在；无隐私泄露；未改镜像目录或历史 `patches/`。
++核对：实际 diff 与 proposal/`change.patch` 一致；`SKILL.md` frontmatter 合法且 `name` 与目录名一致；引用路径存在；无隐私泄露；未改镜像目录或历史 `patches/`。改动涉及提示词或流程正文时，按 `agent-docs` 的 `references/review.md` 维度自审触发、执行闭环、SSOT 与沉积/膨胀，确认无新引入的文档缺陷。
+ 
+ 改到被别处引用的规则时，grep 一遍读者（唯一真源 / 执行侧 phase 文档 / 模板 / 其他 Skill），同轮一并更新，避免悬空引用；目标 Skill 自带契约测试时，同轮补一条守卫断言——别把「测试没红」当成「规则已守卫」。
+ 
+diff --git a/skills/skill-upgrader/references/evolve.md b/skills/skill-upgrader/references/evolve.md
+index 7feb6cc..2ce29a9 100644
+--- a/skills/skill-upgrader/references/evolve.md
++++ b/skills/skill-upgrader/references/evolve.md
+@@ -158,6 +158,7 @@ risk:
+ 4. 过拟合禁止：不要把一次任务的路径、文件名、密钥、机器专属环境、内部项目代号、私有 trace/日志文件名写进 Skill，也不要写进本轮任何产物（proposal.yaml / eval.md / decision.md）及关联 commit message。证据先抽象后落盘：一律用「时间 + 次数 + 事件类型」的通用描述（如「2026-09-23 两次真实委派」），把特例细节提取为可复用的特性或功能描述，而不是照抄原始任务细节。
+ 5. 正文保持精简。细节放 `references/`，确定性操作放 `scripts/`。脚本只做确定性事，不解析自然语言意图。
+ 6. 候选目录与生产稿同处一棵被仓库工具和 Skill 加载器扫描的树，不是沙箱：所有候选文件（含候选正文 `SKILL.md.candidate`）一律以「相对路径 + 原名 + `.candidate`」落盘，不得与生产文件同名同扩展名。候选正文若仍叫 `SKILL.md`，递归扫描的加载器会把它当成同名 Skill 重复注册；`test_*.py` 原样复制会让宿主测试在 collection 阶段就报 import mismatch 并中断整个 suite。晋升时去掉 `.candidate` 写回对应生产路径；历史条目里名为 `SKILL.md` 的旧快照改名为 `SKILL.md.candidate`，其余历史条目不追溯改名。
++7. 改写候选正文或 `references/` 前，对照 `agent-docs` 的信息落点与起草剪枝准则；进入第 5 步 Evaluate 时同步按 `agent-docs` 的 `references/review.md` 维度审阅。
+ 
+ 若目标 Skill 在本仓库：生产稿是 `skills/<id>/`，**不要**改 sync 生成的 `~/.agents/skills/` 镜像。
+ 
+diff --git a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+index c1320d2..ab7a549 100644
+--- a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
++++ b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+@@ -29,7 +29,14 @@ class ModeGateContract(unittest.TestCase):
+ 
+     def test_creation_routes_to_agent_docs(self) -> None:
+         self.assertIn("交给 `agent-docs` 的 `skill` 路径", SKILL)
+-        self.assertIn("| `agent-docs` | 从零创建 Skill", SKILL)
++        self.assertIn("| `agent-docs` | 提示词与文档内容的指导者与审阅者", SKILL)
++
++    def test_content_guidance_and_review_route_to_agent_docs(self) -> None:
++        workflow = (ROOT / "references" / "workflow.md").read_text(encoding="utf-8")
++        evolve = (ROOT / "references" / "evolve.md").read_text(encoding="utf-8")
++        self.assertIn("对照 `agent-docs` 的「选择信息落点」与「起草与剪枝」准则", workflow)
++        self.assertIn("按 `agent-docs` 的 `references/review.md` 维度自审", workflow)
++        self.assertIn("对照 `agent-docs` 的信息落点与起草剪枝准则", evolve)
+ 
+     def test_cross_skill_issue_gets_one_patch_per_skill(self) -> None:
+         self.assertIn("每个目标 Skill 各建一份 patch 目录", SKILL)

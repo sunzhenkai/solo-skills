@@ -12,7 +12,7 @@ description: 复利改进引擎：基于一手证据做四维摩擦根因诊断�
 
 ## 定位与相邻 Skill 边界
 
-按名称协同，下游未装时按 [references/leverage-and-routing.md](references/leverage-and-routing.md) 降级：`session-wrap` 管放手收尾、`anti-lazy` 管当前交付硬闸、`way2fix`/`trouble-grill` 管修好当前问题与排查防失焦；本 skill 面向未来做根因提效与杠杆选层，确认后新建文档/Skill 交 `agent-docs`、改已有 Skill 交 `skill-upgrader`、模式卡/架构地图交 `project-patterns`/`project-atlas`，代码改造单会话直做（仅用户显式点名 `/way2ship` 时才走其自动闭环）、多阶段跨仓升 `taskrail`。
+按名称协同，下游未装时按 [references/leverage-and-routing.md](references/leverage-and-routing.md) 降级：`session-wrap` 管放手收尾、`anti-lazy` 管当前交付硬闸、`way2fix`/`trouble-grill` 管修好当前问题与排查防失焦；本 skill 面向未来做根因提效与杠杆选层，确认后新建 Skill / 更新 `AGENTS.md` 交 `agent-docs`、改已有 Skill 由 `agent-docs` 指导与审阅正文并经 `skill-upgrader` 走审计流程、模式卡/架构地图交 `project-patterns`/`project-atlas`，代码改造单会话直做（仅用户显式点名 `/way2ship` 时才走其自动闭环）、多阶段跨仓升 `taskrail`。
 
 ## 入口场景分流
 
@@ -76,7 +76,7 @@ description: 复利改进引擎：基于一手证据做四维摩擦根因诊断�
 
 - **代码/脚本/测试/CI**：单会话小改直做（仅用户显式点名时走 `/way2ship`），多步跨仓改造升 `taskrail`。
 - **新建 Skill 或更新 `AGENTS.md`**：交 `agent-docs`。
-- **修改或演进已有 Skill**：交 `skill-upgrader`（走 `patches/` 或 `evolutions/` 审计流）。
+- **修改或演进已有 Skill**：以 `agent-docs` 指导与审阅正文，经 `skill-upgrader` 走 `patches/` 或 `evolutions/` 审计流落地。
 - **坑页 / 模式卡 / 架构地图**：坑页写入既有知识库；模式卡 / 架构地图分别交 `project-patterns` / `project-atlas`。
 
 落地后运行对应检查；检查未通过时先自查修通或回退本次改动并如实汇报，不带错交付。通过后为每项改动留下一句**下次可观察的验效标准**（改前基线 → 改后机制 → 下次验证信号）。

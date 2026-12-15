@@ -24,7 +24,13 @@ class FrontmatterContract(unittest.TestCase):
 
     def test_description_covers_positive_trigger_branches(self) -> None:
         description = SKILL.split("description: ", 1)[1].split("\n", 1)[0]
-        for needle in ("从零设计 SKILL.md", "生成或更新 AGENTS.md", "评审", "诊断"):
+        for needle in (
+            "从零设计 SKILL.md",
+            "指导与审阅已有 Skill 正文修改",
+            "生成或更新 AGENTS.md",
+            "评审",
+            "诊断",
+        ):
             self.assertIn(needle, description)
 
 
@@ -35,8 +41,13 @@ class RoutingContract(unittest.TestCase):
         self.assertIn("完成标志", SKILL)
 
     def test_existing_skill_changes_use_skill_upgrader(self) -> None:
-        self.assertIn("已有 Skill 的正文或配套修改交给 `skill-upgrader`", SKILL)
-        self.assertIn("从零创建和只读评审", SKILL)
+        for needle in (
+            "按「内容 vs 流程」正交分工",
+            "提示词与文档内容的设计准则、剪枝指导与质量审阅",
+            "升级与审计流程",
+            "交由 `skill-upgrader` 执行",
+        ):
+            self.assertIn(needle, SKILL)
 
     def test_main_file_links_each_route_directly(self) -> None:
         links = re.findall(r"\]\((references/[^)]+)\)", SKILL)
@@ -142,7 +153,7 @@ class ReviewContract(unittest.TestCase):
     def test_findings_are_actionable_and_locatable(self) -> None:
         for needle in ("位置：<文件>:<行或章节>", "影响：", "建议："):
             self.assertIn(needle, REVIEW)
-        self.assertIn("已有 Skill 交给 `skill-upgrader`", REVIEW)
+        self.assertIn("指导正文起草，并交由 `skill-upgrader` 走升级与审计流程", REVIEW)
 
     def test_severity_maps_to_role_review(self) -> None:
         self.assertIn("三级依次对应 `role-review` 的 Blocker / Major / 默认不报", REVIEW)

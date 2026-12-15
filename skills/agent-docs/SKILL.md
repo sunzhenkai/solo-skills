@@ -1,7 +1,7 @@
 ---
 id: agent-docs
 name: agent-docs
-description: 创建与评审 agent 文档：从零设计 SKILL.md、生成或更新 AGENTS.md / CLAUDE.md，诊断触发与执行缺陷。创建 skill、整理 AGENTS.md 或评审诊断文档时使用。
+description: 创建、指导与评审 agent 文档：从零设计 SKILL.md、指导与审阅已有 Skill 正文修改、生成或更新 AGENTS.md / CLAUDE.md，诊断触发与执行缺陷。创建或修改 skill 正文、整理 AGENTS.md 或评审诊断文档时使用。
 ---
 
 # Agent Docs
@@ -16,7 +16,7 @@ description: 创建与评审 agent 文档：从零设计 SKILL.md、生成或更
 | `instructions` | 新建或更新 `AGENTS.md` / `CLAUDE.md` | 用户明确要求写入后编辑 | 指令来自仓库证据，作用域清楚，相关检查已运行或标明缺口 |
 | `review` | 评审、审计或诊断已有 agent 文档 | 只读 | 每项发现都有位置、影响与可执行建议 |
 
-已有 Skill 的正文或配套修改交给 `skill-upgrader`，沿用其 patch 审计流程；`agent-docs` 负责从零创建和只读评审。用户同时要求评审与修复时，先完成 `review`，再按目标类型进入对应写入路径。
+`agent-docs` 与 `skill-upgrader` 按「内容 vs 流程」正交分工：`agent-docs` 负责提示词与文档内容的设计准则、剪枝指导与质量审阅（覆盖从零创建、更新 `AGENTS.md`、独立评审，以及修改已有 Skill 时的正文起草与自审）；已有 Skill 的升级与审计流程（模式门禁、`patches/` / `evolutions/`、风险确认、应用与回滚）交由 `skill-upgrader` 执行。用户同时要求评审与修复时，先完成 `review`，再按目标类型进入对应写入或审计流程。
 
 进入路径后读取对应细则：
 
@@ -38,7 +38,7 @@ description: 创建与评审 agent 文档：从零设计 SKILL.md、生成或更
 
 完成标志：关键行为均有来源，尚未证实的内容已标为假设。
 
-### 3. 选择信息落点（仅 `skill` / `instructions` 写入路径；只读 `review` 跳过第 3–4 步）
+### 3. 选择信息落点（`skill` / `instructions` 写入路径及修改已有 Skill 正文时适用；只读 `review` 跳过第 3–4 步）
 
 每次写入都在消耗两种预算：**常驻上下文负担**（`AGENTS.md`、Skill `description` 等每轮无条件占用 token 与注意力）和**人的认知负担**（人决定何时手动调用的索引成本，留在需要人做选择的地方）。按三层信息阶梯与分支准则决定落点：
 
@@ -48,7 +48,7 @@ description: 创建与评审 agent 文档：从零设计 SKILL.md、生成或更
 
 完成标志：每项内容只有一个权威落点，同一概念不跨处撕裂，主文件只保留每次运行都需要的路由、步骤和门禁。
 
-### 4. 起草与剪枝（仅 `skill` / `instructions` 写入路径）
+### 4. 起草与剪枝（`skill` / `instructions` 写入路径及修改已有 Skill 正文时适用）
 
 遵循面向 agent 的写作与剪枝准则（通用核心在此统一定义，各路径细则只补分支专属规则）：
 

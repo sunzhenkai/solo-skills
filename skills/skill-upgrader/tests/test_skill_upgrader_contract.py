@@ -29,7 +29,14 @@ class ModeGateContract(unittest.TestCase):
 
     def test_creation_routes_to_agent_docs(self) -> None:
         self.assertIn("交给 `agent-docs` 的 `skill` 路径", SKILL)
-        self.assertIn("| `agent-docs` | 从零创建 Skill", SKILL)
+        self.assertIn("| `agent-docs` | 提示词与文档内容的指导者与审阅者", SKILL)
+
+    def test_content_guidance_and_review_route_to_agent_docs(self) -> None:
+        workflow = (ROOT / "references" / "workflow.md").read_text(encoding="utf-8")
+        evolve = (ROOT / "references" / "evolve.md").read_text(encoding="utf-8")
+        self.assertIn("对照 `agent-docs` 的「选择信息落点」与「起草与剪枝」准则", workflow)
+        self.assertIn("按 `agent-docs` 的 `references/review.md` 维度自审", workflow)
+        self.assertIn("对照 `agent-docs` 的信息落点与起草剪枝准则", evolve)
 
     def test_cross_skill_issue_gets_one_patch_per_skill(self) -> None:
         self.assertIn("每个目标 Skill 各建一份 patch 目录", SKILL)
