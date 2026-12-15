@@ -37,6 +37,21 @@ grepom watch web-app --id 1234         # 指定仓 + pipeline
 
 需要 `--squash-before-merge`、`--label`、`--assignee`、`--reviewer`、`--remove-source-branch`、`--milestone` 时，回退到 `glab mr create`。
 
+### Codeup：查询与合并变更请求
+
+`grepom mr` 在 Codeup 用于创建变更请求；`grepom` v0.1.16 没有查询或合并子命令，`glab` 只适用于 GitLab。创建前先由既有密钥源把 Codeup 个人令牌注入命令环境，供仓库配置中的 `${CODEUP_TOKEN}` 使用，不落仓库、不回显。后续查询与合并使用云效 OAPI v1（`x-yunxiao-token`）：
+
+```bash
+API="https://openapi-rdc.aliyuncs.com/oapi/v1/codeup/organizations/${ORG_ID}/repositories/${REPO_ID}/changeRequests/${LOCAL_ID}"
+curl -fsS -H "x-yunxiao-token: ${CODEUP_TOKEN}" "$API"
+curl -fsS -X POST -H "x-yunxiao-token: ${CODEUP_TOKEN}" \
+  -H 'Content-Type: application/json' -d '{"mergeType":"squash"}' "$API/merge"
+```
+
+`ORG_ID` 取 `.grepom.yml` 对应 resource 的 `organization_id`；`REPO_ID` 用同组织 `/repositories?page=1&perPage=100` 按 `pathWithNamespace` 查得；`LOCAL_ID` 是 MR 号。
+
+执行合并前必须先 `GET` 该 MR，并同时满足 `status: TO_BE_MERGED`、`conflictCheckStatus: NO_CONFLICT`、`allRequirementsPass: true`，且已取得用户明确合并授权；`mergeType` 按仓库历史和用户选择传入（已验证 `squash`）。写请求超时、网络错误或 5xx 时不要直接重试——先读取同一变更请求，确认 `status` 是否已为 `MERGED`。成功响应包含 `status: MERGED` 与 `mergedRevision`，`git fetch` 后核对目标分支包含该提交。删除远端源分支或传 `removeSourceBranch: true` 需要单独授权。
+
 ## Release tag
 
 打 tag 与 `grepom tag -p` 推送到全部 remote 均先跑 `grepom tag --dry-run` 预览，经用户明确确认目标 tag 与远端后再执行。
