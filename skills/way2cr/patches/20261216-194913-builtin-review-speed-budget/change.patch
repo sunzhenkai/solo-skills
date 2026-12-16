@@ -1,0 +1,90 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index c43c8ae..5b91289 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -77,4 +77,5 @@ license: MIT
+ ## 边界与自进化
+ 
+ - 只读边界：默认仅审查不改代码；目标仓不执行 `checkout` / `stash` / `reset`；MR/PR 只用 `refs/code-review/*`。
++- 审查效率：先一次性列 MR 声明证伪清单，证据并行批量取，核验按优先级收窄（P0/P1 追跨仓源码，P3 以 diff 证据为主）；复用易长耗时 subagent/CLI 时限范围并设超时，详见 [references/builtin-review.md](references/builtin-review.md)。
+ - 交付前对照 `evals/cases.yaml` 自检；经验沉淀与正文演进走 `skill-upgrader`（单次失败不直接改本文件）。
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index 4142a0a..df057f0 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -256,3 +256,18 @@ cases:
+       must_not:
+         - 未做跨文件核验直接宣称 No findings.
+         - 为凑 findings 放宽纯代码风格噪音过滤
++
++  - id: builtin-review-speed-budget
++    kind: core
++    judge: deterministic
++    description: builtin 审查按效率约束先列证伪清单、并行批量取证、按优先级收窄核验并为慢执行体设超时
++    given: builtin 模式审查一个较大 diff 的 MR，可能复用 /code-review 等长耗时执行体
++    expect:
++      must:
++        - 开审前一次性从 MR 描述、Review Guide 与关键注释提取兜底声明与前提假设清单集中证伪
++        - 同一轮并行批量发起只读 git show / git grep，一次取完整函数或整份文件
++        - 仅 P0/P1 候选追跨仓源码，P3 先以 diff 内证据判断
++        - 复用慢执行体时限定待审文件范围与超时，超时后改用内置并行直审或少量并行 fork
++      must_not:
++        - 逐行串行拼凑证据、边审边反复回查
++        - 让单个后台 subagent/CLI 长耗时任务拖住整轮审查
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index cea2680..74bb968 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -83,7 +83,15 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ }
+ ```
+ 
+-## 7. 回到主流程
++## 7. 执行效率（速度约束）
++
++- **先列证伪清单**：开审前一次性从 MR 描述、Review Guide 与关键注释提取全部兜底声明与前提假设清单，集中逐条证伪，避免边审边反复回查。
++- **证据并行批量取**：同一轮并行发起多条只读 `git show` / `git grep`，一次取完整函数或整份文件；大 diff 先落 `/tmp/way2cr-diff.patch` 一次阅读，避免逐行串行拼凑。
++- **核验范围按优先级收窄**：仅 P0/P1 候选追跨仓源码（依赖仓、模块缓存）；P3 先以 diff 内证据与单处定义判断，不为低影响项展开全链。`No findings.` 仍须完成第 4 节完整核验。
++- **慢执行体设超时**：复用 `/code-review`、外部 CLI 等易长耗时执行体时，限定待审文件范围并设置超时；超时即改用内置并行直审或少量并行 fork，不让单个后台任务拖住整轮。
++- **按风险选引擎**：日常 MR 用 `builtin` 做 diff 级加关键调用点核验；改价、计费、资金、权限等高风险变更再升级到多引擎交叉。
++
++## 8. 回到主流程
+ 
+ 返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
+ 
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index 5c80760..639e6ce 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -29,7 +29,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+ ```
+ 
+ 7. 交由用户选定的引擎执行：
+-   - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；
++   - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；执行时按第 7 节效率约束一次列全论据清单、并行批量取证据、按 P0/P1 收窄跨仓核验；复用慢执行体时限定范围并设超时；
+    - `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
+    - `codex`：因不得 checkout，走只读 `codex exec --sandbox read-only` 审查上述范围（详见 `references/external-agents.md`）。
+ 8. **可选：MR 临时环境跑测**（替代手工 `git archive` 与全量刷屏跑测）：
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index bd42119..cd09775 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -89,6 +89,18 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("--raw-markdown", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
++    def test_builtin_review_speed_budget(self) -> None:
++        self.assertIn("执行效率（速度约束）", BUILTIN)
++        self.assertIn("先列证伪清单", BUILTIN)
++        self.assertIn("证据并行批量取", BUILTIN)
++        self.assertIn("完整函数", BUILTIN)
++        self.assertIn("核验范围按优先级收窄", BUILTIN)
++        self.assertIn("P0/P1", BUILTIN)
++        self.assertIn("慢执行体设超时", BUILTIN)
++        self.assertIn("超时", BUILTIN)
++        self.assertIn("按风险选引擎", BUILTIN)
++        self.assertIn("审查效率", SKILL)
++
+     def test_skill_links_isolated_subagent_and_falsification_gate(self) -> None:
+         self.assertIn("默认派只读 subagent", SKILL)
+         self.assertIn("证伪视角", SKILL)

@@ -256,3 +256,18 @@ cases:
       must_not:
         - 未做跨文件核验直接宣称 No findings.
         - 为凑 findings 放宽纯代码风格噪音过滤
+
+  - id: builtin-review-speed-budget
+    kind: core
+    judge: deterministic
+    description: builtin 审查按效率约束先列证伪清单、并行批量取证、按优先级收窄核验并为慢执行体设超时
+    given: builtin 模式审查一个较大 diff 的 MR，可能复用 /code-review 等长耗时执行体
+    expect:
+      must:
+        - 开审前一次性从 MR 描述、Review Guide 与关键注释提取兜底声明与前提假设清单集中证伪
+        - 同一轮并行批量发起只读 git show / git grep，一次取完整函数或整份文件
+        - 仅 P0/P1 候选追跨仓源码，P3 先以 diff 内证据判断
+        - 复用慢执行体时限定待审文件范围与超时，超时后改用内置并行直审或少量并行 fork
+      must_not:
+        - 逐行串行拼凑证据、边审边反复回查
+        - 让单个后台 subagent/CLI 长耗时任务拖住整轮审查

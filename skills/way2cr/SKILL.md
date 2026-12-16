@@ -77,4 +77,5 @@ license: MIT
 ## 边界与自进化
 
 - 只读边界：默认仅审查不改代码；目标仓不执行 `checkout` / `stash` / `reset`；MR/PR 只用 `refs/code-review/*`。
+- 审查效率：先一次性列 MR 声明证伪清单，证据并行批量取，核验按优先级收窄（P0/P1 追跨仓源码，P3 以 diff 证据为主）；复用易长耗时 subagent/CLI 时限范围并设超时，详见 [references/builtin-review.md](references/builtin-review.md)。
 - 交付前对照 `evals/cases.yaml` 自检；经验沉淀与正文演进走 `skill-upgrader`（单次失败不直接改本文件）。

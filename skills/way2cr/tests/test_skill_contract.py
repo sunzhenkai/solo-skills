@@ -89,6 +89,18 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
         self.assertIn("--raw-markdown", BUILTIN)
         self.assertIn('"engine": "builtin"', BUILTIN)
 
+    def test_builtin_review_speed_budget(self) -> None:
+        self.assertIn("执行效率（速度约束）", BUILTIN)
+        self.assertIn("先列证伪清单", BUILTIN)
+        self.assertIn("证据并行批量取", BUILTIN)
+        self.assertIn("完整函数", BUILTIN)
+        self.assertIn("核验范围按优先级收窄", BUILTIN)
+        self.assertIn("P0/P1", BUILTIN)
+        self.assertIn("慢执行体设超时", BUILTIN)
+        self.assertIn("超时", BUILTIN)
+        self.assertIn("按风险选引擎", BUILTIN)
+        self.assertIn("审查效率", SKILL)
+
     def test_skill_links_isolated_subagent_and_falsification_gate(self) -> None:
         self.assertIn("默认派只读 subagent", SKILL)
         self.assertIn("证伪视角", SKILL)

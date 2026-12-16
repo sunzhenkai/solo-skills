@@ -29,7 +29,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
 ```
 
 7. 交由用户选定的引擎执行：
-   - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；
+   - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；执行时按第 7 节效率约束一次列全论据清单、并行批量取证据、按 P0/P1 收窄跨仓核验；复用慢执行体时限定范围并设超时；
    - `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
    - `codex`：因不得 checkout，走只读 `codex exec --sandbox read-only` 审查上述范围（详见 `references/external-agents.md`）。
 8. **可选：MR 临时环境跑测**（替代手工 `git archive` 与全量刷屏跑测）：
