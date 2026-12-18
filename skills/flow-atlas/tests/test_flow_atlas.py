@@ -640,9 +640,81 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
             self.assertIn('<div class="cfg-tree-wrap" style="display:none"></div>', html_text)
 
             if _playwright_ready():
-                ver_res = run_py("verify_html.py", str(html_path), "--engine", "playwright")
+                ver_res = run_py("verify_html.py", str(html_path), "--engine", "playwright", "--check-modals")
                 self.assertEqual(ver_res.returncode, 0, ver_res.stdout + ver_res.stderr)
-                self.assertEqual(json.loads(ver_res.stdout)["status"], "passed")
+                ver_json = json.loads(ver_res.stdout)
+                self.assertEqual(ver_json["status"], "passed")
+                self.assertTrue(ver_json["modal_checked"])
+                self.assertTrue(ver_json["modal_check"]["node_modal_ok"])
+                self.assertTrue(ver_json["modal_check"]["logic_modal_ok"])
+
+    def test_strict_config_use_ref_diagram_type_and_long_token_warning(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        try:
+            import layout_flow
+            import validate_flow
+        finally:
+            sys.path.pop(0)
+
+        # 1. layout_spec defaults meta.diagramType = "flow" and preserves explicit values
+        logical = json.loads(LOGICAL_EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        logical["meta"].pop("diagramType", None)
+        laid = layout_flow.layout_spec(logical)
+        self.assertEqual(laid["meta"].get("diagramType"), "flow")
+
+        custom = copy.deepcopy(logical)
+        custom["meta"]["diagramType"] = "custom-flow"
+        self.assertEqual(layout_flow.layout_spec(custom)["meta"].get("diagramType"), "custom-flow")
+
+        # 2. uses[kind=config].ref pointing to a concept id (not in configs{}) fails by default, passes with opt-in flag
+        spec = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        spec["concepts"].append(
+            {
+                "id": "cfg_concept_only",
+                "cat": "config",
+                "name": "LocalOnlyCfg",
+                "plain": "仅概念未进顶层 configs 的测试配置",
+                "source": "demo/local.yaml",
+                "nodes": [spec["nodes"][0]["id"]],
+                "desc": "测试用概念配置",
+                "code": "k: v",
+            }
+        )
+        spec["nodes"][0]["flow"] = [
+            {
+                "depth": 0,
+                "tag": "读取配置",
+                "text": "读取本地配置并核对 services/order/internal/handler/checkout_validator.go:120 与 https://example.org/docs/very-long-reference-path-for-testing",
+                "uses": [{"kind": "config", "ref": "cfg_concept_only", "op": "读", "note": "读取测试开关"}],
+            }
+        ]
+        strict_res = validate_flow.validate_spec(spec)
+        self.assertFalse(strict_res["valid"])
+        self.assertTrue(any("points to a concept id" in e for e in strict_res["errors"]), strict_res["errors"])
+
+        compat_res = validate_flow.validate_spec(spec, allow_concept_config_ref=True)
+        self.assertTrue(compat_res["valid"], compat_res["errors"])
+        # Plain file paths and https URLs must not trigger long non-breaking token warnings
+        self.assertFalse(any("long non-breaking token" in w for w in compat_res["warnings"]), compat_res["warnings"])
+
+        # 3. Long packed non-breaking token triggers warning in flow text and uses note
+        spec_long = copy.deepcopy(spec)
+        spec_long["nodes"][0]["flow"][0]["uses"][0]["ref"] = next(iter(spec_long["configs"].keys()))
+        spec_long["nodes"][0]["flow"][0]["uses"][0]["note"] = (
+            "1100/1200→%%slot_banner%%/%%slot_insert%%/%%slot_gif%%/%%slot_capture%%"
+        )
+        long_res = validate_flow.validate_spec(spec_long)
+        self.assertTrue(long_res["valid"], long_res["errors"])
+        self.assertTrue(any("long non-breaking token" in w for w in long_res["warnings"]), long_res["warnings"])
+
+        # 4. CLI --allow-concept-config-ref matches Python API
+        with tempfile.TemporaryDirectory() as tmp:
+            sp = Path(tmp) / "concept_cfg_ref.json"
+            sp.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+            cli_strict = run_py("validate_flow.py", str(sp))
+            self.assertEqual(cli_strict.returncode, 1)
+            cli_compat = run_py("validate_flow.py", str(sp), "--allow-concept-config-ref")
+            self.assertEqual(cli_compat.returncode, 0, cli_compat.stdout + cli_compat.stderr)
 
 
 if __name__ == "__main__":

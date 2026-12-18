@@ -361,6 +361,7 @@ def layout_spec(spec: dict, force: bool = False) -> dict:
     edges = out.get("edges", []) or []
     services = out.get("services", []) or []
     meta = out.setdefault("meta", {})
+    meta.setdefault("diagramType", "flow")
     spine_list = out.get("spine", []) or []
 
     if not lanes or not nodes:

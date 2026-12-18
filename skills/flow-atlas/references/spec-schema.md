@@ -25,6 +25,7 @@
     "title": "订单与支付数据流全景",
     "subtitle": "实体 · 配置 · ID · 状态流一体化视图",
     "mode": "standard",
+    "diagramType": "flow",
     "width": 1680,
     "height": 620
   },
@@ -59,6 +60,7 @@
 ```
 
 - `meta.mode` 可省略（默认 `"standard"`），取值 `"standard"` 或 `"deep"`，`validate_flow.py` 会按该模式调整内容完整度告警。
+- `meta.diagramType` 默认 `"flow"`（`layout_flow.py` 在缺失时自动补齐，便于对接通用 1D 流程导入器）。
 - `meta.width` / `meta.height` 在使用 `layout_flow.py` 或 `build_atlas.py --auto-layout` 时可省略，由布局引擎自动反算。
 - `categories` 可省略（默认即上述 5 类），也可按领域增减自定义分类。
 - `configs` 为去重真实全量配置仓库（推荐所有配置集中放这里，由 `nodes[]`、`concepts[]`、`logicExplainers[]` 通过 `configRef` / `configRefs` 引用，单份存储避免重复膨胀 HTML 体积；向后兼容直接写 `code`）。
@@ -179,7 +181,7 @@
 | `text` | 是 | 步骤正文（自动符号链接；关键调用写明 `Fn(核心入参...) → 返回对象`） |
 | `depth` | 否 | 缩进层级 `0..3`（默认 `0`）：`0`=顶层顺序步骤（编号 `1.` `2.`，相邻 `0` 级间画 `↓`）；`1/2/3`=逐级向右缩进并加蓝/橙/紫左引导竖线与 `└` 连接符，严禁跨级跳层（如 `0 → 2`） |
 | `tag` | 否 | 短语义徽标（2~12 字），如 `"遍历 []OrderItem"`、`"分支 true"`、`"子集校验"`、`"转换点"` |
-| `uses[]` | 推荐 | 本步骤用到的实体 / 配置 / 枚举关联及使用说明：`[{ "kind": "entity"\|"config"\|"enum", "ref": "<id 或 configKey>", "op": "产出/读/校验/过滤/映射", "note": "一句话说明本步怎么用它（产出/中间对象建议附类型与 1 行值样例）" }]`；`op` 自动按语义三色渲染：**产出/写/回填/输出 = 绿**、**读/校验/过滤/遍历 = 蓝**、**映射/控/加权/排序 = 橙** |
+| `uses[]` | 推荐 | 本步骤用到的实体 / 配置 / 枚举关联及使用说明：`[{ "kind": "entity"\|"config"\|"enum", "ref": "<id 或 configKey>", "op": "产出/读/校验/过滤/映射", "note": "一句话说明本步怎么用它（产出/中间对象建议附类型与 1 行值样例）" }]`；其中 `kind="config"` 的 `ref` 必须命中顶层 `configs{}` 键（`validate_flow.py` 默认硬校验，仅旧稿可传 `--allow-concept-config-ref` 放行）；`op` 自动按语义三色渲染：**产出/写/回填/输出 = 绿**、**读/校验/过滤/遍历 = 蓝**、**映射/控/加权/排序 = 橙** |
 | `sample` | 否 | 提供后在步骤右侧显示带文档图标的 **`数据样例`** 按钮，点击就地展开/收起前后对照卡片；`blocks[]` 每项含 `label`、`code`（JSON 自动美化 + 符号可点击）、可选 `badge`、`tone`（`blue`\|`warn`\|`ok`）、`note` |
 
 ### `edges[]`

@@ -52,13 +52,13 @@ python3 <skill-dir>/scripts/build_atlas.py .tmp/<slug>.spec.json .tmp/<slug>.htm
   --auto-layout --write-layout .tmp/<slug>.layout.spec.json
 ```
 
-- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--skip-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
+- 常用选项：`--plain`（明文 JSON 载荷，默认 `gzip -9` + Base64 无损内嵌）、`--force-layout`（全量重排坐标）、`--check-modals`（额外抽检主干节点弹窗与首个 `logicExplainers` Tab 的无报错与防横向溢出）、`--skip-verify`（跳过浏览器验收）、`--export-md <dir> [--prefix <slug>] [--link-style md|wiki]`（同步导出 Markdown 知识包）、`--open`（可选在系统浏览器打开）。
 - 退出码语义：`0` 全部通过；`1` 校验 `ERROR`、编译失败或运行时验收失败（按 `validation.errors` / `verify.reasons` 修 spec 后重跑）；`2` HTML 已成功渲染但无可用无头浏览器（如实告知用户「未验证」）。
 - 独立分步脚本保持完全兼容，可按需单独调用：
   - `layout_flow.py <spec.json> [-o out.json | --in-place] [--force]`
-  - `validate_flow.py <spec.json> [--json]`（校验节点/服务/泳道/标牌碰撞、连线穿节点、明文凭据、符号 0 冲突与按 `meta.mode` 分级的规范项）
+  - `validate_flow.py <spec.json> [--json] [--allow-concept-config-ref]`（校验节点/服务/泳道/标牌碰撞、连线穿节点、明文凭据、符号 0 冲突、`uses[config]` 必须命中顶层 `configs{}` 与按 `meta.mode` 分级的规范项）
   - `render_flow.py <spec.json> <out.html> [--plain] [--auto-layout]`
-  - `verify_html.py <out.html> [--engine auto|playwright|chrome] [--chrome-bin PATH]`（自动适配 Playwright 与 macOS/Windows/Linux 本机 Chrome 单进程 CDP 验收）
+  - `verify_html.py <out.html> [--engine auto|playwright|chrome] [--chrome-bin PATH] [--check-modals]`（自动适配 Playwright 与 macOS/Windows/Linux 本机 Chrome 单进程 CDP 验收）
   - `export_md.py <spec.json> <out_dir> [--prefix <slug>] [--link-style md|wiki]`
 
 ### 4. 视觉复查与交付

@@ -56,6 +56,52 @@ _HUD_EVAL_JS = """(() => {
   return {cnt, rects};
 })()""" % json.dumps(list(HUD_SELECTORS))
 
+_MODAL_CHECK_JS = """(() => {
+  const out = { checked: true, node_id: null, node_modal_ok: false, logic_modal_ok: null, overflows: [] };
+  const checkOverflow = (scopeLabel, root) => {
+    if (!root) return;
+    const rootRect = root.getBoundingClientRect();
+    if (rootRect.width <= 0) return;
+    const rootCs = getComputedStyle(root);
+    if (root.scrollWidth > root.clientWidth + 4 && rootCs.overflowX !== 'auto' && rootCs.overflowX !== 'scroll') {
+      out.overflows.push(`${scopeLabel} scrollWidth(${root.scrollWidth}) > clientWidth(${root.clientWidth})`);
+    }
+    const items = root.querySelectorAll('.fstep, .use-chip, .sec-val, .plain-box, .l-tldr, .l-step');
+    for (const el of items) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.right > rootRect.right + 4) {
+        const cls = (el.className || el.tagName || '').toString().trim().split(/\\s+/)[0];
+        out.overflows.push(`${scopeLabel} .${cls} extends ${Math.round(r.right - rootRect.right)}px past container`);
+        if (out.overflows.length >= 6) break;
+      }
+    }
+  };
+  const nodeEl = document.querySelector('.node.is-mainline[data-id]') || document.querySelector('.node[data-id]');
+  if (nodeEl && typeof window.navigateToNodeStep === 'function') {
+    const nid = nodeEl.dataset.id;
+    out.node_id = nid;
+    window.navigateToNodeStep(nid);
+    const backdrop = document.getElementById('modal-backdrop');
+    const modal = document.getElementById('detail-modal');
+    const body = modal ? modal.querySelector('.modal-body') : null;
+    out.node_modal_ok = !!(backdrop && backdrop.classList.contains('open') && modal && modal.getBoundingClientRect().width > 0);
+    if (out.node_modal_ok) checkOverflow(`node-modal(${nid})`, body || modal);
+    const closeBtn = document.getElementById('btn-close-modal');
+    if (closeBtn) closeBtn.click();
+  }
+  const btnLogic = document.getElementById('btn-open-logic');
+  if (btnLogic && typeof window.openLogicModal === 'function') {
+    window.openLogicModal();
+    const lb = document.getElementById('logic-backdrop');
+    const activePanel = lb ? lb.querySelector('.lpanel.active') : null;
+    out.logic_modal_ok = !!(lb && lb.classList.contains('open') && activePanel && activePanel.textContent.trim().length > 0);
+    if (out.logic_modal_ok) checkOverflow('logic-modal(tab0)', activePanel);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  }
+  return out;
+})()"""
+
 
 def rects_overlap(a, b):
     return not (a["right"] <= b["x"] or b["right"] <= a["x"] or a["bottom"] <= b["y"] or b["bottom"] <= a["y"])
@@ -136,13 +182,14 @@ def find_chrome(
     return None
 
 
-def run_playwright(html: Path, shot: Path, width: int, height: int):
+def run_playwright(html: Path, shot: Path, width: int, height: int, check_modals: bool = False):
     try:
         from playwright.sync_api import sync_playwright  # optional runtime dependency
     except ImportError:
         return None, "python package 'playwright' not installed"
 
     errors = []
+    modal_check = None
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -153,13 +200,23 @@ def run_playwright(html: Path, shot: Path, width: int, height: int):
             page.wait_for_timeout(600)
             payload = page.evaluate(_HUD_EVAL_JS)
             page.screenshot(path=str(shot))
+            if check_modals:
+                modal_check = page.evaluate(_MODAL_CHECK_JS)
+                page.wait_for_timeout(150)
             browser.close()
     except Exception as ex:  # browser binary missing or launch failure
         return None, f"playwright launch failed: {ex.__class__.__name__}: {str(ex).splitlines()[0] if str(ex) else ''}"
 
     cnt = payload.get("cnt") if isinstance(payload, dict) else None
     rects = payload.get("rects") if isinstance(payload, dict) else []
-    return {"engine": "playwright", "errors": errors, "concept_count": cnt, "hud_overlaps": hud_overlaps(rects), "hud_checked": True}, None
+    return {
+        "engine": "playwright",
+        "errors": errors,
+        "concept_count": cnt,
+        "hud_overlaps": hud_overlaps(rects),
+        "hud_checked": True,
+        "modal_check": modal_check,
+    }, None
 
 
 class _SimpleWS:
@@ -261,7 +318,15 @@ class _SimpleWS:
             pass
 
 
-def _run_chrome_cdp(binary: str, html: Path, shot: Path, width: int, height: int, extra_args: list[str]):
+def _run_chrome_cdp(
+    binary: str,
+    html: Path,
+    shot: Path,
+    width: int,
+    height: int,
+    extra_args: list[str],
+    check_modals: bool = False,
+):
     """Run headless Chrome once via CDP to collect console errors, DOM/HUD geometry, and screenshot."""
     uri = html.resolve().as_uri()
     tmpdir = tempfile.mkdtemp(prefix="flow-atlas-cdp-")
@@ -391,12 +456,25 @@ def _run_chrome_cdp(binary: str, html: Path, shot: Path, width: int, height: int
             if png_b64:
                 shot.write_bytes(base64.b64decode(png_b64))
 
+            modal_check = None
+            if check_modals:
+                m_res = _call("Runtime.evaluate", {"expression": _MODAL_CHECK_JS, "returnByValue": True})
+                modal_check = (m_res.get("result") or {}).get("value")
+                m_end = time.monotonic() + 0.15
+                while time.monotonic() < m_end:
+                    try:
+                        msg = json.loads(ws.recv_text(timeout=max(0.03, m_end - time.monotonic())))
+                        _handle_event(msg)
+                    except socket.timeout:
+                        break
+
             return {
                 "engine": "chrome-cdp",
                 "errors": errors,
                 "concept_count": cnt,
                 "hud_overlaps": hud_overlaps(rects),
                 "hud_checked": True,
+                "modal_check": modal_check,
             }, None
         except Exception as ex:
             return None, f"chrome CDP failed: {ex.__class__.__name__}: {ex}"
@@ -451,11 +529,12 @@ def run_chrome(
     extra_args: list[str],
     chrome_bin: str | None = None,
     allow_default_paths: bool = True,
+    check_modals: bool = False,
 ):
     binary = find_chrome(explicit_bin=chrome_bin, allow_default_paths=allow_default_paths)
     if not binary:
         return None, f"no Chrome/Chromium binary found (checked PATH: {', '.join(CHROME_BINARIES)} and OS install paths)"
-    res, cdp_err = _run_chrome_cdp(binary, html, shot, width, height, extra_args)
+    res, cdp_err = _run_chrome_cdp(binary, html, shot, width, height, extra_args, check_modals=check_modals)
     if res:
         return res, None
     cli_res, cli_err = _run_chrome_cli(binary, html, shot, width, height, extra_args)
@@ -474,6 +553,7 @@ def verify_html(
     chrome_bin: str | None = None,
     allow_default_paths: bool = True,
     chrome_args: list[str] | None = None,
+    check_modals: bool = False,
 ) -> tuple[dict, int]:
     """Run headless browser verification and return (report_dict, exit_code)."""
     if not html.is_file():
@@ -487,11 +567,12 @@ def verify_html(
     engines = ("playwright", "chrome") if engine == "auto" else (engine,)
     for eng in engines:
         if eng == "playwright":
-            result, why = run_playwright(html, shot, width, height)
+            result, why = run_playwright(html, shot, width, height, check_modals=check_modals)
         else:
             result, why = run_chrome(
                 html, shot, width, height, extra_args,
                 chrome_bin=chrome_bin, allow_default_paths=allow_default_paths,
+                check_modals=check_modals,
             )
         if result:
             break
@@ -511,6 +592,14 @@ def verify_html(
     elif not re.fullmatch(r"\d+", cnt) or int(cnt) == 0:
         reasons.append(f"#cnt-all rendered as {cnt!r} (expected a non-zero count)")
     reasons.extend(result["hud_overlaps"])
+    modal_check = result.get("modal_check")
+    if check_modals and isinstance(modal_check, dict):
+        if modal_check.get("node_id") and not modal_check.get("node_modal_ok"):
+            reasons.append(f"node modal failed to open for node '{modal_check.get('node_id')}'")
+        if modal_check.get("logic_modal_ok") is False:
+            reasons.append("logic explainer modal failed to open or first tab is empty")
+        for ov in modal_check.get("overflows") or []:
+            reasons.append(f"modal horizontal overflow: {ov}")
     if not shot.is_file() or shot.stat().st_size == 0:
         reasons.append(f"screenshot not produced: {shot}")
 
@@ -523,6 +612,10 @@ def verify_html(
         "reasons": reasons,
         "next": "open the screenshot with an image viewer and confirm the main flow reads left-to-right without label collisions",
     }
+    if check_modals:
+        report["modal_checked"] = isinstance(modal_check, dict)
+        if isinstance(modal_check, dict):
+            report["modal_check"] = modal_check
     if result.get("cdp_fallback_reason"):
         report["cdp_fallback_reason"] = result["cdp_fallback_reason"]
     if tried:
@@ -540,6 +633,7 @@ def main() -> int:
     ap.add_argument("--chrome-bin", default=None, help="Explicit Chrome/Chromium/Edge binary path")
     ap.add_argument("--no-default-paths", action="store_true", help="Do not scan OS standard Chrome installation directories")
     ap.add_argument("--chrome-arg", action="append", default=[], help="Extra flag passed to the Chrome binary (repeatable)")
+    ap.add_argument("--check-modals", action="store_true", help="Also open 1 mainline node modal and the 1st logicExplainers tab to check JS errors and horizontal overflow")
     args = ap.parse_args()
 
     report, code = verify_html(
@@ -551,6 +645,7 @@ def main() -> int:
         chrome_bin=args.chrome_bin,
         allow_default_paths=not args.no_default_paths,
         chrome_args=args.chrome_arg,
+        check_modals=args.check_modals,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return code

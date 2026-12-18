@@ -75,6 +75,8 @@ def run_pipeline(
     prefix: str | None = None,
     link_style: str = "md",
     open_browser: bool = False,
+    allow_concept_config_ref: bool = False,
+    check_modals: bool = False,
 ) -> tuple[dict, int]:
     t_total = time.monotonic()
     timing_ms: dict[str, int] = {}
@@ -110,7 +112,7 @@ def run_pipeline(
 
     # 2. Validate
     t0 = time.monotonic()
-    val = validate_spec(spec)
+    val = validate_spec(spec, allow_concept_config_ref=allow_concept_config_ref)
     timing_ms["validate"] = int((time.monotonic() - t0) * 1000)
     report["validation"] = {
         "valid": val["valid"],
@@ -158,6 +160,7 @@ def run_pipeline(
             chrome_bin=chrome_bin,
             allow_default_paths=allow_default_paths,
             chrome_args=chrome_args,
+            check_modals=check_modals,
         )
         timing_ms["verify"] = int((time.monotonic() - t0) * 1000)
         report["verify"] = v_report
@@ -202,6 +205,16 @@ def main() -> int:
     ap.add_argument("--prefix", default=None, help="Markdown synthesis filename prefix")
     ap.add_argument("--link-style", choices=("md", "wiki"), default="md")
     ap.add_argument("--open", dest="open_browser", action="store_true", help="Open generated HTML in system browser")
+    ap.add_argument(
+        "--allow-concept-config-ref",
+        action="store_true",
+        help="Allow flow[].uses[kind=config].ref to reference a concept id instead of a top-level configs{} key",
+    )
+    ap.add_argument(
+        "--check-modals",
+        action="store_true",
+        help="Also open 1 mainline node modal and the 1st logicExplainers tab during browser verification",
+    )
     args = ap.parse_args()
 
     report, code = run_pipeline(
@@ -223,6 +236,8 @@ def main() -> int:
         prefix=args.prefix,
         link_style=args.link_style,
         open_browser=args.open_browser,
+        allow_concept_config_ref=args.allow_concept_config_ref,
+        check_modals=args.check_modals,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return code

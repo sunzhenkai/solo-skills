@@ -69,6 +69,24 @@ SECRET_LITERAL_PATTERNS = (
     (r"\bsk-[A-Za-z0-9_-]{20,}\b", "API secret key (sk-...)"),
     (r"\bBearer\s+(?!<[^>]+>|\$\{|\{\{|\*{3,}|your[_-]|redacted|token\b)[A-Za-z0-9._~+/=-]{20,}", "plaintext Bearer token"),
 )
+LONG_NOSPACE_TOKEN_THRESHOLD = 44
+_NON_CJK_RUN_RE = re.compile(rf"[^\s\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]{{{LONG_NOSPACE_TOKEN_THRESHOLD},}}")
+_PLAIN_PATH_RE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+(?::\d+(?:-\d+)?)?$")
+
+
+def _find_long_nospace_tokens(text: str) -> list[str]:
+    """Return long non-CJK non-whitespace runs that can overflow modal cards (excluding URLs and plain file paths)."""
+    if not text:
+        return []
+    hits = []
+    for m in _NON_CJK_RUN_RE.finditer(text):
+        tok = m.group(0).strip("`'\"(),;:")
+        if len(tok) < LONG_NOSPACE_TOKEN_THRESHOLD:
+            continue
+        if tok.startswith(("http://", "https://")) or _PLAIN_PATH_RE.fullmatch(tok):
+            continue
+        hits.append(tok)
+    return hits
 
 
 def check_secret_leak(owner_label, text, errors):
@@ -99,7 +117,17 @@ def check_fake_config(owner_label, text, warnings):
             return
 
 
-def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_pool=None, entity_ids=None, enum_ids=None, config_concept_ids=None):
+def validate_flow_and_pseudocode(
+    owner_label,
+    obj,
+    errors,
+    warnings,
+    configs_pool=None,
+    entity_ids=None,
+    enum_ids=None,
+    config_concept_ids=None,
+    allow_concept_config_ref=False,
+):
     flow = obj.get("flow")
     if flow is not None:
         if not isinstance(flow, list):
@@ -131,6 +159,11 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
                         prev_depth = depth
                     if re.search(r"\bStep\s*\d+\b", f"{step_tag} {step_text}"):
                         warnings.append(f"{owner_label} flow[{idx}] uses meaningless 'StepN' label — replace with domain-meaningful name")
+                    for long_tok in _find_long_nospace_tokens(step_text)[:2]:
+                        warnings.append(
+                            f"{owner_label} flow[{idx}] contains long non-breaking token ({len(long_tok)} chars) "
+                            f"'{long_tok[:28]}...' — insert spaces or separators to avoid modal overflow"
+                        )
                     uses = step.get("uses")
                     if uses is not None:
                         if not isinstance(uses, list):
@@ -152,10 +185,25 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
                                     errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown entity ref '{uref}'")
                                 elif ukind == "enum" and enum_ids is not None and uref not in enum_ids:
                                     errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown enum ref '{uref}'")
-                                elif ukind == "config" and configs_pool is not None and uref not in configs_pool and (config_concept_ids is None or uref not in config_concept_ids):
-                                    errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown config ref '{uref}'")
-                                if not str(u.get("note", "")).strip():
+                                elif ukind == "config" and configs_pool is not None and uref not in configs_pool:
+                                    if config_concept_ids is not None and uref in config_concept_ids:
+                                        if not allow_concept_config_ref:
+                                            errors.append(
+                                                f"{owner_label} flow[{idx}].uses[{uidx}] config ref '{uref}' points to a concept id "
+                                                f"instead of a top-level configs{{}} key — reference a key in configs{{}} "
+                                                f"(or pass --allow-concept-config-ref)"
+                                            )
+                                    else:
+                                        errors.append(f"{owner_label} flow[{idx}].uses[{uidx}] unknown config ref '{uref}'")
+                                note_txt = str(u.get("note", "")).strip()
+                                if not note_txt:
                                     warnings.append(f"{owner_label} flow[{idx}].uses[{uidx}] missing usage 'note'")
+                                else:
+                                    for long_tok in _find_long_nospace_tokens(note_txt)[:1]:
+                                        warnings.append(
+                                            f"{owner_label} flow[{idx}].uses[{uidx}] note contains long non-breaking token "
+                                            f"({len(long_tok)} chars) '{long_tok[:28]}...' — insert spaces to avoid modal overflow"
+                                        )
                     sample = step.get("sample")
                     if sample is not None:
                         if not isinstance(sample, dict) or not isinstance(sample.get("blocks"), list) or not sample["blocks"]:
@@ -182,7 +230,7 @@ def validate_flow_and_pseudocode(owner_label, obj, errors, warnings, configs_poo
                     break
 
 
-def validate_spec(spec: dict) -> dict:
+def validate_spec(spec: dict, *, allow_concept_config_ref: bool = False) -> dict:
     """Validate an in-memory flow-spec dict and return a structured report."""
     errors = []
     warnings = []
@@ -345,6 +393,7 @@ def validate_spec(spec: dict) -> dict:
             f"node {nid}", n, errors, warnings,
             configs_pool=configs, entity_ids=entity_ids_all,
             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+            allow_concept_config_ref=allow_concept_config_ref,
         )
 
     # 2. Sibling node overlap & breathing spacing check
@@ -419,6 +468,7 @@ def validate_spec(spec: dict) -> dict:
             f"edge {eid}", e, errors, warnings,
             configs_pool=configs, entity_ids=entity_ids_all,
             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+            allow_concept_config_ref=allow_concept_config_ref,
         )
 
         src_node, dst_node = node_ids[e["from"]], node_ids[e["to"]]
@@ -750,7 +800,7 @@ def validate_spec(spec: dict) -> dict:
     }
 
 
-def validate(spec_path: Path, json_output: bool = False) -> int:
+def validate(spec_path: Path, json_output: bool = False, allow_concept_config_ref: bool = False) -> int:
     try:
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
     except Exception as ex:
@@ -760,7 +810,7 @@ def validate(spec_path: Path, json_output: bool = False) -> int:
             print(f"ERROR: invalid JSON: {ex}", file=sys.stderr)
         return 1
 
-    res = validate_spec(spec)
+    res = validate_spec(spec, allow_concept_config_ref=allow_concept_config_ref)
     if json_output:
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res["valid"] else 1
@@ -786,8 +836,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Validate a flow-spec.json before rendering to HTML")
     ap.add_argument("spec", type=Path)
     ap.add_argument("--json", action="store_true", help="Emit validation report as JSON")
+    ap.add_argument(
+        "--allow-concept-config-ref",
+        action="store_true",
+        help="Allow flow[].uses[kind=config].ref to reference a concept id instead of a top-level configs{} key",
+    )
     args = ap.parse_args()
-    return validate(args.spec, json_output=args.json)
+    return validate(args.spec, json_output=args.json, allow_concept_config_ref=args.allow_concept_config_ref)
 
 
 if __name__ == "__main__":
