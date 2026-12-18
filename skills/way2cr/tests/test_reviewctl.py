@@ -656,6 +656,247 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self.assertFalse(payload["ok"])
         self.assertIn("failed to read JSON", payload["error"])
 
+    def test_render_comment_format_and_title_dedup(self) -> None:
+        meta = {
+            "repo": "group/service",
+            "mode": "range",
+            "change_name": "service-mr-12",
+            "branch": "feat-x",
+            "default_branch": "main",
+            "from": "origin/main",
+            "to": "refs/code-review/mr-12",
+            "mr_url": "https://gitlab.example.invalid/group/service/-/merge_requests/12",
+        }
+        res = {
+            "engine": "builtin",
+            "status": "complete",
+            "session_id": "builtin-20261218",
+            "llm": {"provider": "session", "model": "current-session"},
+            "summary": {"files_reviewed": 3, "comments": 2},
+            "comments": [
+                {
+                    "path": "pkg/a.go",
+                    "start_line": 10,
+                    "end_line": 15,
+                    "priority": "P1",
+                    "title": "显式标题不重复",
+                    "content": "详细说明与触发路径",
+                },
+                {
+                    "path": "pkg/b.go",
+                    "start_line": 20,
+                    "end_line": 25,
+                    "priority": "P2",
+                    "content": "多行首行标题\n\n这里是具体原因与影响。",
+                },
+            ],
+        }
+        summary_out = rc.render_result(res, meta, fmt="summary")["output"]
+        full_out = rc.render_result(res, meta, fmt="full")["output"]
+        comment_out = rc.render_result(res, meta, fmt="comment")["output"]
+
+        self.assertIn("[P1] 显式标题不重复 — `pkg/a.go:10-15`", summary_out)
+        self.assertIn("[P2] 多行首行标题 — `pkg/b.go:20-25`", summary_out)
+
+        self.assertTrue(full_out.startswith("---\n"))
+        self.assertFalse(comment_out.startswith("---\n"))
+        self.assertTrue(comment_out.startswith("# Code Review · service-mr-12\n"))
+        self.assertNotIn("elapsed=?", full_out)
+        self.assertNotIn("elapsed=?", comment_out)
+        self.assertEqual(comment_out.count("多行首行标题"), 1)
+        self.assertIn("这里是具体原因与影响。", comment_out)
+        self.assertEqual(comment_out.count("显式标题不重复"), 1)
+        self.assertIn("详细说明与触发路径", comment_out)
+
+        res_path = self.tmp / "comment-res.json"
+        meta_path = self.tmp / "comment-meta.json"
+        out_path = self.tmp / "comment-out.md"
+        res_path.write_text(json.dumps(res), encoding="utf-8")
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "render",
+                "--result-json",
+                str(res_path),
+                "--meta-json",
+                str(meta_path),
+                "--format",
+                "comment",
+                "--output",
+                str(out_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertTrue(json.loads(proc.stdout)["ok"])
+        written_comment = out_path.read_text(encoding="utf-8")
+        self.assertFalse(written_comment.startswith("---\n"))
+        self.assertEqual(written_comment.count("多行首行标题"), 1)
+
+        gl_raw = "Title\nBody\n--------------------------------------------\nDiscussions\n--------------------------------------------\nThread A\n"
+        self.assertEqual(rc._extract_gitlab_discussions(gl_raw), "Thread A")
+
+    def test_prepare_mr_updates_remote_tracking_ref_and_exports_snapshot(self) -> None:
+        ws = self.tmp / "prepws"
+        bare = self.tmp / "origin.git"
+        bare.mkdir(parents=True)
+        self._git(bare, "init", "--bare")
+
+        seed = self.tmp / "seed"
+        seed.mkdir(parents=True)
+        self._git(seed, "init")
+        self._git(seed, "config", "user.email", "test@example.invalid")
+        self._git(seed, "config", "user.name", "tester")
+        (seed / "keep.txt").write_text("v1\n", encoding="utf-8")
+        (seed / "obsolete.txt").write_text("old\n", encoding="utf-8")
+        self._git(seed, "add", ".")
+        self._git(seed, "commit", "-m", "v1")
+        self._git(seed, "branch", "-M", "main")
+        self._git(seed, "remote", "add", "origin", str(bare))
+        self._git(seed, "push", "origin", "main")
+
+        # Clone into ws/codes/svc while origin/main is at v1
+        local = ws / "codes" / "svc"
+        local.parent.mkdir(parents=True)
+        self._git(ws, "clone", str(bare), str(local))
+        self._git(local, "config", "user.email", "test@example.invalid")
+        self._git(local, "config", "user.name", "tester")
+        stale_main_sha = self._git(local, "rev-parse", "origin/main")
+
+        # Advance remote main to v2 so local origin/main becomes stale
+        (seed / "base_v2.txt").write_text("base v2\n", encoding="utf-8")
+        self._git(seed, "add", "base_v2.txt")
+        self._git(seed, "commit", "-m", "v2 on main")
+        self._git(seed, "push", "origin", "main")
+        fresh_main_sha = self._git(seed, "rev-parse", "HEAD")
+        self.assertNotEqual(stale_main_sha, fresh_main_sha)
+
+        # Create MR branch on top of v2 and push to refs/merge-requests/43/head
+        self._git(seed, "checkout", "-b", "feat/mr-43")
+        (seed / "keep.txt").write_text("v1\nmr change\n", encoding="utf-8")
+        (seed / "added.go").write_text("package svc\n", encoding="utf-8")
+        (seed / "obsolete.txt").unlink()
+        self._git(seed, "add", "-A")
+        self._git(seed, "commit", "-m", "mr 43 work")
+        mr_head_sha = self._git(seed, "rev-parse", "HEAD")
+        self._git(seed, "push", "origin", "HEAD:refs/merge-requests/43/head")
+
+        # Keep local repo origin pointing at bare, verify origin check via mocked _origin_url
+        mr_url = "https://gitlab.example.invalid/group/svc/-/merge_requests/43/diffs"
+        fake_meta = {
+            "title": "Demo MR 43",
+            "state": "opened",
+            "author": "alice",
+            "source_branch": "feat/mr-43",
+            "target_branch": "main",
+            "web_url": "https://gitlab.example.invalid/group/svc/-/merge_requests/43",
+            "description": "Summary text",
+            "discussions": "Thread 1",
+            "base_sha": fresh_main_sha,
+            "head_sha": mr_head_sha,
+        }
+        export_dir = self.tmp / "mr-snapshot"
+        prefs_path = self.tmp / "prefs.json"
+
+        with mock.patch.object(rc, "_origin_url", return_value="git@gitlab.example.invalid:group/svc.git"), mock.patch.object(
+            rc, "_fetch_mr_metadata", return_value=fake_meta
+        ), mock.patch("shutil.which", return_value=None):
+            prep = rc.prepare_mr(ws, mr_url, export_dir=str(export_dir), prefs_path=prefs_path)
+
+        # Local origin/main MUST be updated from stale v1 to fresh v2, so base_v2.txt is NOT in diff
+        self.assertEqual(prep["refs"]["from_sha"], fresh_main_sha)
+        self.assertEqual(prep["refs"]["to_sha"], mr_head_sha)
+        self.assertEqual(prep["refs"]["merge_base"], fresh_main_sha)
+        self.assertEqual(self._git(local, "rev-parse", "origin/main"), fresh_main_sha)
+        self.assertEqual(self._git(local, "rev-parse", "HEAD"), stale_main_sha)
+        self.assertEqual(self._git(local, "status", "--porcelain"), "")
+
+        rev_paths = {f["path"] for f in prep["preview"]["reviewable_files"]}
+        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt"})
+        self.assertNotIn("base_v2.txt", rev_paths)
+
+        snap = prep["snapshot"]
+        self.assertTrue(Path(snap["diff_patch"]).is_file())
+        self.assertIn("mr change", Path(snap["diff_patch"]).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(snap["exported_files"]), ["added.go", "keep.txt"])
+        self.assertTrue((Path(snap["files_dir"]) / "keep.txt").is_file())
+        self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
+        self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
+
+    def test_test_mr_masked_changed_go_package_targeted_rerun_and_unverified(self) -> None:
+        ws = self.tmp / "maskedws"
+        repo = ws / "codes" / "gosvc"
+        repo.mkdir(parents=True)
+        self._git(repo, "init")
+        self._git(repo, "config", "user.email", "test@example.invalid")
+        self._git(repo, "config", "user.name", "tester")
+        (repo / "go.mod").write_text("module example.invalid/gosvc\n\ngo 1.21\n", encoding="utf-8")
+        (repo / "ext").mkdir()
+        (repo / "ext" / "logic.go").write_text("package ext\nfunc Add(a, b int) int { return a + b }\n", encoding="utf-8")
+        # Alphabetically first test calls os.Exit(1), aborting the whole package before later tests run
+        (repo / "ext" / "a_preexisting_test.go").write_text(
+            'package ext\nimport (\n\t"os"\n\t"testing"\n)\nfunc TestAAbort(t *testing.T) { os.Exit(1) }\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", ".")
+        self._git(repo, "commit", "-m", "base with os.Exit")
+        self._git(repo, "branch", "-M", "main")
+        base_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # Case 1: MR adds a PASSING test in the masked package
+        self._git(repo, "checkout", "-b", "mr-masked-pass")
+        (repo / "ext" / "z_new_test.go").write_text(
+            'package ext\nimport "testing"\nfunc TestZNewPass(t *testing.T) { if Add(1, 2) != 3 { t.Fatal("bad") } }\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", "ext")
+        self._git(repo, "commit", "-m", "add passing test in masked pkg")
+        mr_pass_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # Case 2: MR adds a FAILING test in the masked package (hidden from full `go test ./...` by os.Exit)
+        self._git(repo, "checkout", "main")
+        self._git(repo, "checkout", "-b", "mr-masked-fail")
+        (repo / "ext" / "z_new_test.go").write_text(
+            'package ext\nimport "testing"\nfunc TestZNewFail(t *testing.T) { t.Fatal("real regression") }\n',
+            encoding="utf-8",
+        )
+        self._git(repo, "add", "ext")
+        self._git(repo, "commit", "-m", "add failing test in masked pkg")
+        mr_fail_sha = self._git(repo, "rev-parse", "HEAD")
+
+        # Case 3: MR edits only production code in masked package without touching any *_test.go
+        self._git(repo, "checkout", "main")
+        self._git(repo, "checkout", "-b", "mr-masked-unverified")
+        (repo / "ext" / "logic.go").write_text("package ext\nfunc Add(a, b int) int { return a + b + 0 }\n", encoding="utf-8")
+        self._git(repo, "add", "ext")
+        self._git(repo, "commit", "-m", "prod only edit in masked pkg")
+        mr_unverified_sha = self._git(repo, "rev-parse", "HEAD")
+        self._git(repo, "checkout", "main")
+
+        log_dir = self.tmp / "masked-logs"
+
+        res_pass = rc.test_mr(ws, "gosvc", ref=mr_pass_sha, base_ref=base_sha, log_dir=str(log_dir))
+        self.assertEqual(res_pass["status"], "preexisting_only")
+        masked_pass = res_pass["comparison"]["masked_changed_packages"]
+        self.assertEqual(len(masked_pass), 1)
+        self.assertEqual(masked_pass[0]["status"], "passed")
+        self.assertEqual(masked_pass[0]["targeted_tests"], ["TestZNewPass"])
+        self.assertIn("定向补跑通过：TestZNewPass", rc.render_test_mr_text(res_pass))
+
+        res_fail = rc.test_mr(ws, "gosvc", ref=mr_fail_sha, base_ref=base_sha, log_dir=str(log_dir))
+        self.assertEqual(res_fail["status"], "new_failures")
+        self.assertIn("TestZNewFail", res_fail["comparison"]["new_failed_tests"])
+        self.assertIn("example.invalid/gosvc/ext", res_fail["comparison"]["new_failures"])
+        self.assertIn("定向补跑失败：TestZNewFail", rc.render_test_mr_text(res_fail))
+
+        res_unverified = rc.test_mr(ws, "gosvc", ref=mr_unverified_sha, base_ref=base_sha, log_dir=str(log_dir))
+        self.assertEqual(res_unverified["status"], "preexisting_with_unverified_changes")
+        self.assertEqual(res_unverified["comparison"]["unverified_changed_packages"], ["example.invalid/gosvc/ext"])
+        self.assertIn("未完成验证", rc.render_test_mr_text(res_unverified))
+
 
 if __name__ == "__main__":
     unittest.main()

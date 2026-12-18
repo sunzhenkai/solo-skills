@@ -84,9 +84,12 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
         self.assertIn("依赖发布卫生", BUILTIN)
         self.assertIn("pre-release", BUILTIN)
         self.assertIn("save=no", BUILTIN)
+        self.assertIn("--format comment", BUILTIN)
         self.assertIn("--format full", BUILTIN)
         self.assertIn("--output /tmp/way2cr-comment.md", BUILTIN)
         self.assertIn("--raw-markdown", BUILTIN)
+        self.assertIn('"title":', BUILTIN)
+        self.assertIn("prepare-mr --export-dir", BUILTIN)
         self.assertIn('"engine": "builtin"', BUILTIN)
 
     def test_builtin_review_speed_budget(self) -> None:
@@ -135,8 +138,16 @@ class OcrAndDelegateTest(unittest.TestCase):
 class FetchOnlyAndArtifactTest(unittest.TestCase):
     def test_mr_fetch_only(self) -> None:
         self.assertIn("**只 fetch，不 checkout、不 stash**", MR)
+        self.assertIn("prepare-mr", SKILL)
+        self.assertIn("prepare-mr", MR)
+        self.assertIn("+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>", MR)
         self.assertIn("+merge-requests/<iid>/head:refs/code-review/mr-<iid>", MR)
         self.assertIn("+pull/<iid>/head:refs/code-review/pr-<iid>", MR)
+        self.assertIn("--format comment", SKILL)
+        self.assertIn("--format comment", MR)
+        self.assertIn("--default-engine <engine>", MR)
+        self.assertNotIn("--set-default-engine <engine>", MR)
+        self.assertIn("preexisting_with_unverified_changes", MR)
         self.assertIn("glab mr view <iid> --repo", MR)
         self.assertIn(" -c", MR)
         self.assertIn("gh pr view", MR)

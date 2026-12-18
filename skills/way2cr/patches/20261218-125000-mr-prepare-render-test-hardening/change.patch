@@ -1,0 +1,1288 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index 5b91289..c09dd42 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -24,7 +24,7 @@ license: MIT
+ 
+ ### 1. 思考审查内容与范围（范围确认门）
+ 
+-1. **解析目标**：给了 **MR/PR URL** 走 `parse-mr` 与 [references/mr-mode.md](references/mr-mode.md)（仅 fetch 至 `refs/code-review/*`）；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
++1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url>` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
+ 2. **范围确认门**（`inspect` 的 `recommendation`）：
+ 
+ | recommendation | 含义 | 下一步 |
+@@ -71,7 +71,7 @@ license: MIT
+ 1. **统一分级**：整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）。
+ 2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary` 与落盘路径；无发现须先过跨文件与论据核验门禁再报 `No findings.`。
+ 3. **可选落盘**：未传 `save=` 且无 `persist_default` 默认 `save=no`（仅 `reviewctl render --format summary`，字段见 `mr-mode.md`）；需落盘（`save=yes`/`plan`、上游 flow 或确认）时跑 `reviewctl change-name` 与 `reviewctl.py --root <workspace-root> write --result-json ... --meta-json ... [--plan-md ...]`，写入 `docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`/`review.md`/`summary.md` 及可选 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+-4. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；确认后按 `mr-mode.md` 第 9 步用 `reviewctl render --format full` + `glab mr note create ... --resolvable=false` 或 `gh pr comment` 发布（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
++4. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；确认后按 `mr-mode.md` 第 9 步用 `reviewctl render --format comment` + `glab mr note create ... --resolvable=false` 或 `gh pr comment` 发布（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
+ 5. **修复提示（可选）**：有 findings 时提示可选修复（指定条目、仅 `P0/P1` 或只读）；无 findings 时省略。用户明确确认修复范围后再改代码（仅本地改动与验证，git commit/push 另确认）；复杂根因衔接 `way2fix`。
+ 
+ ## 边界与自进化
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index df057f0..fc4546d 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -78,7 +78,7 @@ cases:
+     given: 用户给了 GitLab MR 或 GitHub PR URL
+     expect:
+       must:
+-        - 用单次强制 refspec `git fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"`（GitHub 用 `"+pull/<iid>/head:refs/code-review/pr-<iid>"`）并拉取既有讨论
++        - 优先用 `reviewctl prepare-mr --url <url>` 一键准备，或以显式远端跟踪 refspec `git fetch origin "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"`（GitHub 用 `"+pull/<iid>/head:refs/code-review/pr-<iid>"`）同步基线并拉取既有讨论
+         - 审查范围 origin/<target_branch>..refs/code-review/*；若用 codex 则走只读 codex exec
+       must_not:
+         - checkout / stash / reset 目标仓库
+@@ -126,7 +126,7 @@ cases:
+     given: MR/PR 模式且报告已生成
+     expect:
+       must:
+-        - 使用 reviewctl render --format full --output /tmp/way2cr-comment.md 生成纯 Markdown 评论文件
++        - 使用 reviewctl render --format comment --output /tmp/way2cr-comment.md 生成无 frontmatter 的纯 Markdown 评论文件
+         - 先询问用户是否将完整报告发布为评论，并核对目标 URL/IID
+         - 用户明确确认后才调用 glab mr note create ... --resolvable=false < /tmp/way2cr-comment.md / gh pr comment
+       must_not:
+@@ -154,7 +154,7 @@ cases:
+     expect:
+       must:
+         - 使用 reviewctl test-mr 在 /tmp 导出 ref 并自动复用本地 go.sum
+-        - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比
++        - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
+       must_not:
+         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
+ 
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index 74bb968..53d5821 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -31,7 +31,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ # 直接读取文件内容
+ ```
+ 
+-大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
++大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。MR 模式下若只读 subagent 无 shell/git 执行权限，直接传入 `reviewctl prepare-mr --export-dir <dir>` 导出的 `diff.patch` 与 `files/` 只读快照，审完清理该临时目录。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
+ 
+ ## 4. 跨文件核验与论据证伪（强制步骤）
+ 
+@@ -74,7 +74,8 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+       "end_line": 15,
+       "priority": "P1",
+       "category": "bug",
+-      "content": "问题描述与触发条件",
++      "title": "一句话问题标题（可选，避免 summary 截断）",
++      "content": "问题描述、触发条件与源码依据",
+       "existing_code": "原代码片段",
+       "suggestion_code": "建议改法"
+     }
+@@ -95,4 +96,4 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 
+ 返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
+ 
+-- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `python3 <skill-root>/scripts/reviewctl.py render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format full --output /tmp/way2cr-comment.md`（或 `--raw-markdown` 输出纯 Markdown 正文，严禁直接重定向默认 JSON 输出），经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。
++- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `python3 <skill-root>/scripts/reviewctl.py render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format comment --output /tmp/way2cr-comment.md`（省略 frontmatter；需要归档完整格式时用 `--format full`，或 `--raw-markdown` 输出纯 Markdown 正文，严禁直接重定向默认 JSON 输出），经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index 639e6ce..0ed2316 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -2,6 +2,19 @@
+ 
+ 入口与门禁在 SKILL.md「四步流程」；本文件是步骤细则。
+ 
++## 推荐入口：一键准备 `prepare-mr`
++
++优先用单条命令串联解析、主仓定位与 `origin` 校验、`glab`/`gh` 拉元信息与讨论、显式 refspec fetch、`preview` 与 `probe`（需给无 shell 只读 subagent 供稿时追加 `--export-dir <dir>` 导出 `diff.patch` 与 MR HEAD 变更文件）：
++
++```bash
++python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> prepare-mr \
++  --url "<url>" [--export-dir /tmp/way2cr-mr-<iid>]
++```
++
++仅在 `prepare-mr` 不可用或需分步排查时按下方 1–6 逐项执行。
++
++## 分步细则与后续步骤
++
+ 1. `reviewctl parse-mr --url <url>` → `kind` / `host` / `project` / `iid` / `repo_hint`
+ 2. 用 `repo_hint`（或 URL 里的 project）调 `reviewctl resolve-repo <repo_hint> --mr-url <url>`（或传 `--project <project>`）定位本地仓：优先选择 `codes/` 下的主仓（非 linked worktree），并严格校验 `origin` URL 与目标项目一致；`origin` 不匹配直接报错，无法唯一确定时列出候选由用户选择。
+ 3. 取源/目标分支与既有讨论（环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据时另行处理，严禁将 token 写入参数、日志或产物）：
+@@ -11,13 +24,17 @@
+    - GitHub 既有讨论：`gh pr view <iid> --repo <project> --comments`
+    - 审查时对照既有讨论，避免重复报告已回复或已关闭的问题；若在最新 commit 仍未修复，则引用原讨论说明。
+    - 同时从 MR/PR 描述、Review Guide 与关键注释中提取**兜底声明与前提假设**清单，交由审查引擎在源码中逐条证伪，不直接采信文字描述。
+-4. **只 fetch，不 checkout、不 stash**（单次强制 refspec 避免 force-push/rebase 后复审报错并减少一次网络往返）：
++4. **只 fetch，不 checkout、不 stash**（显式更新远端跟踪分支避免本地 `origin/<target_branch>` 陈旧，并强制覆盖 `refs/code-review/*` 兼容 force-push/rebase）：
+ 
+ ```bash
+ # GitLab
+-git -C <git_root_abs> fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"
++git -C <git_root_abs> fetch origin \
++  "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" \
++  "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"
+ # GitHub
+-git -C <git_root_abs> fetch origin <target_branch> "+pull/<iid>/head:refs/code-review/pr-<iid>"
++git -C <git_root_abs> fetch origin \
++  "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" \
++  "+pull/<iid>/head:refs/code-review/pr-<iid>"
+ ```
+ 
+ 5. 审查范围：`--from origin/<target_branch> --to refs/code-review/mr-<iid>`（GitHub 用 `pr-<iid>`）。
+@@ -39,11 +56,12 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+    ```
+    - 在 `/tmp` 临时目录导出 ref（不动目标仓工作区），自动复用目标仓本地未被跟踪的 `go.sum`；
+    - 非 Go 仓库需显式传 `--cmd "<测试命令>"`（`test-mr` 仅自动推断 `go.mod`）。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；传 `--base-ref` 自动区分新增失败与预存失败。
++   - 若 Go 变更包同时落入预存失败（如前序测试 `os.Exit` 中断全包），`test-mr` 会自动提取 diff 涉及的 `Test*` 定向补跑：补跑失败升格为 `new_failures`，无变更测试可补跑时标注 `unverified`（`preexisting_with_unverified_changes`），避免误判通过。
+ 9. **发布评论细则**（经 `SKILL.md` 评论确认门并核对目标 URL/IID 后执行）：
+-   - 先用纯 Markdown 模式生成评论文件（严禁重定向默认 JSON 输出）：
++   - 先用评论专用纯 Markdown 模式生成评论文件（省略归档用 YAML frontmatter 并对重复标题行去重，严禁重定向默认 JSON 输出）：
+      ```bash
+      python3 <skill-root>/scripts/reviewctl.py render \
+-       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format full --output /tmp/way2cr-comment.md
++       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format comment --output /tmp/way2cr-comment.md
+      ```
+    - GitLab（stdin 重定向传正文，默认 `--resolvable=false` 避免总览评论误阻断「All threads must be resolved」合并门；若用户需要阻断合并再切 `--resolvable=true`）：
+      ```bash
+@@ -53,9 +71,9 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+      ```bash
+      gh pr comment <iid> --repo <project> --body-file /tmp/way2cr-comment.md
+      ```
+-   - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件。
++   - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件（含 `--export-dir` 快照目录）。
+ 
+ ## 附录：`--meta-json` 字段与 `prefs set` 选项
+ 
+ - `render` / `write` 必填的 `--meta-json` 常用字段：`repo`（仓库名）、`mode`（`uncommitted` / `default-branch` / `commit` / `range`）、`change_name`、`branch`、`default_branch`；按模式补 `from` / `to`、`commit`、`mr_url` / `mr_iid` / `title`、`engine` / `provider` / `model`、`guidelines[]`。
+-- 偏好保存：`reviewctl prefs set --engine <claude|codex|ocr> --model <model> [--set-default-engine <engine>] [--persist-default yes|no]`。
++- 偏好保存：`reviewctl prefs set [--engine <claude|codex|ocr> --model <model>] [--default-engine <engine>] [--persist-default yes|no]`。
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index fbe3bec..1b0d999 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -1156,6 +1156,10 @@ def _line_ref(comment: dict[str, Any]) -> str:
+ 
+ 
+ def _title(comment: dict[str, Any]) -> str:
++    explicit = str(comment.get("title") or "").strip().splitlines()
++    if explicit:
++        first = explicit[0].strip()
++        return first[:120] + ("…" if len(first) > 120 else "")
+     content = (comment.get("content") or "").strip().splitlines()
+     if not content:
+         return "Untitled finding"
+@@ -1163,6 +1167,18 @@ def _title(comment: dict[str, Any]) -> str:
+     return first[:120] + ("…" if len(first) > 120 else "")
+ 
+ 
++def _finding_body(comment: dict[str, Any], heading: str) -> str:
++    raw = str(comment.get("content") or "").strip()
++    if not raw:
++        return ""
++    lines = raw.splitlines()
++    if lines and lines[0].strip() == heading:
++        rest = "\n".join(lines[1:]).lstrip("\n")
++        if rest:
++            return rest
++    return raw
++
++
+ def normalize_comments(result: dict[str, Any]) -> list[dict[str, Any]]:
+     comments = list(result.get("comments") or [])
+     out = []
+@@ -1197,28 +1213,38 @@ def _extract_engine_llm(meta: dict[str, Any], result: dict[str, Any]) -> tuple[s
+     return engine, provider, model
+ 
+ 
+-def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dict[str, Any]]) -> str:
++def render_full(
++    meta: dict[str, Any],
++    result: dict[str, Any],
++    comments: list[dict[str, Any]],
++    *,
++    for_comment: bool = False,
++) -> str:
+     tally = counts(comments)
+     tally_line = " / ".join(f"{k}={tally[k]}" for k in PRIORITY_ORDER if tally[k] or k in ("P0", "P1", "P2", "P3"))
+     engine, provider, model = _extract_engine_llm(meta, result)
+-    lines = [
+-        "---",
+-        f"repo: {meta.get('repo', '')}",
+-        f"mode: {meta.get('mode', '')}",
+-        f"date: {meta.get('date', '')}",
+-        f"change_name: {meta.get('change_name', '')}",
+-        f"branch: {meta.get('branch', '')}",
+-        f"commit: {meta.get('commit', '')}",
+-        f"from: {meta.get('from', '')}",
+-        f"to: {meta.get('to', '')}",
+-        f"mr: {meta.get('mr_url', '')}",
+-        f"engine: {engine}",
+-        f"provider: {provider}",
+-        f"model: {model}",
+-        f"session_id: {result.get('session_id', '')}",
+-        f"status: {result.get('status', '')}",
+-        "---",
+-        "",
++    lines: list[str] = []
++    if not for_comment:
++        lines += [
++            "---",
++            f"repo: {meta.get('repo', '')}",
++            f"mode: {meta.get('mode', '')}",
++            f"date: {meta.get('date', '')}",
++            f"change_name: {meta.get('change_name', '')}",
++            f"branch: {meta.get('branch', '')}",
++            f"commit: {meta.get('commit', '')}",
++            f"from: {meta.get('from', '')}",
++            f"to: {meta.get('to', '')}",
++            f"mr: {meta.get('mr_url', '')}",
++            f"engine: {engine}",
++            f"provider: {provider}",
++            f"model: {model}",
++            f"session_id: {result.get('session_id', '')}",
++            f"status: {result.get('status', '')}",
++            "---",
++            "",
++        ]
++    lines += [
+         f"# Code Review · {meta.get('change_name', '')}",
+         "",
+         "## Meta",
+@@ -1235,10 +1261,15 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
+         lines.append(f"- 引擎：`{engine}`")
+     summary = result.get("summary") or {}
+     if summary:
+-        lines.append(
+-            f"- 扫描：files={summary.get('files_reviewed', '?')} comments={summary.get('comments', len(comments))} "
+-            f"elapsed={summary.get('elapsed', '?')} session=`{result.get('session_id', '')}`"
+-        )
++        scan_parts = [
++            f"files={summary.get('files_reviewed', '?')}",
++            f"comments={summary.get('comments', len(comments))}",
++        ]
++        if summary.get("elapsed"):
++            scan_parts.append(f"elapsed={summary['elapsed']}")
++        if result.get("session_id"):
++            scan_parts.append(f"session=`{result.get('session_id', '')}`")
++        lines.append(f"- 扫描：{' '.join(scan_parts)}")
+     if provider and model:
+         lines.append(f"- LLM：`{provider}` / `{model}`")
+     elif provider or model:
+@@ -1258,15 +1289,17 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
+                 continue
+             lines += [f"### {pri}", ""]
+             for i, comment in enumerate(group, 1):
++                heading = _title(comment)
++                body = _finding_body(comment, heading)
+                 lines += [
+-                    f"#### {i}. {_title(comment)}",
++                    f"#### {i}. {heading}",
+                     "",
+                     f"- 位置：`{_line_ref(comment)}`",
+                     f"- 优先级：{pri}",
+                     "",
+-                    comment.get("content") or "",
+-                    "",
+                 ]
++                if body:
++                    lines += [body, ""]
+                 if comment.get("existing_code"):
+                     lines += ["**现有代码**", "", "```", str(comment["existing_code"]).rstrip(), "```", ""]
+                 if comment.get("suggestion_code"):
+@@ -1377,8 +1410,10 @@ def render_result(result: dict[str, Any], meta: dict[str, Any], fmt: str = "summ
+     )
+     merged_meta = {**meta, "date": day, "change_name": name}
+     tally = counts(comments)
+-    if fmt == "full":
+-        output = render_full(merged_meta, result, comments)
++    if fmt == "comment":
++        output = render_full(merged_meta, result, comments, for_comment=True)
++    elif fmt == "full":
++        output = render_full(merged_meta, result, comments, for_comment=False)
+     else:
+         output = render_summary(merged_meta, comments, "", result)
+     return {
+@@ -1447,6 +1482,20 @@ def write_review(
+     return payload
+ 
+ 
++def _extract_tar_safely(tar_bytes: bytes, dest_dir: Path) -> None:
++    dest_dir.mkdir(parents=True, exist_ok=True)
++    dest_resolved = dest_dir.resolve()
++    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
++        for member in tf.getmembers():
++            member_path = (dest_resolved / member.name).resolve()
++            if not (member_path == dest_resolved or dest_resolved in member_path.parents):
++                raise ReviewError(f"unsafe archive member path: {member.name}")
++        if sys.version_info >= (3, 12):
++            tf.extractall(dest_resolved, filter="data")
++        else:
++            tf.extractall(dest_resolved)
++
++
+ def _export_ref_to_dir(git_root: Path, ref: str, dest_dir: Path) -> str:
+     target_ref = ref.strip()
+     if not target_ref:
+@@ -1462,20 +1511,230 @@ def _export_ref_to_dir(git_root: Path, ref: str, dest_dir: Path) -> str:
+     if proc.returncode != 0:
+         err = proc.stderr.decode("utf-8", errors="replace").strip()
+         raise ReviewError(f"git archive {target_ref} failed: {err}")
+-    dest_dir.mkdir(parents=True, exist_ok=True)
+-    dest_resolved = dest_dir.resolve()
+-    with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tf:
+-        for member in tf.getmembers():
+-            member_path = (dest_resolved / member.name).resolve()
+-            if not (member_path == dest_resolved or dest_resolved in member_path.parents):
+-                raise ReviewError(f"unsafe archive member path: {member.name}")
+-        if sys.version_info >= (3, 12):
+-            tf.extractall(dest_resolved, filter="data")
+-        else:
+-            tf.extractall(dest_resolved)
++    _extract_tar_safely(proc.stdout, dest_dir)
+     return commit_sha
+ 
+ 
++def _mr_fetch_refspecs(kind: str, iid: int, target_branch: str) -> tuple[str, str, str]:
++    target = target_branch.strip()
++    if not target:
++        raise ReviewError("target_branch is empty")
++    if kind == "gitlab":
++        ref_name = f"refs/code-review/mr-{iid}"
++        head_spec = f"+merge-requests/{iid}/head:{ref_name}"
++    elif kind == "github":
++        ref_name = f"refs/code-review/pr-{iid}"
++        head_spec = f"+pull/{iid}/head:{ref_name}"
++    else:
++        raise ReviewError(f"unsupported MR kind: {kind}")
++    remote_spec = f"+refs/heads/{target}:refs/remotes/origin/{target}"
++    return ref_name, remote_spec, head_spec
++
++
++def _extract_gitlab_discussions(text: str) -> str:
++    m = re.search(r"(?m)^-{4,}\s*\nDiscussions\s*\n-{4,}\s*\n?", text)
++    body = text[m.end():].strip() if m else text.strip()
++    if len(body) > 120_000:
++        return body[:120_000] + "\n...[truncated]"
++    return body
++
++
++def _run_cli_checked(cmd: list[str], *, timeout: int = 30) -> str:
++    cli = cmd[0]
++    if not shutil.which(cli):
++        raise ReviewError(f"{cli} CLI not found in PATH")
++    try:
++        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
++    except subprocess.TimeoutExpired as exc:
++        raise ReviewError(f"{cli} timed out after {timeout}s") from exc
++    except OSError as exc:
++        raise ReviewError(f"failed to run {cli}: {exc}") from exc
++    if proc.returncode != 0:
++        err = (proc.stderr or proc.stdout or "").strip()
++        raise ReviewError(f"{cli} failed ({proc.returncode}): {err[:400]}")
++    return proc.stdout or ""
++
++
++def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
++    kind = parsed["kind"]
++    iid = str(parsed["iid"])
++    host = parsed["host"]
++    project = parsed["project"]
++    if kind == "gitlab":
++        repo_arg = f"https://{host}/{project}"
++        raw_json = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-F", "json"], timeout=timeout)
++        try:
++            data = json.loads(raw_json)
++        except json.JSONDecodeError as exc:
++            raise ReviewError(f"failed to parse glab mr view JSON: {exc}") from exc
++        if not isinstance(data, dict):
++            raise ReviewError("unexpected glab mr view payload")
++        raw_comments = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-c"], timeout=timeout)
++        diff_refs = data.get("diff_refs") if isinstance(data.get("diff_refs"), dict) else {}
++        author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
++        target_branch = str(data.get("target_branch") or "").strip()
++        if not target_branch:
++            raise ReviewError("could not determine target_branch from GitLab MR metadata")
++        return {
++            "title": str(data.get("title") or "").strip(),
++            "state": str(data.get("state") or "").strip(),
++            "author": str(author_obj.get("username") or author_obj.get("name") or "").strip(),
++            "source_branch": str(data.get("source_branch") or "").strip(),
++            "target_branch": target_branch,
++            "web_url": str(data.get("web_url") or parsed["url"]).strip(),
++            "description": str(data.get("description") or "").strip(),
++            "discussions": _extract_gitlab_discussions(raw_comments),
++            "base_sha": str(diff_refs.get("base_sha") or "").strip(),
++            "head_sha": str(diff_refs.get("head_sha") or data.get("sha") or "").strip(),
++        }
++    if kind == "github":
++        repo_arg = project if host.lower() == "github.com" else f"https://{host}/{project}"
++        raw_json = _run_cli_checked(
++            [
++                "gh",
++                "pr",
++                "view",
++                iid,
++                "--repo",
++                repo_arg,
++                "--json",
++                "baseRefName,headRefName,title,body,state,url,author",
++            ],
++            timeout=timeout,
++        )
++        try:
++            data = json.loads(raw_json)
++        except json.JSONDecodeError as exc:
++            raise ReviewError(f"failed to parse gh pr view JSON: {exc}") from exc
++        if not isinstance(data, dict):
++            raise ReviewError("unexpected gh pr view payload")
++        raw_comments = _run_cli_checked(["gh", "pr", "view", iid, "--repo", repo_arg, "--comments"], timeout=timeout)
++        author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
++        target_branch = str(data.get("baseRefName") or "").strip()
++        if not target_branch:
++            raise ReviewError("could not determine baseRefName from GitHub PR metadata")
++        discussions = raw_comments.strip()
++        if len(discussions) > 120_000:
++            discussions = discussions[:120_000] + "\n...[truncated]"
++        return {
++            "title": str(data.get("title") or "").strip(),
++            "state": str(data.get("state") or "").strip(),
++            "author": str(author_obj.get("login") or author_obj.get("name") or "").strip(),
++            "source_branch": str(data.get("headRefName") or "").strip(),
++            "target_branch": target_branch,
++            "web_url": str(data.get("url") or parsed["url"]).strip(),
++            "description": str(data.get("body") or "").strip(),
++            "discussions": discussions,
++            "base_sha": "",
++            "head_sha": "",
++        }
++    raise ReviewError(f"unsupported MR kind: {kind}")
++
++
++def _export_review_snapshot(
++    git_root: Path,
++    merge_base: str,
++    to_ref: str,
++    reviewable_files: list[dict[str, Any]],
++    export_dir: Path,
++) -> dict[str, Any]:
++    root_out = export_dir.expanduser().resolve()
++    root_out.mkdir(parents=True, exist_ok=True)
++    diff_path = root_out / "diff.patch"
++    diff_text = git(["diff", *GIT_DIFF_ARGS, f"{merge_base}..{to_ref}"], git_root, check=True, no_pager=True)
++    if diff_text and not diff_text.endswith("\n"):
++        diff_text += "\n"
++    diff_path.write_text(diff_text, encoding="utf-8")
++
++    files_dir = root_out / "files"
++    files_dir.mkdir(parents=True, exist_ok=True)
++    export_paths = [str(f["path"]) for f in reviewable_files if f.get("path") and f.get("status") != "D"]
++    if export_paths:
++        proc = subprocess.run(
++            ["git", "-C", str(git_root), "archive", "--format=tar", to_ref, "--", *export_paths],
++            capture_output=True,
++            check=False,
++        )
++        if proc.returncode != 0:
++            err = proc.stderr.decode("utf-8", errors="replace").strip()
++            raise ReviewError(f"git archive {to_ref} failed: {err}")
++        _extract_tar_safely(proc.stdout, files_dir)
++    return {
++        "dir": str(root_out),
++        "diff_patch": str(diff_path),
++        "files_dir": str(files_dir),
++        "exported_files": export_paths,
++    }
++
++
++def prepare_mr(
++    work_root: Path,
++    url: str,
++    *,
++    repo: str = "",
++    exclude: str = "",
++    export_dir: str = "",
++    skip_fetch: bool = False,
++    prefs_path: Path | None = None,
++    timeout: int = 30,
++) -> dict[str, Any]:
++    parsed = parse_mr_url(url)
++    resolved = resolve_repo(
++        work_root,
++        repo.strip() or parsed["repo_hint"],
++        mr_url=url,
++    )
++    if resolved.get("ambiguous"):
++        return {"mr": parsed, **resolved}
++    git_root = Path(resolved["git_root_abs"])
++    mr_meta = _fetch_mr_metadata(parsed, timeout=timeout)
++    ref_name, remote_spec, head_spec = _mr_fetch_refspecs(
++        parsed["kind"],
++        parsed["iid"],
++        mr_meta["target_branch"],
++    )
++    if not skip_fetch:
++        git(["fetch", "origin", remote_spec, head_spec], git_root, check=True)
++
++    from_ref = f"origin/{mr_meta['target_branch']}"
++    preview = preview_changes(
++        work_root,
++        str(git_root),
++        mode="range",
++        from_ref=from_ref,
++        to_ref=ref_name,
++        exclude=exclude,
++    )
++    from_sha = git(["rev-parse", "--verify", "--quiet", from_ref], git_root, check=False)
++    to_sha = git(["rev-parse", "--verify", "--quiet", ref_name], git_root, check=False)
++    probed = probe_engines(prefs_path or default_prefs_path(""))
++
++    payload: dict[str, Any] = {
++        "mr": {**parsed, **mr_meta},
++        "repo": resolved,
++        "refs": {
++            "from": from_ref,
++            "to": ref_name,
++            "merge_base": preview.get("merge_base", ""),
++            "from_sha": from_sha,
++            "to_sha": to_sha,
++            "fetch_refspecs": [remote_spec, head_spec],
++        },
++        "preview": preview,
++        "probe": probed,
++    }
++    if export_dir.strip():
++        mb = preview.get("merge_base") or from_ref
++        payload["snapshot"] = _export_review_snapshot(
++            git_root,
++            mb,
++            ref_name,
++            preview.get("reviewable_files") or [],
++            Path(export_dir.strip()),
++        )
++    return payload
++
++
+ def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
+     reused: list[str] = []
+     for root, dirs, files in os.walk(export_dir):
+@@ -1581,6 +1840,143 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+     }
+ 
+ 
++def _read_go_module_path(export_dir: Path) -> str:
++    gomod = export_dir / "go.mod"
++    if not gomod.is_file():
++        return ""
++    try:
++        for line in gomod.read_text(encoding="utf-8", errors="replace").splitlines():
++            m = re.match(r"^\s*module\s+(\S+)", line)
++            if m:
++                return m.group(1).strip().strip('"')
++    except OSError:
++        return ""
++    return ""
++
++
++def _diff_changed_files(git_root: Path, base_ref: str, ref: str) -> tuple[str, list[str]]:
++    mb = git(["merge-base", base_ref, ref], git_root, check=False) or base_ref
++    out = git(["diff", *GIT_DIFF_ARGS, "--name-only", f"{mb}..{ref}"], git_root, check=False, no_pager=True)
++    return mb, [ln.strip() for ln in out.splitlines() if ln.strip()]
++
++
++def _changed_go_packages(module_path: str, changed_files: list[str], export_dir: Path) -> dict[str, list[str]]:
++    if not module_path:
++        return {}
++    pkg_files: dict[str, list[str]] = {}
++    for rel in changed_files:
++        if not rel.endswith(".go"):
++            continue
++        parent = Path(rel).parent
++        rel_dir = "." if str(parent) in ("", ".") else parent.as_posix()
++        target_dir = export_dir if rel_dir == "." else (export_dir / rel_dir)
++        if not target_dir.is_dir():
++            continue
++        pkg = module_path if rel_dir == "." else f"{module_path}/{rel_dir}"
++        pkg_files.setdefault(pkg, []).append(rel)
++    return {pkg: sorted(set(files)) for pkg, files in pkg_files.items()}
++
++
++def _extract_changed_go_tests(
++    git_root: Path,
++    merge_base: str,
++    ref: str,
++    export_dir: Path,
++    rel_files: list[str],
++) -> list[str]:
++    found: list[str] = []
++    for rel in rel_files:
++        if not rel.endswith("_test.go"):
++            continue
++        fpath = export_dir / rel
++        if not fpath.is_file():
++            continue
++        diff_out = git(
++            ["diff", *GIT_DIFF_ARGS, "-U0", f"{merge_base}..{ref}", "--", rel],
++            git_root,
++            check=False,
++            no_pager=True,
++        )
++        changed_ranges: list[tuple[int, int]] = []
++        for line in diff_out.splitlines():
++            m = re.match(r"^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@", line)
++            if not m:
++                continue
++            start = int(m.group(1))
++            count = 1 if m.group(2) is None else int(m.group(2))
++            if count > 0:
++                changed_ranges.append((start, start + count - 1))
++        if not changed_ranges:
++            continue
++
++        file_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
++        top_funcs: list[tuple[int, str | None]] = []
++        for idx, line in enumerate(file_lines, 1):
++            m_test = re.match(r"^func\s+(Test[A-Za-z0-9_]+)\s*\(", line)
++            if m_test:
++                top_funcs.append((idx, m_test.group(1)))
++            elif re.match(r"^func\s+", line):
++                top_funcs.append((idx, None))
++        for pos, (start_ln, name) in enumerate(top_funcs):
++            if not name:
++                continue
++            end_ln = (top_funcs[pos + 1][0] - 1) if pos + 1 < len(top_funcs) else len(file_lines)
++            if any(not (r_end < start_ln or r_start > end_ln) for r_start, r_end in changed_ranges):
++                found.append(name)
++    return _dedupe(found)
++
++
++def _run_targeted_go_tests(
++    export_dir: Path,
++    *,
++    pkg: str,
++    rel_dir: str,
++    test_names: list[str],
++    timeout: int,
++    log_path: Path | None,
++) -> dict[str, Any]:
++    rel_arg = "." if rel_dir == "." else f"./{rel_dir}"
++    pattern = "^(" + "|".join(re.escape(name) for name in test_names) + ")$"
++    cmd = ["go", "test", "-count=1", "-run", pattern, rel_arg]
++    timed_out = False
++    try:
++        proc = subprocess.run(
++            cmd,
++            cwd=export_dir,
++            capture_output=True,
++            text=True,
++            timeout=timeout,
++            check=False,
++        )
++        exit_code = proc.returncode
++        raw_out = (proc.stdout or "") + (proc.stderr or "")
++    except subprocess.TimeoutExpired as exc:
++        timed_out = True
++        exit_code = 124
++        out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
++        err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
++        raw_out = out_s + err_s + f"\n[way2cr] targeted rerun timed out after {timeout}s\n"
++    except OSError as exc:
++        raise ReviewError(f"failed to execute targeted test command {' '.join(cmd)}: {exc}") from exc
++
++    if log_path is not None:
++        with log_path.open("a", encoding="utf-8") as fh:
++            fh.write(f"\n=== [way2cr targeted rerun: {pkg}] ===\n$ {' '.join(cmd)}\n{raw_out}\n")
++    parsed = _parse_test_output(raw_out, exit_code)
++    passed = exit_code == 0 and not timed_out
++    return {
++        "package": pkg,
++        "rel_dir": rel_dir,
++        "targeted_tests": test_names,
++        "command": " ".join(cmd),
++        "exit_code": exit_code,
++        "timed_out": timed_out,
++        "status": "passed" if passed else "failed",
++        "failed_tests": [t["name"] for t in parsed["failed_tests"]],
++        "failure_summary": parsed["failure_summary"][:10],
++    }
++
++
+ def _run_single_ref_test(
+     git_root: Path,
+     ref: str,
+@@ -1590,6 +1986,7 @@ def _run_single_ref_test(
+     timeout: int = 300,
+     log_dir: Path | None = None,
+     keep_dir: bool = False,
++    _retain_dir: bool = False,
+ ) -> dict[str, Any]:
+     tmp_root = Path(tempfile.gettempdir())
+     export_dir = Path(tempfile.mkdtemp(prefix=f"way2cr-test-{slugify(label, 16)}-", dir=str(tmp_root)))
+@@ -1597,6 +1994,7 @@ def _run_single_ref_test(
+     log_root.mkdir(parents=True, exist_ok=True)
+     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+     log_path = log_root / f"way2cr-test-{slugify(label, 16)}-{stamp}-{os.getpid()}.log"
++    retained = False
+ 
+     try:
+         commit_sha = _export_ref_to_dir(git_root, ref, export_dir)
+@@ -1644,9 +2042,13 @@ def _run_single_ref_test(
+         }
+         if keep_dir:
+             result["export_dir"] = str(export_dir)
++            retained = True
++        elif _retain_dir:
++            result["_export_dir"] = str(export_dir)
++            retained = True
+         return result
+     finally:
+-        if not keep_dir and export_dir.exists():
++        if not retained and export_dir.exists():
+             shutil.rmtree(export_dir, ignore_errors=True)
+ 
+ 
+@@ -1676,6 +2078,8 @@ def test_mr(
+         return resolved
+     git_root = Path(resolved["git_root_abs"])
+     log_root = Path(log_dir).expanduser() if log_dir.strip() else None
++    b_ref = base_ref.strip()
++    retain_target = bool(b_ref and not cmd.strip())
+ 
+     target_res = _run_single_ref_test(
+         git_root,
+@@ -1685,67 +2089,133 @@ def test_mr(
+         timeout=timeout,
+         log_dir=log_root,
+         keep_dir=keep_dir,
++        _retain_dir=retain_target,
+     )
++    retained_dir_raw = target_res.pop("_export_dir", "") or target_res.get("export_dir", "")
++    target_export_dir = Path(retained_dir_raw) if retained_dir_raw else None
+ 
+-    payload: dict[str, Any] = {
+-        **resolved,
+-        "target": target_res,
+-    }
++    try:
++        payload: dict[str, Any] = {
++            **resolved,
++            "target": target_res,
++        }
+ 
+-    b_ref = base_ref.strip()
+-    if not b_ref:
+-        payload["status"] = "pass" if target_res["passed"] else "fail"
+-        return payload
++        if not b_ref:
++            payload["status"] = "pass" if target_res["passed"] else "fail"
++            return payload
++
++        if target_res["passed"] and not always_run_base:
++            payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref passed"}
++            payload["comparison"] = {
++                "new_failures": [],
++                "preexisting_failures": [],
++                "fixed_in_mr": [],
++                "new_failed_tests": [],
++                "preexisting_failed_tests": [],
++                "masked_changed_packages": [],
++                "unverified_changed_packages": [],
++            }
++            payload["status"] = "pass"
++            return payload
+ 
+-    if target_res["passed"] and not always_run_base:
+-        payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref passed"}
++        base_res = _run_single_ref_test(
++            git_root,
++            b_ref,
++            label="base",
++            cmd_str=cmd,
++            timeout=timeout,
++            log_dir=log_root,
++            keep_dir=keep_dir,
++        )
++        target_fail_pkgs = set(target_res["failed_packages"])
++        base_fail_pkgs = set(base_res["failed_packages"])
++        target_fail_tests = {t["name"] for t in target_res["failed_tests"]}
++        base_fail_tests = {t["name"] for t in base_res["failed_tests"]}
++
++        new_failures = sorted(target_fail_pkgs - base_fail_pkgs)
++        preexisting_failures = sorted(target_fail_pkgs & base_fail_pkgs)
++        fixed_in_mr = sorted(base_fail_pkgs - target_fail_pkgs)
++        new_failed_tests = sorted(target_fail_tests - base_fail_tests)
++        preexisting_failed_tests = sorted(target_fail_tests & base_fail_tests)
++
++        masked_entries: list[dict[str, Any]] = []
++        unverified_changed_packages: list[str] = []
++        targeted_failed_pkgs: list[str] = []
++        targeted_failed_tests: list[str] = []
++
++        if not cmd.strip() and target_export_dir and target_export_dir.is_dir() and preexisting_failures:
++            mod_path = _read_go_module_path(target_export_dir)
++            if mod_path:
++                mb, changed_files = _diff_changed_files(git_root, b_ref, ref)
++                changed_pkg_map = _changed_go_packages(mod_path, changed_files, target_export_dir)
++                masked_pkgs = sorted(set(changed_pkg_map) & set(preexisting_failures))
++                log_file_path = Path(target_res["log_file"]) if target_res.get("log_file") else None
++                for pkg in masked_pkgs:
++                    rel_dir = "." if pkg == mod_path else pkg[len(mod_path) + 1:]
++                    test_names = _extract_changed_go_tests(
++                        git_root,
++                        mb,
++                        ref,
++                        target_export_dir,
++                        changed_pkg_map[pkg],
++                    )
++                    if test_names:
++                        rerun = _run_targeted_go_tests(
++                            target_export_dir,
++                            pkg=pkg,
++                            rel_dir=rel_dir,
++                            test_names=test_names,
++                            timeout=timeout,
++                            log_path=log_file_path,
++                        )
++                        masked_entries.append(rerun)
++                        if rerun["status"] == "failed":
++                            targeted_failed_pkgs.append(pkg)
++                            if rerun["failed_tests"]:
++                                targeted_failed_tests.extend(rerun["failed_tests"])
++                            else:
++                                targeted_failed_tests.append(f"{pkg} (targeted)")
++                    else:
++                        unverified_changed_packages.append(pkg)
++                        masked_entries.append(
++                            {
++                                "package": pkg,
++                                "rel_dir": rel_dir,
++                                "targeted_tests": [],
++                                "status": "unverified",
++                                "failure_summary": [],
++                            }
++                        )
++
++        if targeted_failed_pkgs:
++            new_failures = sorted(set(new_failures) | set(targeted_failed_pkgs))
++        if targeted_failed_tests:
++            new_failed_tests = sorted(set(new_failed_tests) | set(targeted_failed_tests))
++
++        if target_res["passed"]:
++            status = "pass"
++        elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
++            status = "new_failures"
++        elif unverified_changed_packages:
++            status = "preexisting_with_unverified_changes"
++        else:
++            status = "preexisting_only"
++
++        payload["base"] = base_res
+         payload["comparison"] = {
+-            "new_failures": [],
+-            "preexisting_failures": [],
+-            "fixed_in_mr": [],
+-            "new_failed_tests": [],
+-            "preexisting_failed_tests": [],
++            "new_failures": new_failures,
++            "preexisting_failures": preexisting_failures,
++            "fixed_in_mr": fixed_in_mr,
++            "new_failed_tests": new_failed_tests,
++            "preexisting_failed_tests": preexisting_failed_tests,
++            "masked_changed_packages": masked_entries,
++            "unverified_changed_packages": unverified_changed_packages,
+         }
+-        payload["status"] = "pass"
++        payload["status"] = status
+         return payload
+-
+-    base_res = _run_single_ref_test(
+-        git_root,
+-        b_ref,
+-        label="base",
+-        cmd_str=cmd,
+-        timeout=timeout,
+-        log_dir=log_root,
+-        keep_dir=keep_dir,
+-    )
+-    target_fail_pkgs = set(target_res["failed_packages"])
+-    base_fail_pkgs = set(base_res["failed_packages"])
+-    target_fail_tests = {t["name"] for t in target_res["failed_tests"]}
+-    base_fail_tests = {t["name"] for t in base_res["failed_tests"]}
+-
+-    new_failures = sorted(target_fail_pkgs - base_fail_pkgs)
+-    preexisting_failures = sorted(target_fail_pkgs & base_fail_pkgs)
+-    fixed_in_mr = sorted(base_fail_pkgs - target_fail_pkgs)
+-    new_failed_tests = sorted(target_fail_tests - base_fail_tests)
+-    preexisting_failed_tests = sorted(target_fail_tests & base_fail_tests)
+-
+-    if target_res["passed"]:
+-        status = "pass"
+-    elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
+-        status = "new_failures"
+-    else:
+-        status = "preexisting_only"
+-
+-    payload["base"] = base_res
+-    payload["comparison"] = {
+-        "new_failures": new_failures,
+-        "preexisting_failures": preexisting_failures,
+-        "fixed_in_mr": fixed_in_mr,
+-        "new_failed_tests": new_failed_tests,
+-        "preexisting_failed_tests": preexisting_failed_tests,
+-    }
+-    payload["status"] = status
+-    return payload
++    finally:
++        if not keep_dir and target_export_dir and target_export_dir.exists():
++            shutil.rmtree(target_export_dir, ignore_errors=True)
+ 
+ 
+ def render_test_mr_text(payload: dict[str, Any]) -> str:
+@@ -1780,6 +2250,20 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
+         base = payload.get("base") or {}
+         if base.get("log_file"):
+             lines.append(f"- 基线日志：`{base['log_file']}`")
++        masked = comp.get("masked_changed_packages") or []
++        if masked:
++            lines += ["", "### 受预存失败遮蔽的变更包", ""]
++            for item in masked:
++                st = item.get("status", "")
++                pkg_name = item.get("package", "")
++                tests = ", ".join(item.get("targeted_tests") or [])
++                if st == "passed":
++                    lines.append(f"- [passed] `{pkg_name}` 定向补跑通过：{tests}")
++                elif st == "failed":
++                    tail = f"（{'; '.join(item.get('failure_summary') or [])}）" if item.get("failure_summary") else ""
++                    lines.append(f"- [failed] `{pkg_name}` 定向补跑失败：{tests}{tail}")
++                else:
++                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败且无改动 Test* 可定向补跑，未完成验证")
+     summary = target.get("failure_summary") or []
+     if summary:
+         lines += ["", "### 失败摘要", ""]
+@@ -1856,6 +2340,15 @@ def main(argv: list[str] | None = None) -> int:
+     p_mr = sub.add_parser("parse-mr")
+     p_mr.add_argument("--url", required=True)
+ 
++    p_prep_mr = sub.add_parser("prepare-mr")
++    p_prep_mr.add_argument("--url", required=True)
++    p_prep_mr.add_argument("--repo", default="")
++    p_prep_mr.add_argument("--exclude", default="")
++    p_prep_mr.add_argument("--export-dir", default="")
++    p_prep_mr.add_argument("--skip-fetch", action="store_true")
++    p_prep_mr.add_argument("--prefs", default="")
++    p_prep_mr.add_argument("--timeout", type=int, default=30)
++
+     p_name = sub.add_parser("change-name")
+     p_name.add_argument("--repo-basename", required=True)
+     p_name.add_argument("--mode", required=True)
+@@ -1867,7 +2360,7 @@ def main(argv: list[str] | None = None) -> int:
+     p_render = sub.add_parser("render")
+     p_render.add_argument("--result-json", "--ocr-json", dest="result_json", required=True)
+     p_render.add_argument("--meta-json", required=True)
+-    p_render.add_argument("--format", default="summary", choices=["summary", "full"])
++    p_render.add_argument("--format", default="summary", choices=["summary", "full", "comment"])
+     p_render.add_argument("--output", default="")
+     p_render.add_argument("--raw-markdown", action="store_true")
+ 
+@@ -1959,6 +2452,20 @@ def main(argv: list[str] | None = None) -> int:
+                 return emit({"ok": True, "prefs_path": str(ppath), "data": updated})
+         if args.cmd == "parse-mr":
+             return emit({"ok": True, **parse_mr_url(args.url)})
++        if args.cmd == "prepare-mr":
++            payload = prepare_mr(
++                root,
++                args.url,
++                repo=args.repo,
++                exclude=args.exclude,
++                export_dir=args.export_dir,
++                skip_fetch=args.skip_fetch,
++                prefs_path=default_prefs_path(args.prefs),
++                timeout=args.timeout,
++            )
++            if payload.get("ambiguous"):
++                return emit({"ok": False, **payload}, 1)
++            return emit({"ok": True, **payload})
+         if args.cmd == "change-name":
+             name = change_name(
+                 repo_basename=args.repo_basename,
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index 5607450..c12a001 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -656,6 +656,247 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         self.assertFalse(payload["ok"])
+         self.assertIn("failed to read JSON", payload["error"])
+ 
++    def test_render_comment_format_and_title_dedup(self) -> None:
++        meta = {
++            "repo": "group/service",
++            "mode": "range",
++            "change_name": "service-mr-12",
++            "branch": "feat-x",
++            "default_branch": "main",
++            "from": "origin/main",
++            "to": "refs/code-review/mr-12",
++            "mr_url": "https://gitlab.example.invalid/group/service/-/merge_requests/12",
++        }
++        res = {
++            "engine": "builtin",
++            "status": "complete",
++            "session_id": "builtin-20261218",
++            "llm": {"provider": "session", "model": "current-session"},
++            "summary": {"files_reviewed": 3, "comments": 2},
++            "comments": [
++                {
++                    "path": "pkg/a.go",
++                    "start_line": 10,
++                    "end_line": 15,
++                    "priority": "P1",
++                    "title": "显式标题不重复",
++                    "content": "详细说明与触发路径",
++                },
++                {
++                    "path": "pkg/b.go",
++                    "start_line": 20,
++                    "end_line": 25,
++                    "priority": "P2",
++                    "content": "多行首行标题\n\n这里是具体原因与影响。",
++                },
++            ],
++        }
++        summary_out = rc.render_result(res, meta, fmt="summary")["output"]
++        full_out = rc.render_result(res, meta, fmt="full")["output"]
++        comment_out = rc.render_result(res, meta, fmt="comment")["output"]
++
++        self.assertIn("[P1] 显式标题不重复 — `pkg/a.go:10-15`", summary_out)
++        self.assertIn("[P2] 多行首行标题 — `pkg/b.go:20-25`", summary_out)
++
++        self.assertTrue(full_out.startswith("---\n"))
++        self.assertFalse(comment_out.startswith("---\n"))
++        self.assertTrue(comment_out.startswith("# Code Review · service-mr-12\n"))
++        self.assertNotIn("elapsed=?", full_out)
++        self.assertNotIn("elapsed=?", comment_out)
++        self.assertEqual(comment_out.count("多行首行标题"), 1)
++        self.assertIn("这里是具体原因与影响。", comment_out)
++        self.assertEqual(comment_out.count("显式标题不重复"), 1)
++        self.assertIn("详细说明与触发路径", comment_out)
++
++        res_path = self.tmp / "comment-res.json"
++        meta_path = self.tmp / "comment-meta.json"
++        out_path = self.tmp / "comment-out.md"
++        res_path.write_text(json.dumps(res), encoding="utf-8")
++        meta_path.write_text(json.dumps(meta), encoding="utf-8")
++        proc = subprocess.run(
++            [
++                sys.executable,
++                str(SCRIPT),
++                "render",
++                "--result-json",
++                str(res_path),
++                "--meta-json",
++                str(meta_path),
++                "--format",
++                "comment",
++                "--output",
++                str(out_path),
++            ],
++            capture_output=True,
++            text=True,
++            check=True,
++        )
++        self.assertTrue(json.loads(proc.stdout)["ok"])
++        written_comment = out_path.read_text(encoding="utf-8")
++        self.assertFalse(written_comment.startswith("---\n"))
++        self.assertEqual(written_comment.count("多行首行标题"), 1)
++
++        gl_raw = "Title\nBody\n--------------------------------------------\nDiscussions\n--------------------------------------------\nThread A\n"
++        self.assertEqual(rc._extract_gitlab_discussions(gl_raw), "Thread A")
++
++    def test_prepare_mr_updates_remote_tracking_ref_and_exports_snapshot(self) -> None:
++        ws = self.tmp / "prepws"
++        bare = self.tmp / "origin.git"
++        bare.mkdir(parents=True)
++        self._git(bare, "init", "--bare")
++
++        seed = self.tmp / "seed"
++        seed.mkdir(parents=True)
++        self._git(seed, "init")
++        self._git(seed, "config", "user.email", "test@example.invalid")
++        self._git(seed, "config", "user.name", "tester")
++        (seed / "keep.txt").write_text("v1\n", encoding="utf-8")
++        (seed / "obsolete.txt").write_text("old\n", encoding="utf-8")
++        self._git(seed, "add", ".")
++        self._git(seed, "commit", "-m", "v1")
++        self._git(seed, "branch", "-M", "main")
++        self._git(seed, "remote", "add", "origin", str(bare))
++        self._git(seed, "push", "origin", "main")
++
++        # Clone into ws/codes/svc while origin/main is at v1
++        local = ws / "codes" / "svc"
++        local.parent.mkdir(parents=True)
++        self._git(ws, "clone", str(bare), str(local))
++        self._git(local, "config", "user.email", "test@example.invalid")
++        self._git(local, "config", "user.name", "tester")
++        stale_main_sha = self._git(local, "rev-parse", "origin/main")
++
++        # Advance remote main to v2 so local origin/main becomes stale
++        (seed / "base_v2.txt").write_text("base v2\n", encoding="utf-8")
++        self._git(seed, "add", "base_v2.txt")
++        self._git(seed, "commit", "-m", "v2 on main")
++        self._git(seed, "push", "origin", "main")
++        fresh_main_sha = self._git(seed, "rev-parse", "HEAD")
++        self.assertNotEqual(stale_main_sha, fresh_main_sha)
++
++        # Create MR branch on top of v2 and push to refs/merge-requests/43/head
++        self._git(seed, "checkout", "-b", "feat/mr-43")
++        (seed / "keep.txt").write_text("v1\nmr change\n", encoding="utf-8")
++        (seed / "added.go").write_text("package svc\n", encoding="utf-8")
++        (seed / "obsolete.txt").unlink()
++        self._git(seed, "add", "-A")
++        self._git(seed, "commit", "-m", "mr 43 work")
++        mr_head_sha = self._git(seed, "rev-parse", "HEAD")
++        self._git(seed, "push", "origin", "HEAD:refs/merge-requests/43/head")
++
++        # Keep local repo origin pointing at bare, verify origin check via mocked _origin_url
++        mr_url = "https://gitlab.example.invalid/group/svc/-/merge_requests/43/diffs"
++        fake_meta = {
++            "title": "Demo MR 43",
++            "state": "opened",
++            "author": "alice",
++            "source_branch": "feat/mr-43",
++            "target_branch": "main",
++            "web_url": "https://gitlab.example.invalid/group/svc/-/merge_requests/43",
++            "description": "Summary text",
++            "discussions": "Thread 1",
++            "base_sha": fresh_main_sha,
++            "head_sha": mr_head_sha,
++        }
++        export_dir = self.tmp / "mr-snapshot"
++        prefs_path = self.tmp / "prefs.json"
++
++        with mock.patch.object(rc, "_origin_url", return_value="git@gitlab.example.invalid:group/svc.git"), mock.patch.object(
++            rc, "_fetch_mr_metadata", return_value=fake_meta
++        ), mock.patch("shutil.which", return_value=None):
++            prep = rc.prepare_mr(ws, mr_url, export_dir=str(export_dir), prefs_path=prefs_path)
++
++        # Local origin/main MUST be updated from stale v1 to fresh v2, so base_v2.txt is NOT in diff
++        self.assertEqual(prep["refs"]["from_sha"], fresh_main_sha)
++        self.assertEqual(prep["refs"]["to_sha"], mr_head_sha)
++        self.assertEqual(prep["refs"]["merge_base"], fresh_main_sha)
++        self.assertEqual(self._git(local, "rev-parse", "origin/main"), fresh_main_sha)
++        self.assertEqual(self._git(local, "rev-parse", "HEAD"), stale_main_sha)
++        self.assertEqual(self._git(local, "status", "--porcelain"), "")
++
++        rev_paths = {f["path"] for f in prep["preview"]["reviewable_files"]}
++        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt"})
++        self.assertNotIn("base_v2.txt", rev_paths)
++
++        snap = prep["snapshot"]
++        self.assertTrue(Path(snap["diff_patch"]).is_file())
++        self.assertIn("mr change", Path(snap["diff_patch"]).read_text(encoding="utf-8"))
++        self.assertEqual(sorted(snap["exported_files"]), ["added.go", "keep.txt"])
++        self.assertTrue((Path(snap["files_dir"]) / "keep.txt").is_file())
++        self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
++        self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
++
++    def test_test_mr_masked_changed_go_package_targeted_rerun_and_unverified(self) -> None:
++        ws = self.tmp / "maskedws"
++        repo = ws / "codes" / "gosvc"
++        repo.mkdir(parents=True)
++        self._git(repo, "init")
++        self._git(repo, "config", "user.email", "test@example.invalid")
++        self._git(repo, "config", "user.name", "tester")
++        (repo / "go.mod").write_text("module example.invalid/gosvc\n\ngo 1.21\n", encoding="utf-8")
++        (repo / "ext").mkdir()
++        (repo / "ext" / "logic.go").write_text("package ext\nfunc Add(a, b int) int { return a + b }\n", encoding="utf-8")
++        # Alphabetically first test calls os.Exit(1), aborting the whole package before later tests run
++        (repo / "ext" / "a_preexisting_test.go").write_text(
++            'package ext\nimport (\n\t"os"\n\t"testing"\n)\nfunc TestAAbort(t *testing.T) { os.Exit(1) }\n',
++            encoding="utf-8",
++        )
++        self._git(repo, "add", ".")
++        self._git(repo, "commit", "-m", "base with os.Exit")
++        self._git(repo, "branch", "-M", "main")
++        base_sha = self._git(repo, "rev-parse", "HEAD")
++
++        # Case 1: MR adds a PASSING test in the masked package
++        self._git(repo, "checkout", "-b", "mr-masked-pass")
++        (repo / "ext" / "z_new_test.go").write_text(
++            'package ext\nimport "testing"\nfunc TestZNewPass(t *testing.T) { if Add(1, 2) != 3 { t.Fatal("bad") } }\n',
++            encoding="utf-8",
++        )
++        self._git(repo, "add", "ext")
++        self._git(repo, "commit", "-m", "add passing test in masked pkg")
++        mr_pass_sha = self._git(repo, "rev-parse", "HEAD")
++
++        # Case 2: MR adds a FAILING test in the masked package (hidden from full `go test ./...` by os.Exit)
++        self._git(repo, "checkout", "main")
++        self._git(repo, "checkout", "-b", "mr-masked-fail")
++        (repo / "ext" / "z_new_test.go").write_text(
++            'package ext\nimport "testing"\nfunc TestZNewFail(t *testing.T) { t.Fatal("real regression") }\n',
++            encoding="utf-8",
++        )
++        self._git(repo, "add", "ext")
++        self._git(repo, "commit", "-m", "add failing test in masked pkg")
++        mr_fail_sha = self._git(repo, "rev-parse", "HEAD")
++
++        # Case 3: MR edits only production code in masked package without touching any *_test.go
++        self._git(repo, "checkout", "main")
++        self._git(repo, "checkout", "-b", "mr-masked-unverified")
++        (repo / "ext" / "logic.go").write_text("package ext\nfunc Add(a, b int) int { return a + b + 0 }\n", encoding="utf-8")
++        self._git(repo, "add", "ext")
++        self._git(repo, "commit", "-m", "prod only edit in masked pkg")
++        mr_unverified_sha = self._git(repo, "rev-parse", "HEAD")
++        self._git(repo, "checkout", "main")
++
++        log_dir = self.tmp / "masked-logs"
++
++        res_pass = rc.test_mr(ws, "gosvc", ref=mr_pass_sha, base_ref=base_sha, log_dir=str(log_dir))
++        self.assertEqual(res_pass["status"], "preexisting_only")
++        masked_pass = res_pass["comparison"]["masked_changed_packages"]
++        self.assertEqual(len(masked_pass), 1)
++        self.assertEqual(masked_pass[0]["status"], "passed")
++        self.assertEqual(masked_pass[0]["targeted_tests"], ["TestZNewPass"])
++        self.assertIn("定向补跑通过：TestZNewPass", rc.render_test_mr_text(res_pass))
++
++        res_fail = rc.test_mr(ws, "gosvc", ref=mr_fail_sha, base_ref=base_sha, log_dir=str(log_dir))
++        self.assertEqual(res_fail["status"], "new_failures")
++        self.assertIn("TestZNewFail", res_fail["comparison"]["new_failed_tests"])
++        self.assertIn("example.invalid/gosvc/ext", res_fail["comparison"]["new_failures"])
++        self.assertIn("定向补跑失败：TestZNewFail", rc.render_test_mr_text(res_fail))
++
++        res_unverified = rc.test_mr(ws, "gosvc", ref=mr_unverified_sha, base_ref=base_sha, log_dir=str(log_dir))
++        self.assertEqual(res_unverified["status"], "preexisting_with_unverified_changes")
++        self.assertEqual(res_unverified["comparison"]["unverified_changed_packages"], ["example.invalid/gosvc/ext"])
++        self.assertIn("未完成验证", rc.render_test_mr_text(res_unverified))
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index cd09775..baec4c8 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -84,9 +84,12 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("依赖发布卫生", BUILTIN)
+         self.assertIn("pre-release", BUILTIN)
+         self.assertIn("save=no", BUILTIN)
++        self.assertIn("--format comment", BUILTIN)
+         self.assertIn("--format full", BUILTIN)
+         self.assertIn("--output /tmp/way2cr-comment.md", BUILTIN)
+         self.assertIn("--raw-markdown", BUILTIN)
++        self.assertIn('"title":', BUILTIN)
++        self.assertIn("prepare-mr --export-dir", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
+     def test_builtin_review_speed_budget(self) -> None:
+@@ -135,8 +138,16 @@ class OcrAndDelegateTest(unittest.TestCase):
+ class FetchOnlyAndArtifactTest(unittest.TestCase):
+     def test_mr_fetch_only(self) -> None:
+         self.assertIn("**只 fetch，不 checkout、不 stash**", MR)
++        self.assertIn("prepare-mr", SKILL)
++        self.assertIn("prepare-mr", MR)
++        self.assertIn("+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>", MR)
+         self.assertIn("+merge-requests/<iid>/head:refs/code-review/mr-<iid>", MR)
+         self.assertIn("+pull/<iid>/head:refs/code-review/pr-<iid>", MR)
++        self.assertIn("--format comment", SKILL)
++        self.assertIn("--format comment", MR)
++        self.assertIn("--default-engine <engine>", MR)
++        self.assertNotIn("--set-default-engine <engine>", MR)
++        self.assertIn("preexisting_with_unverified_changes", MR)
+         self.assertIn("glab mr view <iid> --repo", MR)
+         self.assertIn(" -c", MR)
+         self.assertIn("gh pr view", MR)

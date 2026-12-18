@@ -31,7 +31,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
 # 直接读取文件内容
 ```
 
-大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
+大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。MR 模式下若只读 subagent 无 shell/git 执行权限，直接传入 `reviewctl prepare-mr --export-dir <dir>` 导出的 `diff.patch` 与 `files/` 只读快照，审完清理该临时目录。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
 
 ## 4. 跨文件核验与论据证伪（强制步骤）
 
@@ -74,7 +74,8 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
       "end_line": 15,
       "priority": "P1",
       "category": "bug",
-      "content": "问题描述与触发条件",
+      "title": "一句话问题标题（可选，避免 summary 截断）",
+      "content": "问题描述、触发条件与源码依据",
       "existing_code": "原代码片段",
       "suggestion_code": "建议改法"
     }
@@ -95,4 +96,4 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
 
 返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
 
-- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `python3 <skill-root>/scripts/reviewctl.py render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format full --output /tmp/way2cr-comment.md`（或 `--raw-markdown` 输出纯 Markdown 正文，严禁直接重定向默认 JSON 输出），经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。
+- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `python3 <skill-root>/scripts/reviewctl.py render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format comment --output /tmp/way2cr-comment.md`（省略 frontmatter；需要归档完整格式时用 `--format full`，或 `--raw-markdown` 输出纯 Markdown 正文，严禁直接重定向默认 JSON 输出），经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。

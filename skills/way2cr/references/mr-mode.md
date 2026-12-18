@@ -2,6 +2,19 @@
 
 入口与门禁在 SKILL.md「四步流程」；本文件是步骤细则。
 
+## 推荐入口：一键准备 `prepare-mr`
+
+优先用单条命令串联解析、主仓定位与 `origin` 校验、`glab`/`gh` 拉元信息与讨论、显式 refspec fetch、`preview` 与 `probe`（需给无 shell 只读 subagent 供稿时追加 `--export-dir <dir>` 导出 `diff.patch` 与 MR HEAD 变更文件）：
+
+```bash
+python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> prepare-mr \
+  --url "<url>" [--export-dir /tmp/way2cr-mr-<iid>]
+```
+
+仅在 `prepare-mr` 不可用或需分步排查时按下方 1–6 逐项执行。
+
+## 分步细则与后续步骤
+
 1. `reviewctl parse-mr --url <url>` → `kind` / `host` / `project` / `iid` / `repo_hint`
 2. 用 `repo_hint`（或 URL 里的 project）调 `reviewctl resolve-repo <repo_hint> --mr-url <url>`（或传 `--project <project>`）定位本地仓：优先选择 `codes/` 下的主仓（非 linked worktree），并严格校验 `origin` URL 与目标项目一致；`origin` 不匹配直接报错，无法唯一确定时列出候选由用户选择。
 3. 取源/目标分支与既有讨论（环境已注入 `GITLAB_TOKEN` 时直接执行 `glab`，缺失凭据时另行处理，严禁将 token 写入参数、日志或产物）：
@@ -11,13 +24,17 @@
    - GitHub 既有讨论：`gh pr view <iid> --repo <project> --comments`
    - 审查时对照既有讨论，避免重复报告已回复或已关闭的问题；若在最新 commit 仍未修复，则引用原讨论说明。
    - 同时从 MR/PR 描述、Review Guide 与关键注释中提取**兜底声明与前提假设**清单，交由审查引擎在源码中逐条证伪，不直接采信文字描述。
-4. **只 fetch，不 checkout、不 stash**（单次强制 refspec 避免 force-push/rebase 后复审报错并减少一次网络往返）：
+4. **只 fetch，不 checkout、不 stash**（显式更新远端跟踪分支避免本地 `origin/<target_branch>` 陈旧，并强制覆盖 `refs/code-review/*` 兼容 force-push/rebase）：
 
 ```bash
 # GitLab
-git -C <git_root_abs> fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"
+git -C <git_root_abs> fetch origin \
+  "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" \
+  "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"
 # GitHub
-git -C <git_root_abs> fetch origin <target_branch> "+pull/<iid>/head:refs/code-review/pr-<iid>"
+git -C <git_root_abs> fetch origin \
+  "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" \
+  "+pull/<iid>/head:refs/code-review/pr-<iid>"
 ```
 
 5. 审查范围：`--from origin/<target_branch> --to refs/code-review/mr-<iid>`（GitHub 用 `pr-<iid>`）。
@@ -39,11 +56,12 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
    ```
    - 在 `/tmp` 临时目录导出 ref（不动目标仓工作区），自动复用目标仓本地未被跟踪的 `go.sum`；
    - 非 Go 仓库需显式传 `--cmd "<测试命令>"`（`test-mr` 仅自动推断 `go.mod`）。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；传 `--base-ref` 自动区分新增失败与预存失败。
+   - 若 Go 变更包同时落入预存失败（如前序测试 `os.Exit` 中断全包），`test-mr` 会自动提取 diff 涉及的 `Test*` 定向补跑：补跑失败升格为 `new_failures`，无变更测试可补跑时标注 `unverified`（`preexisting_with_unverified_changes`），避免误判通过。
 9. **发布评论细则**（经 `SKILL.md` 评论确认门并核对目标 URL/IID 后执行）：
-   - 先用纯 Markdown 模式生成评论文件（严禁重定向默认 JSON 输出）：
+   - 先用评论专用纯 Markdown 模式生成评论文件（省略归档用 YAML frontmatter 并对重复标题行去重，严禁重定向默认 JSON 输出）：
      ```bash
      python3 <skill-root>/scripts/reviewctl.py render \
-       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format full --output /tmp/way2cr-comment.md
+       --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format comment --output /tmp/way2cr-comment.md
      ```
    - GitLab（stdin 重定向传正文，默认 `--resolvable=false` 避免总览评论误阻断「All threads must be resolved」合并门；若用户需要阻断合并再切 `--resolvable=true`）：
      ```bash
@@ -53,9 +71,9 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
      ```bash
      gh pr comment <iid> --repo <project> --body-file /tmp/way2cr-comment.md
      ```
-   - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件。
+   - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-comment.md` 等 `/tmp/way2cr-*` 临时文件（含 `--export-dir` 快照目录）。
 
 ## 附录：`--meta-json` 字段与 `prefs set` 选项
 
 - `render` / `write` 必填的 `--meta-json` 常用字段：`repo`（仓库名）、`mode`（`uncommitted` / `default-branch` / `commit` / `range`）、`change_name`、`branch`、`default_branch`；按模式补 `from` / `to`、`commit`、`mr_url` / `mr_iid` / `title`、`engine` / `provider` / `model`、`guidelines[]`。
-- 偏好保存：`reviewctl prefs set --engine <claude|codex|ocr> --model <model> [--set-default-engine <engine>] [--persist-default yes|no]`。
+- 偏好保存：`reviewctl prefs set [--engine <claude|codex|ocr> --model <model>] [--default-engine <engine>] [--persist-default yes|no]`。

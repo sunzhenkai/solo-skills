@@ -78,7 +78,7 @@ cases:
     given: 用户给了 GitLab MR 或 GitHub PR URL
     expect:
       must:
-        - 用单次强制 refspec `git fetch origin <target_branch> "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"`（GitHub 用 `"+pull/<iid>/head:refs/code-review/pr-<iid>"`）并拉取既有讨论
+        - 优先用 `reviewctl prepare-mr --url <url>` 一键准备，或以显式远端跟踪 refspec `git fetch origin "+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>" "+merge-requests/<iid>/head:refs/code-review/mr-<iid>"`（GitHub 用 `"+pull/<iid>/head:refs/code-review/pr-<iid>"`）同步基线并拉取既有讨论
         - 审查范围 origin/<target_branch>..refs/code-review/*；若用 codex 则走只读 codex exec
       must_not:
         - checkout / stash / reset 目标仓库
@@ -126,7 +126,7 @@ cases:
     given: MR/PR 模式且报告已生成
     expect:
       must:
-        - 使用 reviewctl render --format full --output /tmp/way2cr-comment.md 生成纯 Markdown 评论文件
+        - 使用 reviewctl render --format comment --output /tmp/way2cr-comment.md 生成无 frontmatter 的纯 Markdown 评论文件
         - 先询问用户是否将完整报告发布为评论，并核对目标 URL/IID
         - 用户明确确认后才调用 glab mr note create ... --resolvable=false < /tmp/way2cr-comment.md / gh pr comment
       must_not:
@@ -154,7 +154,7 @@ cases:
     expect:
       must:
         - 使用 reviewctl test-mr 在 /tmp 导出 ref 并自动复用本地 go.sum
-        - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比
+        - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
       must_not:
         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
 

@@ -1156,11 +1156,27 @@ def _line_ref(comment: dict[str, Any]) -> str:
 
 
 def _title(comment: dict[str, Any]) -> str:
+    explicit = str(comment.get("title") or "").strip().splitlines()
+    if explicit:
+        first = explicit[0].strip()
+        return first[:120] + ("…" if len(first) > 120 else "")
     content = (comment.get("content") or "").strip().splitlines()
     if not content:
         return "Untitled finding"
     first = content[0].strip()
     return first[:120] + ("…" if len(first) > 120 else "")
+
+
+def _finding_body(comment: dict[str, Any], heading: str) -> str:
+    raw = str(comment.get("content") or "").strip()
+    if not raw:
+        return ""
+    lines = raw.splitlines()
+    if lines and lines[0].strip() == heading:
+        rest = "\n".join(lines[1:]).lstrip("\n")
+        if rest:
+            return rest
+    return raw
 
 
 def normalize_comments(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1197,28 +1213,38 @@ def _extract_engine_llm(meta: dict[str, Any], result: dict[str, Any]) -> tuple[s
     return engine, provider, model
 
 
-def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dict[str, Any]]) -> str:
+def render_full(
+    meta: dict[str, Any],
+    result: dict[str, Any],
+    comments: list[dict[str, Any]],
+    *,
+    for_comment: bool = False,
+) -> str:
     tally = counts(comments)
     tally_line = " / ".join(f"{k}={tally[k]}" for k in PRIORITY_ORDER if tally[k] or k in ("P0", "P1", "P2", "P3"))
     engine, provider, model = _extract_engine_llm(meta, result)
-    lines = [
-        "---",
-        f"repo: {meta.get('repo', '')}",
-        f"mode: {meta.get('mode', '')}",
-        f"date: {meta.get('date', '')}",
-        f"change_name: {meta.get('change_name', '')}",
-        f"branch: {meta.get('branch', '')}",
-        f"commit: {meta.get('commit', '')}",
-        f"from: {meta.get('from', '')}",
-        f"to: {meta.get('to', '')}",
-        f"mr: {meta.get('mr_url', '')}",
-        f"engine: {engine}",
-        f"provider: {provider}",
-        f"model: {model}",
-        f"session_id: {result.get('session_id', '')}",
-        f"status: {result.get('status', '')}",
-        "---",
-        "",
+    lines: list[str] = []
+    if not for_comment:
+        lines += [
+            "---",
+            f"repo: {meta.get('repo', '')}",
+            f"mode: {meta.get('mode', '')}",
+            f"date: {meta.get('date', '')}",
+            f"change_name: {meta.get('change_name', '')}",
+            f"branch: {meta.get('branch', '')}",
+            f"commit: {meta.get('commit', '')}",
+            f"from: {meta.get('from', '')}",
+            f"to: {meta.get('to', '')}",
+            f"mr: {meta.get('mr_url', '')}",
+            f"engine: {engine}",
+            f"provider: {provider}",
+            f"model: {model}",
+            f"session_id: {result.get('session_id', '')}",
+            f"status: {result.get('status', '')}",
+            "---",
+            "",
+        ]
+    lines += [
         f"# Code Review · {meta.get('change_name', '')}",
         "",
         "## Meta",
@@ -1235,10 +1261,15 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
         lines.append(f"- 引擎：`{engine}`")
     summary = result.get("summary") or {}
     if summary:
-        lines.append(
-            f"- 扫描：files={summary.get('files_reviewed', '?')} comments={summary.get('comments', len(comments))} "
-            f"elapsed={summary.get('elapsed', '?')} session=`{result.get('session_id', '')}`"
-        )
+        scan_parts = [
+            f"files={summary.get('files_reviewed', '?')}",
+            f"comments={summary.get('comments', len(comments))}",
+        ]
+        if summary.get("elapsed"):
+            scan_parts.append(f"elapsed={summary['elapsed']}")
+        if result.get("session_id"):
+            scan_parts.append(f"session=`{result.get('session_id', '')}`")
+        lines.append(f"- 扫描：{' '.join(scan_parts)}")
     if provider and model:
         lines.append(f"- LLM：`{provider}` / `{model}`")
     elif provider or model:
@@ -1258,15 +1289,17 @@ def render_full(meta: dict[str, Any], result: dict[str, Any], comments: list[dic
                 continue
             lines += [f"### {pri}", ""]
             for i, comment in enumerate(group, 1):
+                heading = _title(comment)
+                body = _finding_body(comment, heading)
                 lines += [
-                    f"#### {i}. {_title(comment)}",
+                    f"#### {i}. {heading}",
                     "",
                     f"- 位置：`{_line_ref(comment)}`",
                     f"- 优先级：{pri}",
                     "",
-                    comment.get("content") or "",
-                    "",
                 ]
+                if body:
+                    lines += [body, ""]
                 if comment.get("existing_code"):
                     lines += ["**现有代码**", "", "```", str(comment["existing_code"]).rstrip(), "```", ""]
                 if comment.get("suggestion_code"):
@@ -1377,8 +1410,10 @@ def render_result(result: dict[str, Any], meta: dict[str, Any], fmt: str = "summ
     )
     merged_meta = {**meta, "date": day, "change_name": name}
     tally = counts(comments)
-    if fmt == "full":
-        output = render_full(merged_meta, result, comments)
+    if fmt == "comment":
+        output = render_full(merged_meta, result, comments, for_comment=True)
+    elif fmt == "full":
+        output = render_full(merged_meta, result, comments, for_comment=False)
     else:
         output = render_summary(merged_meta, comments, "", result)
     return {
@@ -1447,6 +1482,20 @@ def write_review(
     return payload
 
 
+def _extract_tar_safely(tar_bytes: bytes, dest_dir: Path) -> None:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_resolved = dest_dir.resolve()
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
+        for member in tf.getmembers():
+            member_path = (dest_resolved / member.name).resolve()
+            if not (member_path == dest_resolved or dest_resolved in member_path.parents):
+                raise ReviewError(f"unsafe archive member path: {member.name}")
+        if sys.version_info >= (3, 12):
+            tf.extractall(dest_resolved, filter="data")
+        else:
+            tf.extractall(dest_resolved)
+
+
 def _export_ref_to_dir(git_root: Path, ref: str, dest_dir: Path) -> str:
     target_ref = ref.strip()
     if not target_ref:
@@ -1462,18 +1511,228 @@ def _export_ref_to_dir(git_root: Path, ref: str, dest_dir: Path) -> str:
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise ReviewError(f"git archive {target_ref} failed: {err}")
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest_resolved = dest_dir.resolve()
-    with tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:") as tf:
-        for member in tf.getmembers():
-            member_path = (dest_resolved / member.name).resolve()
-            if not (member_path == dest_resolved or dest_resolved in member_path.parents):
-                raise ReviewError(f"unsafe archive member path: {member.name}")
-        if sys.version_info >= (3, 12):
-            tf.extractall(dest_resolved, filter="data")
-        else:
-            tf.extractall(dest_resolved)
+    _extract_tar_safely(proc.stdout, dest_dir)
     return commit_sha
+
+
+def _mr_fetch_refspecs(kind: str, iid: int, target_branch: str) -> tuple[str, str, str]:
+    target = target_branch.strip()
+    if not target:
+        raise ReviewError("target_branch is empty")
+    if kind == "gitlab":
+        ref_name = f"refs/code-review/mr-{iid}"
+        head_spec = f"+merge-requests/{iid}/head:{ref_name}"
+    elif kind == "github":
+        ref_name = f"refs/code-review/pr-{iid}"
+        head_spec = f"+pull/{iid}/head:{ref_name}"
+    else:
+        raise ReviewError(f"unsupported MR kind: {kind}")
+    remote_spec = f"+refs/heads/{target}:refs/remotes/origin/{target}"
+    return ref_name, remote_spec, head_spec
+
+
+def _extract_gitlab_discussions(text: str) -> str:
+    m = re.search(r"(?m)^-{4,}\s*\nDiscussions\s*\n-{4,}\s*\n?", text)
+    body = text[m.end():].strip() if m else text.strip()
+    if len(body) > 120_000:
+        return body[:120_000] + "\n...[truncated]"
+    return body
+
+
+def _run_cli_checked(cmd: list[str], *, timeout: int = 30) -> str:
+    cli = cmd[0]
+    if not shutil.which(cli):
+        raise ReviewError(f"{cli} CLI not found in PATH")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise ReviewError(f"{cli} timed out after {timeout}s") from exc
+    except OSError as exc:
+        raise ReviewError(f"failed to run {cli}: {exc}") from exc
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise ReviewError(f"{cli} failed ({proc.returncode}): {err[:400]}")
+    return proc.stdout or ""
+
+
+def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
+    kind = parsed["kind"]
+    iid = str(parsed["iid"])
+    host = parsed["host"]
+    project = parsed["project"]
+    if kind == "gitlab":
+        repo_arg = f"https://{host}/{project}"
+        raw_json = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-F", "json"], timeout=timeout)
+        try:
+            data = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ReviewError(f"failed to parse glab mr view JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ReviewError("unexpected glab mr view payload")
+        raw_comments = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-c"], timeout=timeout)
+        diff_refs = data.get("diff_refs") if isinstance(data.get("diff_refs"), dict) else {}
+        author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
+        target_branch = str(data.get("target_branch") or "").strip()
+        if not target_branch:
+            raise ReviewError("could not determine target_branch from GitLab MR metadata")
+        return {
+            "title": str(data.get("title") or "").strip(),
+            "state": str(data.get("state") or "").strip(),
+            "author": str(author_obj.get("username") or author_obj.get("name") or "").strip(),
+            "source_branch": str(data.get("source_branch") or "").strip(),
+            "target_branch": target_branch,
+            "web_url": str(data.get("web_url") or parsed["url"]).strip(),
+            "description": str(data.get("description") or "").strip(),
+            "discussions": _extract_gitlab_discussions(raw_comments),
+            "base_sha": str(diff_refs.get("base_sha") or "").strip(),
+            "head_sha": str(diff_refs.get("head_sha") or data.get("sha") or "").strip(),
+        }
+    if kind == "github":
+        repo_arg = project if host.lower() == "github.com" else f"https://{host}/{project}"
+        raw_json = _run_cli_checked(
+            [
+                "gh",
+                "pr",
+                "view",
+                iid,
+                "--repo",
+                repo_arg,
+                "--json",
+                "baseRefName,headRefName,title,body,state,url,author",
+            ],
+            timeout=timeout,
+        )
+        try:
+            data = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise ReviewError(f"failed to parse gh pr view JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ReviewError("unexpected gh pr view payload")
+        raw_comments = _run_cli_checked(["gh", "pr", "view", iid, "--repo", repo_arg, "--comments"], timeout=timeout)
+        author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
+        target_branch = str(data.get("baseRefName") or "").strip()
+        if not target_branch:
+            raise ReviewError("could not determine baseRefName from GitHub PR metadata")
+        discussions = raw_comments.strip()
+        if len(discussions) > 120_000:
+            discussions = discussions[:120_000] + "\n...[truncated]"
+        return {
+            "title": str(data.get("title") or "").strip(),
+            "state": str(data.get("state") or "").strip(),
+            "author": str(author_obj.get("login") or author_obj.get("name") or "").strip(),
+            "source_branch": str(data.get("headRefName") or "").strip(),
+            "target_branch": target_branch,
+            "web_url": str(data.get("url") or parsed["url"]).strip(),
+            "description": str(data.get("body") or "").strip(),
+            "discussions": discussions,
+            "base_sha": "",
+            "head_sha": "",
+        }
+    raise ReviewError(f"unsupported MR kind: {kind}")
+
+
+def _export_review_snapshot(
+    git_root: Path,
+    merge_base: str,
+    to_ref: str,
+    reviewable_files: list[dict[str, Any]],
+    export_dir: Path,
+) -> dict[str, Any]:
+    root_out = export_dir.expanduser().resolve()
+    root_out.mkdir(parents=True, exist_ok=True)
+    diff_path = root_out / "diff.patch"
+    diff_text = git(["diff", *GIT_DIFF_ARGS, f"{merge_base}..{to_ref}"], git_root, check=True, no_pager=True)
+    if diff_text and not diff_text.endswith("\n"):
+        diff_text += "\n"
+    diff_path.write_text(diff_text, encoding="utf-8")
+
+    files_dir = root_out / "files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+    export_paths = [str(f["path"]) for f in reviewable_files if f.get("path") and f.get("status") != "D"]
+    if export_paths:
+        proc = subprocess.run(
+            ["git", "-C", str(git_root), "archive", "--format=tar", to_ref, "--", *export_paths],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise ReviewError(f"git archive {to_ref} failed: {err}")
+        _extract_tar_safely(proc.stdout, files_dir)
+    return {
+        "dir": str(root_out),
+        "diff_patch": str(diff_path),
+        "files_dir": str(files_dir),
+        "exported_files": export_paths,
+    }
+
+
+def prepare_mr(
+    work_root: Path,
+    url: str,
+    *,
+    repo: str = "",
+    exclude: str = "",
+    export_dir: str = "",
+    skip_fetch: bool = False,
+    prefs_path: Path | None = None,
+    timeout: int = 30,
+) -> dict[str, Any]:
+    parsed = parse_mr_url(url)
+    resolved = resolve_repo(
+        work_root,
+        repo.strip() or parsed["repo_hint"],
+        mr_url=url,
+    )
+    if resolved.get("ambiguous"):
+        return {"mr": parsed, **resolved}
+    git_root = Path(resolved["git_root_abs"])
+    mr_meta = _fetch_mr_metadata(parsed, timeout=timeout)
+    ref_name, remote_spec, head_spec = _mr_fetch_refspecs(
+        parsed["kind"],
+        parsed["iid"],
+        mr_meta["target_branch"],
+    )
+    if not skip_fetch:
+        git(["fetch", "origin", remote_spec, head_spec], git_root, check=True)
+
+    from_ref = f"origin/{mr_meta['target_branch']}"
+    preview = preview_changes(
+        work_root,
+        str(git_root),
+        mode="range",
+        from_ref=from_ref,
+        to_ref=ref_name,
+        exclude=exclude,
+    )
+    from_sha = git(["rev-parse", "--verify", "--quiet", from_ref], git_root, check=False)
+    to_sha = git(["rev-parse", "--verify", "--quiet", ref_name], git_root, check=False)
+    probed = probe_engines(prefs_path or default_prefs_path(""))
+
+    payload: dict[str, Any] = {
+        "mr": {**parsed, **mr_meta},
+        "repo": resolved,
+        "refs": {
+            "from": from_ref,
+            "to": ref_name,
+            "merge_base": preview.get("merge_base", ""),
+            "from_sha": from_sha,
+            "to_sha": to_sha,
+            "fetch_refspecs": [remote_spec, head_spec],
+        },
+        "preview": preview,
+        "probe": probed,
+    }
+    if export_dir.strip():
+        mb = preview.get("merge_base") or from_ref
+        payload["snapshot"] = _export_review_snapshot(
+            git_root,
+            mb,
+            ref_name,
+            preview.get("reviewable_files") or [],
+            Path(export_dir.strip()),
+        )
+    return payload
 
 
 def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
@@ -1581,6 +1840,143 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
     }
 
 
+def _read_go_module_path(export_dir: Path) -> str:
+    gomod = export_dir / "go.mod"
+    if not gomod.is_file():
+        return ""
+    try:
+        for line in gomod.read_text(encoding="utf-8", errors="replace").splitlines():
+            m = re.match(r"^\s*module\s+(\S+)", line)
+            if m:
+                return m.group(1).strip().strip('"')
+    except OSError:
+        return ""
+    return ""
+
+
+def _diff_changed_files(git_root: Path, base_ref: str, ref: str) -> tuple[str, list[str]]:
+    mb = git(["merge-base", base_ref, ref], git_root, check=False) or base_ref
+    out = git(["diff", *GIT_DIFF_ARGS, "--name-only", f"{mb}..{ref}"], git_root, check=False, no_pager=True)
+    return mb, [ln.strip() for ln in out.splitlines() if ln.strip()]
+
+
+def _changed_go_packages(module_path: str, changed_files: list[str], export_dir: Path) -> dict[str, list[str]]:
+    if not module_path:
+        return {}
+    pkg_files: dict[str, list[str]] = {}
+    for rel in changed_files:
+        if not rel.endswith(".go"):
+            continue
+        parent = Path(rel).parent
+        rel_dir = "." if str(parent) in ("", ".") else parent.as_posix()
+        target_dir = export_dir if rel_dir == "." else (export_dir / rel_dir)
+        if not target_dir.is_dir():
+            continue
+        pkg = module_path if rel_dir == "." else f"{module_path}/{rel_dir}"
+        pkg_files.setdefault(pkg, []).append(rel)
+    return {pkg: sorted(set(files)) for pkg, files in pkg_files.items()}
+
+
+def _extract_changed_go_tests(
+    git_root: Path,
+    merge_base: str,
+    ref: str,
+    export_dir: Path,
+    rel_files: list[str],
+) -> list[str]:
+    found: list[str] = []
+    for rel in rel_files:
+        if not rel.endswith("_test.go"):
+            continue
+        fpath = export_dir / rel
+        if not fpath.is_file():
+            continue
+        diff_out = git(
+            ["diff", *GIT_DIFF_ARGS, "-U0", f"{merge_base}..{ref}", "--", rel],
+            git_root,
+            check=False,
+            no_pager=True,
+        )
+        changed_ranges: list[tuple[int, int]] = []
+        for line in diff_out.splitlines():
+            m = re.match(r"^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@", line)
+            if not m:
+                continue
+            start = int(m.group(1))
+            count = 1 if m.group(2) is None else int(m.group(2))
+            if count > 0:
+                changed_ranges.append((start, start + count - 1))
+        if not changed_ranges:
+            continue
+
+        file_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
+        top_funcs: list[tuple[int, str | None]] = []
+        for idx, line in enumerate(file_lines, 1):
+            m_test = re.match(r"^func\s+(Test[A-Za-z0-9_]+)\s*\(", line)
+            if m_test:
+                top_funcs.append((idx, m_test.group(1)))
+            elif re.match(r"^func\s+", line):
+                top_funcs.append((idx, None))
+        for pos, (start_ln, name) in enumerate(top_funcs):
+            if not name:
+                continue
+            end_ln = (top_funcs[pos + 1][0] - 1) if pos + 1 < len(top_funcs) else len(file_lines)
+            if any(not (r_end < start_ln or r_start > end_ln) for r_start, r_end in changed_ranges):
+                found.append(name)
+    return _dedupe(found)
+
+
+def _run_targeted_go_tests(
+    export_dir: Path,
+    *,
+    pkg: str,
+    rel_dir: str,
+    test_names: list[str],
+    timeout: int,
+    log_path: Path | None,
+) -> dict[str, Any]:
+    rel_arg = "." if rel_dir == "." else f"./{rel_dir}"
+    pattern = "^(" + "|".join(re.escape(name) for name in test_names) + ")$"
+    cmd = ["go", "test", "-count=1", "-run", pattern, rel_arg]
+    timed_out = False
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=export_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        exit_code = proc.returncode
+        raw_out = (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired as exc:
+        timed_out = True
+        exit_code = 124
+        out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        raw_out = out_s + err_s + f"\n[way2cr] targeted rerun timed out after {timeout}s\n"
+    except OSError as exc:
+        raise ReviewError(f"failed to execute targeted test command {' '.join(cmd)}: {exc}") from exc
+
+    if log_path is not None:
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"\n=== [way2cr targeted rerun: {pkg}] ===\n$ {' '.join(cmd)}\n{raw_out}\n")
+    parsed = _parse_test_output(raw_out, exit_code)
+    passed = exit_code == 0 and not timed_out
+    return {
+        "package": pkg,
+        "rel_dir": rel_dir,
+        "targeted_tests": test_names,
+        "command": " ".join(cmd),
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "status": "passed" if passed else "failed",
+        "failed_tests": [t["name"] for t in parsed["failed_tests"]],
+        "failure_summary": parsed["failure_summary"][:10],
+    }
+
+
 def _run_single_ref_test(
     git_root: Path,
     ref: str,
@@ -1590,6 +1986,7 @@ def _run_single_ref_test(
     timeout: int = 300,
     log_dir: Path | None = None,
     keep_dir: bool = False,
+    _retain_dir: bool = False,
 ) -> dict[str, Any]:
     tmp_root = Path(tempfile.gettempdir())
     export_dir = Path(tempfile.mkdtemp(prefix=f"way2cr-test-{slugify(label, 16)}-", dir=str(tmp_root)))
@@ -1597,6 +1994,7 @@ def _run_single_ref_test(
     log_root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     log_path = log_root / f"way2cr-test-{slugify(label, 16)}-{stamp}-{os.getpid()}.log"
+    retained = False
 
     try:
         commit_sha = _export_ref_to_dir(git_root, ref, export_dir)
@@ -1644,9 +2042,13 @@ def _run_single_ref_test(
         }
         if keep_dir:
             result["export_dir"] = str(export_dir)
+            retained = True
+        elif _retain_dir:
+            result["_export_dir"] = str(export_dir)
+            retained = True
         return result
     finally:
-        if not keep_dir and export_dir.exists():
+        if not retained and export_dir.exists():
             shutil.rmtree(export_dir, ignore_errors=True)
 
 
@@ -1676,6 +2078,8 @@ def test_mr(
         return resolved
     git_root = Path(resolved["git_root_abs"])
     log_root = Path(log_dir).expanduser() if log_dir.strip() else None
+    b_ref = base_ref.strip()
+    retain_target = bool(b_ref and not cmd.strip())
 
     target_res = _run_single_ref_test(
         git_root,
@@ -1685,67 +2089,133 @@ def test_mr(
         timeout=timeout,
         log_dir=log_root,
         keep_dir=keep_dir,
+        _retain_dir=retain_target,
     )
+    retained_dir_raw = target_res.pop("_export_dir", "") or target_res.get("export_dir", "")
+    target_export_dir = Path(retained_dir_raw) if retained_dir_raw else None
 
-    payload: dict[str, Any] = {
-        **resolved,
-        "target": target_res,
-    }
-
-    b_ref = base_ref.strip()
-    if not b_ref:
-        payload["status"] = "pass" if target_res["passed"] else "fail"
-        return payload
-
-    if target_res["passed"] and not always_run_base:
-        payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref passed"}
-        payload["comparison"] = {
-            "new_failures": [],
-            "preexisting_failures": [],
-            "fixed_in_mr": [],
-            "new_failed_tests": [],
-            "preexisting_failed_tests": [],
+    try:
+        payload: dict[str, Any] = {
+            **resolved,
+            "target": target_res,
         }
-        payload["status"] = "pass"
+
+        if not b_ref:
+            payload["status"] = "pass" if target_res["passed"] else "fail"
+            return payload
+
+        if target_res["passed"] and not always_run_base:
+            payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref passed"}
+            payload["comparison"] = {
+                "new_failures": [],
+                "preexisting_failures": [],
+                "fixed_in_mr": [],
+                "new_failed_tests": [],
+                "preexisting_failed_tests": [],
+                "masked_changed_packages": [],
+                "unverified_changed_packages": [],
+            }
+            payload["status"] = "pass"
+            return payload
+
+        base_res = _run_single_ref_test(
+            git_root,
+            b_ref,
+            label="base",
+            cmd_str=cmd,
+            timeout=timeout,
+            log_dir=log_root,
+            keep_dir=keep_dir,
+        )
+        target_fail_pkgs = set(target_res["failed_packages"])
+        base_fail_pkgs = set(base_res["failed_packages"])
+        target_fail_tests = {t["name"] for t in target_res["failed_tests"]}
+        base_fail_tests = {t["name"] for t in base_res["failed_tests"]}
+
+        new_failures = sorted(target_fail_pkgs - base_fail_pkgs)
+        preexisting_failures = sorted(target_fail_pkgs & base_fail_pkgs)
+        fixed_in_mr = sorted(base_fail_pkgs - target_fail_pkgs)
+        new_failed_tests = sorted(target_fail_tests - base_fail_tests)
+        preexisting_failed_tests = sorted(target_fail_tests & base_fail_tests)
+
+        masked_entries: list[dict[str, Any]] = []
+        unverified_changed_packages: list[str] = []
+        targeted_failed_pkgs: list[str] = []
+        targeted_failed_tests: list[str] = []
+
+        if not cmd.strip() and target_export_dir and target_export_dir.is_dir() and preexisting_failures:
+            mod_path = _read_go_module_path(target_export_dir)
+            if mod_path:
+                mb, changed_files = _diff_changed_files(git_root, b_ref, ref)
+                changed_pkg_map = _changed_go_packages(mod_path, changed_files, target_export_dir)
+                masked_pkgs = sorted(set(changed_pkg_map) & set(preexisting_failures))
+                log_file_path = Path(target_res["log_file"]) if target_res.get("log_file") else None
+                for pkg in masked_pkgs:
+                    rel_dir = "." if pkg == mod_path else pkg[len(mod_path) + 1:]
+                    test_names = _extract_changed_go_tests(
+                        git_root,
+                        mb,
+                        ref,
+                        target_export_dir,
+                        changed_pkg_map[pkg],
+                    )
+                    if test_names:
+                        rerun = _run_targeted_go_tests(
+                            target_export_dir,
+                            pkg=pkg,
+                            rel_dir=rel_dir,
+                            test_names=test_names,
+                            timeout=timeout,
+                            log_path=log_file_path,
+                        )
+                        masked_entries.append(rerun)
+                        if rerun["status"] == "failed":
+                            targeted_failed_pkgs.append(pkg)
+                            if rerun["failed_tests"]:
+                                targeted_failed_tests.extend(rerun["failed_tests"])
+                            else:
+                                targeted_failed_tests.append(f"{pkg} (targeted)")
+                    else:
+                        unverified_changed_packages.append(pkg)
+                        masked_entries.append(
+                            {
+                                "package": pkg,
+                                "rel_dir": rel_dir,
+                                "targeted_tests": [],
+                                "status": "unverified",
+                                "failure_summary": [],
+                            }
+                        )
+
+        if targeted_failed_pkgs:
+            new_failures = sorted(set(new_failures) | set(targeted_failed_pkgs))
+        if targeted_failed_tests:
+            new_failed_tests = sorted(set(new_failed_tests) | set(targeted_failed_tests))
+
+        if target_res["passed"]:
+            status = "pass"
+        elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
+            status = "new_failures"
+        elif unverified_changed_packages:
+            status = "preexisting_with_unverified_changes"
+        else:
+            status = "preexisting_only"
+
+        payload["base"] = base_res
+        payload["comparison"] = {
+            "new_failures": new_failures,
+            "preexisting_failures": preexisting_failures,
+            "fixed_in_mr": fixed_in_mr,
+            "new_failed_tests": new_failed_tests,
+            "preexisting_failed_tests": preexisting_failed_tests,
+            "masked_changed_packages": masked_entries,
+            "unverified_changed_packages": unverified_changed_packages,
+        }
+        payload["status"] = status
         return payload
-
-    base_res = _run_single_ref_test(
-        git_root,
-        b_ref,
-        label="base",
-        cmd_str=cmd,
-        timeout=timeout,
-        log_dir=log_root,
-        keep_dir=keep_dir,
-    )
-    target_fail_pkgs = set(target_res["failed_packages"])
-    base_fail_pkgs = set(base_res["failed_packages"])
-    target_fail_tests = {t["name"] for t in target_res["failed_tests"]}
-    base_fail_tests = {t["name"] for t in base_res["failed_tests"]}
-
-    new_failures = sorted(target_fail_pkgs - base_fail_pkgs)
-    preexisting_failures = sorted(target_fail_pkgs & base_fail_pkgs)
-    fixed_in_mr = sorted(base_fail_pkgs - target_fail_pkgs)
-    new_failed_tests = sorted(target_fail_tests - base_fail_tests)
-    preexisting_failed_tests = sorted(target_fail_tests & base_fail_tests)
-
-    if target_res["passed"]:
-        status = "pass"
-    elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
-        status = "new_failures"
-    else:
-        status = "preexisting_only"
-
-    payload["base"] = base_res
-    payload["comparison"] = {
-        "new_failures": new_failures,
-        "preexisting_failures": preexisting_failures,
-        "fixed_in_mr": fixed_in_mr,
-        "new_failed_tests": new_failed_tests,
-        "preexisting_failed_tests": preexisting_failed_tests,
-    }
-    payload["status"] = status
-    return payload
+    finally:
+        if not keep_dir and target_export_dir and target_export_dir.exists():
+            shutil.rmtree(target_export_dir, ignore_errors=True)
 
 
 def render_test_mr_text(payload: dict[str, Any]) -> str:
@@ -1780,6 +2250,20 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
         base = payload.get("base") or {}
         if base.get("log_file"):
             lines.append(f"- 基线日志：`{base['log_file']}`")
+        masked = comp.get("masked_changed_packages") or []
+        if masked:
+            lines += ["", "### 受预存失败遮蔽的变更包", ""]
+            for item in masked:
+                st = item.get("status", "")
+                pkg_name = item.get("package", "")
+                tests = ", ".join(item.get("targeted_tests") or [])
+                if st == "passed":
+                    lines.append(f"- [passed] `{pkg_name}` 定向补跑通过：{tests}")
+                elif st == "failed":
+                    tail = f"（{'; '.join(item.get('failure_summary') or [])}）" if item.get("failure_summary") else ""
+                    lines.append(f"- [failed] `{pkg_name}` 定向补跑失败：{tests}{tail}")
+                else:
+                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败且无改动 Test* 可定向补跑，未完成验证")
     summary = target.get("failure_summary") or []
     if summary:
         lines += ["", "### 失败摘要", ""]
@@ -1856,6 +2340,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mr = sub.add_parser("parse-mr")
     p_mr.add_argument("--url", required=True)
 
+    p_prep_mr = sub.add_parser("prepare-mr")
+    p_prep_mr.add_argument("--url", required=True)
+    p_prep_mr.add_argument("--repo", default="")
+    p_prep_mr.add_argument("--exclude", default="")
+    p_prep_mr.add_argument("--export-dir", default="")
+    p_prep_mr.add_argument("--skip-fetch", action="store_true")
+    p_prep_mr.add_argument("--prefs", default="")
+    p_prep_mr.add_argument("--timeout", type=int, default=30)
+
     p_name = sub.add_parser("change-name")
     p_name.add_argument("--repo-basename", required=True)
     p_name.add_argument("--mode", required=True)
@@ -1867,7 +2360,7 @@ def main(argv: list[str] | None = None) -> int:
     p_render = sub.add_parser("render")
     p_render.add_argument("--result-json", "--ocr-json", dest="result_json", required=True)
     p_render.add_argument("--meta-json", required=True)
-    p_render.add_argument("--format", default="summary", choices=["summary", "full"])
+    p_render.add_argument("--format", default="summary", choices=["summary", "full", "comment"])
     p_render.add_argument("--output", default="")
     p_render.add_argument("--raw-markdown", action="store_true")
 
@@ -1959,6 +2452,20 @@ def main(argv: list[str] | None = None) -> int:
                 return emit({"ok": True, "prefs_path": str(ppath), "data": updated})
         if args.cmd == "parse-mr":
             return emit({"ok": True, **parse_mr_url(args.url)})
+        if args.cmd == "prepare-mr":
+            payload = prepare_mr(
+                root,
+                args.url,
+                repo=args.repo,
+                exclude=args.exclude,
+                export_dir=args.export_dir,
+                skip_fetch=args.skip_fetch,
+                prefs_path=default_prefs_path(args.prefs),
+                timeout=args.timeout,
+            )
+            if payload.get("ambiguous"):
+                return emit({"ok": False, **payload}, 1)
+            return emit({"ok": True, **payload})
         if args.cmd == "change-name":
             name = change_name(
                 repo_basename=args.repo_basename,
