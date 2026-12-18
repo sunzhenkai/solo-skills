@@ -38,7 +38,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进�
 
 ## 门禁（通用）
 
-1. **仅显式触发**：用户点名本 skill / `{{slash:skill-upgrader}}`，或明确要求更新已有 Skill / 升级为自进化。
+1. **仅显式触发**：用户点名本 skill / `/skill-upgrader`，或明确要求更新已有 Skill / 升级为自进化。
 2. **必须有目标**：给出 skill 名、id 或含 `SKILL.md` 的目录。未指定先问，不猜。
 3. **禁止从零创建**：没有现成 `SKILL.md` 就停止。
 4. **禁止伪造历史**：`self-upgrade` 时没有真实成功案例就不要编 examples；没有真实执行就不要写 experience 条目。

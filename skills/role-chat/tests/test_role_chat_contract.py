@@ -41,7 +41,6 @@ class ContractTest(unittest.TestCase):
         fm = _frontmatter(_skill())
         self.assertIn("disable-model-invocation: true", fm)
         self.assertIn("手动点名", fm)
-        # 占位符只在正文渲染，写进 frontmatter 会让 sync 的残留校验失败。
         self.assertNotIn("{{slash:", fm)
 
     def test_roles_is_parameter_after_manual_entry(self) -> None:
@@ -78,10 +77,10 @@ class ContractTest(unittest.TestCase):
             self.assertIn("## 身份与视角", text, path.name)
             self.assertIn("## 切换信号", text, path.name)
 
-    def test_slash_placeholder_used(self) -> None:
+    def test_literal_slash_command_used(self) -> None:
         text = _skill()
-        self.assertIn("{{slash:role-chat}}", text)
-        self.assertNotIn("/role-chat", text)
+        self.assertIn("/role-chat", text)
+        self.assertNotIn("{{slash:", text)
 
     def test_english_tutor_preserves_legacy_rules(self) -> None:
         tutor = (ROLES_DIR / "english-tutor.md").read_text(encoding="utf-8")

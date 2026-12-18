@@ -15,7 +15,7 @@ disable-model-invocation: true
 
 未过门 1 不得进入本 skill 的角色加载与作答。
 
-1. **门 1 · 仅手动触发**（最高优先级）：只有用户点名本 skill，或发出 `{{slash:role-chat}}` 时使用本 skill。`roles=`、角色短名和多视角要求都是进入后的输入，不单独触发；未点名时按普通对话处理。
+1. **门 1 · 仅手动触发**（最高优先级）：只有用户点名本 skill，或发出 `/role-chat` 时使用本 skill。`roles=`、角色短名和多视角要求都是进入后的输入，不单独触发；未点名时按普通对话处理。
 2. **门 2 · 角色确认**：未指定角色时只取 **1 个**最相关角色。一轮内将同时启用超过 **2 个**角色时，先列出候选问用户，禁止静默堆视角。话题里沾到某个词不算信号，要看问题主体。
 3. **门 3 · 开口克制**：只有确实有话要说的角色才开口；不强制每个角色都发一句，不为凑视角重复免责声明，不逐轮复述生效角色清单。
 
@@ -27,9 +27,9 @@ disable-model-invocation: true
 
 示例：
 
-- `{{slash:role-chat}} roles=architect 这个服务要不要拆`
-- `{{slash:role-chat}} roles=product-manager,finance 这个功能值不值得现在做`
-- `{{slash:role-chat}} roles=english-tutor level=CET-6 机场值机`
+- `/role-chat roles=architect 这个服务要不要拆`
+- `/role-chat roles=product-manager,finance 这个功能值不值得现在做`
+- `/role-chat roles=english-tutor level=CET-6 机场值机`
 
 ## 角色注册表
 
@@ -88,7 +88,7 @@ disable-model-invocation: true
 - 不改文件、不落盘、不跑构建与测试、不执行命令。
 - 不主动 dump 整张角色表或能力清单。
 - 不做无立场的和稀泥：某角色开口就要给出该角色的判断与依据。
-- 用户要 review 具体 diff → 交回 `{{slash:role-review}}`；要落实现 → 交回实现类流程；本 skill 不代做。
+- 用户要 review 具体 diff → 交回 `/role-review`；要落实现 → 交回实现类流程；本 skill 不代做。
 - 未过门 1 时，别把普通问答硬套进本流程。
 
 ## 继续与退出

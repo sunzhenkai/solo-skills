@@ -21,7 +21,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 DOLLAR_REF = re.compile(r"`\$([a-z][a-z0-9-]*)`")
-SLASH_REF = re.compile(r"\{\{slash:([a-z][a-z0-9-]*)\}\}")
+SLASH_PLACEHOLDER = re.compile(r"\{\{slash:[^}]*\}\}")
 OPTIONAL_FILE_REF = re.compile(r"`([a-z][a-z0-9-]+/(?:SKILL\.md|references/[A-Za-z0-9_./-]+\.md))`")
 BACKTICKED = re.compile(r"`([^`]+)`")
 
@@ -133,8 +133,7 @@ class OldNameTest(unittest.TestCase):
                             quoted_or_cmd = re.compile(
                                 r"(`[/$]?" + re.escape(name) + r"`"
                                 r"|(?:^|[\s(])/" + re.escape(name) + r"(?![\w-])"
-                                r"|\$" + re.escape(name) + r"(?![\w-])"
-                                r"|\{\{slash:" + re.escape(name) + r"\}\})"
+                                r"|\$" + re.escape(name) + r"(?![\w-]))"
                             )
                             if not quoted_or_cmd.search(line) and not cjk.search(line):
                                 continue
@@ -154,20 +153,14 @@ class DollarRefTest(unittest.TestCase):
                             unknown.append(f"{path.relative_to(ROOT)}:{no}: ${name}")
         self.assertEqual(unknown, [], "`$name` 须是本仓 skill 或 README「外部依赖」登记的 skill")
 
-    def test_slash_placeholders_name_known_skills(self) -> None:
-        old = renamed_and_retired()
-        known = set(skill_ids()) | external_skills()
-        unknown = []
+    def test_no_slash_template_placeholders(self) -> None:
+        offenders = []
         for skill in skill_ids():
             for path in runtime_files(skill):
-                for no, line in prose_lines(path):
-                    for name in SLASH_REF.findall(line):
-                        if name in known:
-                            continue
-                        if name in old and old[name] == skill:
-                            continue
-                        unknown.append(f"{path.relative_to(ROOT)}:{no}: {{{{slash:{name}}}}}")
-        self.assertEqual(unknown, [], "`{{slash:name}}` 须是本仓 skill、外部依赖或当前 skill 登记的旧名")
+                for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    for match in SLASH_PLACEHOLDER.findall(line):
+                        offenders.append(f"{path.relative_to(ROOT)}:{no}: {match}")
+        self.assertEqual(offenders, [], "现役 skill 应直接使用字面 `/<cmd>`，不再使用 `{{slash:...}}` 模板占位符")
 
     def test_optional_cross_skill_file_anchors_exist(self) -> None:
         ids = set(skill_ids())

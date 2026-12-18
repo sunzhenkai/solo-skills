@@ -85,9 +85,9 @@ npx skills add sunzhenkai/solo-skills -s ui-kit -s pretty-ui             # UI �
 | `taskrail` | `taskflow` | 核心双件套（原子安装组合）：execute 委托 taskflow，共用 worktree 与多 worker 契约 |
 | `taskflow` | `taskrail` | 核心双件套（原子安装组合）：确认协议、完成清单与用户表达以 taskrail 为准 |
 
-### dotfiles 编目（第三方）
+### 作为 GitHub 上游源消费
 
-本仓库以 third-party group 形式接入 `dotf`：在 `agents/skills.yaml` 声明 group、由 `make skills-lock-update` 审计并写入 `agents/skills.lock.yaml`，再 `dotf agents -c` 下发。
+本仓库按标准 `skills/<id>/` 目录结构组织，所有正文均为自包含纯文本（无分发期模板占位符），可直接作为公开 GitHub 上游被各类 skill 管理工具（如 `senv skill` 等支持 GitHub 仓库/子目录源的工具）按单个或整仓拉取与分发。
 
 ## 外部依赖
 
@@ -107,7 +107,7 @@ npx skills add sunzhenkai/solo-skills -s ui-kit -s pretty-ui             # UI �
 
 ### 一键安装（Makefile）
 
-不在 `dotf` 环境里时，用仓库根的 Makefile：
+可通过仓库根的 Makefile 安装或检查外部依赖：
 
 ```bash
 make install-deps   # 必选外部依赖（openspec-*）+ 结尾 check-deps
@@ -118,11 +118,11 @@ make install-acpx   # acpx 缺失提示（需按上游方式手动装）
 
 细分 target：`install-openspec` / `install-matt`。`SKILLS_DIR=` 可覆盖 `install-openspec` 与 `check-deps` 的目录；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。
 
-已用 `dotf agents -c` 的不需要本 Makefile——`dotf` 已覆盖上述来源（openspec-* 由同一入口调 `openspec init` 生成）。
+若已通过其他环境管理工具生成或安装 `openspec-*` 等外部依赖，可按需只运行 `make check-deps` 核对。
 
 ## 说明
 
-- 源布局：`skills/<id>/`（git 真相）。仓库根 `.claude/skills/` 下的软链仅为本仓开发时在 Claude Code 里即时生效，不影响安装路径（安装一律走 `npx skills` / `dotf`）。
+- 源布局：`skills/<id>/`（git 真相）。仓库根 `.claude/skills/` 下的软链仅为本仓开发时在 Claude Code 里即时生效，不影响安装路径（安装走 `npx skills` 或 `senv skill` 等支持 GitHub 上游的分发工具）。
 - 已下线的 skill 移到 `archive/skills/<id>/`，内容与历史 `patches/` / `evolutions/` 原样保留，不再参与安装与测试；条目与下线原因见 [archive/README.md](archive/README.md)。
 - skill 结构按「最小 → 完整」分层：`SKILL.md` + `references/` 是底线，`tests/` `evals/` `examples/` `experience/` `patches/`/`evolutions/` 按各 skill 成熟度逐步补齐（现状多数 skill 尚无全套）；规范定义见 AGENTS.md「结构约定」。
 - task 系列流程与使用说明：[docs/task-flow/README.md](docs/task-flow/README.md)。

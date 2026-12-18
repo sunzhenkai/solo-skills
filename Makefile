@@ -8,8 +8,8 @@
 #       pip install playwright && playwright install chromium；在交付仓 npm i -D axe-core
 #   - acpx（二进制，非 skill）                        agent-roster 的委派执行，https://acpx.sh
 #
-# 若你已用 dotfiles 编目（`dotf agents -c`），无需本 Makefile——它已覆盖上述全部来源。
-# 本 Makefile 是给不在 dotf 环境里的用户的独立安装路径，目标目录同为 ~/.agents/skills。
+# 本 Makefile 提供外部依赖的独立安装与检查路径，默认目标目录为 ~/.agents/skills。
+# 若你的环境已通过其他工具（如 senv skill / openspec init）管理这些依赖，可按需只跑 make check-deps。
 
 DEFAULT_SKILLS_DIR := $(HOME)/.agents/skills
 SKILLS_DIR ?= $(DEFAULT_SKILLS_DIR)

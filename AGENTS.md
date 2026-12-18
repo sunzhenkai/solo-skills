@@ -9,7 +9,7 @@
 sunzhenkai 的第一方 Agent Skills 集合（公开仓，MIT）：任务流编排、交付闭环、角色评审、跨 agent 委派、代码/仓库/知识工具链。**无业务代码、无构建**——git 真相只有 `skills/<id>/`。skill 清单与用途见 `README.md`。
 
 - 根目录 `.claude/skills -> ../skills` 是整目录单软链，仅为本仓开发时在 Claude Code 里即时生效，不是安装路径。
-- 安装方式见 README「安装」一节（npx skills / dotf 编目 / Makefile）；`skills-lock.json`、`.agents/` 已 gitignore。
+- 安装方式见 README「安装」一节（`npx skills` / GitHub 上游源消费如 `senv skill` / Makefile）；`skills-lock.json`、`.agents/` 已 gitignore。
 
 ## 常用命令
 
@@ -29,7 +29,7 @@ make install-matt   # 可选：安装 grilling / grill-with-docs / domain-modeli
 make install-acpx   # acpx 缺失提示（二进制，需按上游方式手动装）
 ```
 
-`SKILLS_DIR=` 可覆盖 `install-openspec` 与 `check-deps` 的目录（默认 `~/.agents/skills`）；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。已用 `dotf agents -c` 的环境不需要本 Makefile。
+`SKILLS_DIR=` 可覆盖 `install-openspec` 与 `check-deps` 的目录（默认 `~/.agents/skills`）；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。若外部依赖已由其他工具安装，可按需只跑 `make check-deps`。
 
 ## 结构约定
 

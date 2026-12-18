@@ -15,7 +15,7 @@ description: "角色化只读评审（engineer/product/design/qa/sre/algo/data/o
 
 ## 三道门
 
-1. **触发要窄**：用户点名本 skill / `{{slash:role-review}}`、写出 `roles=` 或岗位短名、明确要多角色视角，或上游以 `mode=review` + 完整 `roles=` 调用。单独的「看看这段」「帮我 review」「有没有 bug」不算。上游给的审阅边界（判据、审与不审、证据）缺项不拒审：按已有边界审，报告开头写明缺哪块，受影响条目标「未验证」。
+1. **触发要窄**：用户点名本 skill / `/role-review`、写出 `roles=` 或岗位短名、明确要多角色视角，或上游以 `mode=review` + 完整 `roles=` 调用。单独的「看看这段」「帮我 review」「有没有 bug」不算。上游给的审阅边界（判据、审与不审、证据）缺项不拒审：按已有边界审，报告开头写明缺哪块，受影响条目标「未验证」。
 2. **角色要少**：未指定 `roles` 时只开 `engineer`；`product`、`design`、`qa` 要主体强信号才推断（文件名沾边不够），`algo`、`data`、`sre`、`ops`、`biz`、`skill` 只在点名或调用方传入时启用；推断超过 2 个只留信号最强的 2 个并在报告开头说一句。调用方或用户给定的 `roles` 照单执行，不增删。
 3. **发现要克制**：默认只报 Blocker 与 Major；Minor / Suggestion 仅在用户要求「仔细 / 全面」时给。拿不准不当 Blocker；没问题就说没有，不为每个角色凑一条。
 
