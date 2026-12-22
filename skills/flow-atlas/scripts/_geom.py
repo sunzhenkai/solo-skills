@@ -97,8 +97,27 @@ def compute_service_box(svc, nodes_by_id):
     return min_x, min_y, max_x - min_x, max_y - min_y
 
 
+STAGE_DETAIL_FIELDS = (
+    "plain", "inputs", "outputs", "flow", "pseudocode", "details", "source", "stageCode", "subtitle"
+)
+
+
+def has_lane_detail(lane):
+    """Return True when a lane declares optional stage-detail card/modal fields."""
+    if not isinstance(lane, dict):
+        return False
+    for k in STAGE_DETAIL_FIELDS:
+        val = lane.get(k)
+        if isinstance(val, str) and val.strip():
+            return True
+        if isinstance(val, list) and len(val) > 0:
+            return True
+    return False
+
+
 def lane_badge_rect(lane):
-    lbw = max(96, int(est_text_width(lane.get("label", ""), 12) + 30))
+    extra = 24 if has_lane_detail(lane) else 0
+    lbw = max(96, int(est_text_width(lane.get("label", ""), 12) + 30 + extra))
     return (lane["x"] + 20, lane["y"] + 16, lbw, 26)
 
 

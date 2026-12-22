@@ -127,6 +127,7 @@ def validate_flow_and_pseudocode(
     enum_ids=None,
     config_concept_ids=None,
     allow_concept_config_ref=False,
+    node_ids=None,
 ):
     flow = obj.get("flow")
     if flow is not None:
@@ -164,6 +165,12 @@ def validate_flow_and_pseudocode(
                             f"{owner_label} flow[{idx}] contains long non-breaking token ({len(long_tok)} chars) "
                             f"'{long_tok[:28]}...' — insert spaces or separators to avoid modal overflow"
                         )
+                    node_ref = step.get("nodeRef")
+                    if node_ref is not None:
+                        if not isinstance(node_ref, str) or not node_ref.strip():
+                            errors.append(f"{owner_label} flow[{idx}].nodeRef must be a non-empty string")
+                        elif node_ids is not None and node_ref not in node_ids:
+                            errors.append(f"{owner_label} flow[{idx}].nodeRef references unknown node '{node_ref}'")
                     uses = step.get("uses")
                     if uses is not None:
                         if not isinstance(uses, list):
@@ -394,6 +401,21 @@ def validate_spec(spec: dict, *, allow_concept_config_ref: bool = False) -> dict
             configs_pool=configs, entity_ids=entity_ids_all,
             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
             allow_concept_config_ref=allow_concept_config_ref,
+            node_ids=node_ids,
+        )
+
+    # 1b. Lane stage-detail validation (optional flow / pseudocode / configRefs)
+    for l in lanes:
+        lid = l.get("id")
+        if not lid:
+            continue
+        _check_cfg_refs(f"lane {lid}", l)
+        validate_flow_and_pseudocode(
+            f"lane {lid}", l, errors, warnings,
+            configs_pool=configs, entity_ids=entity_ids_all,
+            enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+            allow_concept_config_ref=allow_concept_config_ref,
+            node_ids=node_ids,
         )
 
     # 2. Sibling node overlap & breathing spacing check

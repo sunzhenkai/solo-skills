@@ -716,6 +716,93 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
             cli_compat = run_py("validate_flow.py", str(sp), "--allow-concept-config-ref")
             self.assertEqual(cli_compat.returncode, 0, cli_compat.stdout + cli_compat.stderr)
 
+    def test_stage_detail_cards_render_and_validate(self) -> None:
+        """Lanes with stage-detail fields render clickable badges/spine buttons and validate nodeRef."""
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        try:
+            import _geom
+            import render_flow
+            import validate_flow
+        finally:
+            sys.path.pop(0)
+
+        spec = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
+        # 1. Backward compatibility: minimal lanes have no detail and keep baseline badge width
+        minimal_lane = copy.deepcopy(spec["lanes"][0])
+        self.assertFalse(_geom.has_lane_detail(minimal_lane))
+        min_w = _geom.lane_badge_rect(minimal_lane)[2]
+
+        # 2. Enrich lane with stage-detail fields
+        spec["spine"] = [
+            {
+                "title": "阶段1 · 订单处理",
+                "sub": "校验 → 状态更新",
+                "lane": spec["lanes"][0]["id"],
+            }
+        ]
+        spec["lanes"][0].update(
+            {
+                "stageCode": "阶段1",
+                "subtitle": "从请求入参到订单落库",
+                "plain": "完成订单入参校验与规则匹配。",
+                "inputs": "OrderRequest 原始请求",
+                "outputs": "OrderDraft 已校验草稿",
+                "source": "order/service.go",
+                "flow": [
+                    {
+                        "depth": 0,
+                        "tag": "校验",
+                        "text": "校验请求并调用 ValidateOrder(OrderRequest) → OrderDraft",
+                        "nodeRef": spec["nodes"][0]["id"],
+                        "uses": [
+                            {
+                                "kind": "config",
+                                "ref": next(iter(spec["configs"].keys())),
+                                "op": "读",
+                                "note": "读取订单校验规则",
+                            }
+                        ],
+                    }
+                ],
+                "pseudocode": "草稿 ← ValidateOrder(OrderRequest)\n返回 草稿",
+                "details": ["所有校验失败均快速返回错误码"],
+            }
+        )
+        self.assertTrue(_geom.has_lane_detail(spec["lanes"][0]))
+        detailed_w = _geom.lane_badge_rect(spec["lanes"][0])[2]
+        self.assertGreater(detailed_w, min_w)
+        long_lane = copy.deepcopy(minimal_lane)
+        long_lane["label"] = "阶段1 · 订单校验与落库"
+        long_min_w = _geom.lane_badge_rect(long_lane)[2]
+        long_lane["plain"] = "完成订单入参校验。"
+        self.assertEqual(_geom.lane_badge_rect(long_lane)[2], long_min_w + 24)
+
+        res = validate_flow.validate_spec(spec)
+        self.assertTrue(res["valid"], res["errors"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_html = Path(tmp) / "stage_detail.html"
+            render_flow.render_spec(spec, out_html, plain=True, quiet=True)
+            html = out_html.read_text(encoding="utf-8")
+            self.assertIn('class="lane-box" data-lane-id=', html)
+            self.assertIn('class="lane-badge" data-lane-id=', html)
+            self.assertIn('class="spine-detail-btn" data-open-lane=', html)
+            self.assertIn("initStageCards", html)
+            self.assertIn("renderLaneModal", html)
+            self.assertIn("showLaneOverviewCard", html)
+            self.assertIn("linkifyDomContainer", html)
+            self.assertIn('class="q-field-type">${linkifyText(f[1] || "")}', html)
+
+        # 3. Invalid lane flow[].nodeRef is rejected
+        bad_spec = copy.deepcopy(spec)
+        bad_spec["lanes"][0]["flow"][0]["nodeRef"] = "nonexistent_node_id"
+        bad_res = validate_flow.validate_spec(bad_spec)
+        self.assertFalse(bad_res["valid"])
+        self.assertTrue(
+            any("nodeRef references unknown node" in e for e in bad_res["errors"]),
+            bad_res["errors"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,952 @@
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index e3bfe1e..1e564f4 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -40,7 +40,7 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由
+ 
+ 核心建模要点：
+ - **逻辑定位代替手算像素**：默认省略 `lanes[]`/`nodes[]` 的 `x/y/w/h` 与 `edges[]` 的 `points`/`labelPos`，仅声明 `lane`、可选 `col`（逻辑列号，省略时按拓扑自动推导）、`tier`（`config` / `main` / `aux`）、`order` 与 `parent`（父容器 `container: true`），交由 `layout_flow.py` 确定性排布并自动避障路由。确需局部微调时再对单个对象补充显式坐标。
+-- **单一服务虚线框**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条。
++- **单一服务虚线框与阶段详情**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条，并可在 `lanes[]` 补充阶段级 `plain`/`inputs`/`outputs`/`flow[]`（支持 `nodeRef`）/`pseudocode` 自动生成可点击阶段详情卡与 4-Tab 弹窗。
+ - **克制画布信息密度**：仅给跨阶段、分支或核心转换连线贴短标签（≤ 40%）；节点画布只保留规范 `UpperCamelCase` 实体名与简短副标题，补充说明收入弹窗详情。
+ 
+ ### 3. 一键布局 → 校验 → 编译 → 验收
+diff --git a/skills/flow-atlas/assets/canvas_template.html b/skills/flow-atlas/assets/canvas_template.html
+index 9a6c15c..897de34 100644
+--- a/skills/flow-atlas/assets/canvas_template.html
++++ b/skills/flow-atlas/assets/canvas_template.html
+@@ -746,6 +746,93 @@ svg{display:block; user-select:none}
+ .flow-nav-chip.next{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
+ .flow-nav-chip.next:hover{background:#2563eb; border-color:#2563eb; color:#fff}
+ .flow-nav-lbl{font-size:10.5px; font-weight:700; color:var(--muted)}
++/* Stage / Lane Detail Cards & Clickable Headers */
++.lane-box{transition:stroke .16s, stroke-width .16s, filter .16s}
++.lane-box.active-lane{stroke-width:2.6; filter:drop-shadow(0 0 10px rgba(37,99,235,.22))}
++.lane-badge{cursor:pointer}
++.lane-badge rect{transition:filter .14s, stroke .14s, stroke-width .14s}
++.lane-badge:hover rect{filter:brightness(0.95); stroke:#2563eb; stroke-width:1.4}
++.lane-badge.active-lane rect{stroke:#2563eb; stroke-width:1.8}
++.spine-detail-btn{cursor:pointer}
++.spine-detail-btn rect{transition:fill .14s, stroke .14s}
++.spine-detail-btn:hover rect{fill:#ffffff; stroke-width:1.6}
++
++.mini-card.is-lane{width:468px; max-width:calc(100vw - 32px)}
++.mini-card.is-lane .mini-body{max-height:430px; gap:8px}
++.mini-io-grid{display:flex; flex-direction:column; gap:5px}
++.mini-io-row{
++  display:flex; align-items:flex-start; gap:7px;
++  font-size:11.8px; line-height:1.5; color:var(--ink2);
++  background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:6px 8px;
++}
++.mini-io-row.io-in{background:#f8fbff; border-color:#bfdbfe}
++.mini-io-row.io-out{background:#f0fdf4; border-color:#bbf7d0}
++.mini-io-tag{
++  flex-shrink:0; font-size:10px; font-weight:800; padding:1px 6px; border-radius:5px;
++  margin-top:1px; white-space:nowrap;
++}
++.mini-io-row.io-in .mini-io-tag{background:#dbeafe; color:#1d4ed8}
++.mini-io-row.io-out .mini-io-tag{background:#dcfce7; color:#15803d}
++.mini-io-text{
++  flex:1; min-width:0;
++  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
++}
++.mini-steps-wrap{
++  display:flex; flex-direction:column; gap:4px;
++  background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:7px 8px;
++}
++.mini-steps-hd{
++  font-size:10.5px; font-weight:700; color:var(--muted);
++  display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;
++}
++.mini-step-item{
++  display:flex; align-items:flex-start; gap:6px;
++  font-size:11.5px; line-height:1.45; color:var(--ink);
++  padding:4px 6px; border-radius:6px; background:#f8fafc; border:1px solid #f1f5f9;
++}
++.mini-step-num{font-family:var(--mono); font-size:10.5px; font-weight:800; color:#475569; flex-shrink:0; margin-top:1px}
++.mini-step-tag{
++  font-size:10px; font-weight:700; padding:0 5px; border-radius:4px;
++  background:#e2e8f0; color:#334155; flex-shrink:0; margin-top:1px; white-space:nowrap;
++}
++.mini-step-txt{
++  flex:1; min-width:0; color:var(--ink2);
++  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
++}
++.mini-step-go{
++  flex-shrink:0; border:1px solid #cbd5e1; background:#fff; color:#1d4ed8;
++  border-radius:5px; padding:1px 6px; font-size:10px; font-weight:700; cursor:pointer;
++}
++.mini-step-go:hover{background:#2563eb; border-color:#2563eb; color:#fff}
++
++.stage-io-grid{display:flex; flex-direction:column; gap:8px}
++.stage-io-card{
++  border-radius:10px; padding:9px 12px; font-size:13px; line-height:1.6; color:var(--ink2);
++  border:1px solid #e2e8f0; background:#f8fafc;
++}
++.stage-io-card.io-in{background:#f8fbff; border-color:#bfdbfe; border-left:3.5px solid #2563eb}
++.stage-io-card.io-out{background:#f0fdf4; border-color:#bbf7d0; border-left:3.5px solid #16a34a}
++.stage-io-hd{
++  font-size:11px; font-weight:800; letter-spacing:.03em; margin-bottom:4px;
++  display:flex; align-items:center; gap:6px;
++}
++.stage-io-card.io-in .stage-io-hd{color:#1d4ed8}
++.stage-io-card.io-out .stage-io-hd{color:#15803d}
++.mf-node-btn{
++  flex-shrink:0; display:inline-flex; align-items:center; gap:3px;
++  border:1px solid #cbd5e1; background:#fff; color:#1d4ed8;
++  border-radius:7px; padding:2px 7px; font-size:11px; font-weight:700;
++  cursor:pointer; transition:all .14s; white-space:nowrap; line-height:1.4;
++}
++.mf-node-btn:hover{background:#2563eb; border-color:#2563eb; color:#fff}
++.stage-nav-bar{display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap}
++.stage-chip-kind{
++  font-size:10px; font-weight:700; padding:0 5px; border-radius:4px;
++  background:#e2e8f0; color:#475569; margin-right:4px;
++}
++.stage-chip-kind.ml{background:#dbeafe; color:#1d4ed8}
++.stage-chip-kind.cfg{background:#fef3c7; color:#b45309}
++
+ </style>
+ </head>
+ <body>
+@@ -785,7 +872,7 @@ svg{display:block; user-select:none}
+     __LEGEND_ITEMS__
+     <div class="leg-item"><span class="leg-dot" style="background:transparent;border:1.5px dashed #3b82f6"></span>服务边界</div>
+     <div class="leg-sep"></div>
+-    <span class="leg-hint">滚轮缩放 · 拖拽平移 · 点击节点/连线/服务看详情</span>
++    <span class="leg-hint">滚轮缩放 · 拖拽平移 · 点击阶段/节点/连线/服务看详情</span>
+   </div>
+ </div>
+ 
+@@ -922,6 +1009,7 @@ window.addEventListener("mousemove", e => {
+ });
+ window.addEventListener("mouseup", () => {
+   dragging = false; viewport.classList.remove("dragging");
++  if(moved) setTimeout(() => { moved = false; }, 0);
+ });
+ viewport.addEventListener("wheel", e => {
+   e.preventDefault();
+@@ -953,7 +1041,7 @@ document.getElementById("btn-fit").addEventListener("click", fitToViewport);
+ 
+ document.querySelectorAll("[data-focus-lane]").forEach(btn => {
+   btn.addEventListener("click", e => {
+-    if(moved) return;
++    if(viewport.contains(btn) && moved) return;
+     e.stopPropagation();
+     const lane = LANES.find(l => l.id === btn.dataset.focusLane);
+     if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
+@@ -2522,6 +2610,529 @@ unpackAtlasPayload().then(data => {
+   msg.textContent = "数据解包失败：" + (err && err.message ? err.message : String(err));
+   document.body.appendChild(msg);
+ });
++/* === Stage (Lane) Detail Card & Modal Extension === */
++(function initStageCards(){
++  KIND_LABELS.lane = "阶段详情";
++
++  function getLaneById(lid){
++    return (LANES || []).find(l => l.id === lid || l.label === lid) || null;
++  }
++
++  function getLaneIndex(lid){
++    return (LANES || []).findIndex(l => l.id === lid || l.label === lid);
++  }
++
++  function getLaneNodes(lid){
++    const lane = getLaneById(lid);
++    if(!lane) return [];
++    return Object.values(NODES || {}).filter(n => n.lane === lane.id || n.lane === lane.label);
++  }
++
++  function getLaneQuickBundle(lid){
++    const lane = getLaneById(lid);
++    const lnodes = getLaneNodes(lid);
++    const nids = lnodes.map(n => n.id);
++    const entIds = [];
++    const cfgKeys = [];
++    const enmIds = [];
++    const seenEnt = new Set(), seenCfg = new Set(), seenEnm = new Set();
++
++    function addEnt(id){ if(id && !seenEnt.has(id) && CONCEPTS.some(c => c.id === id && c.cat === "entity")){ seenEnt.add(id); entIds.push(id); } }
++    function addCfg(k){ if(k && !seenCfg.has(k) && CONFIG_STORE[k]){ seenCfg.add(k); cfgKeys.push(k); } }
++    function addEnm(id){ if(id && !seenEnm.has(id) && CONCEPTS.some(c => c.id === id && c.cat === "enum")){ seenEnm.add(id); enmIds.push(id); } }
++
++    nids.forEach(nid => {
++      const qm = NODE_QUICK_MAP[nid];
++      if(qm){
++        (qm.entities || []).forEach(addEnt);
++        (qm.configs || []).forEach(addCfg);
++        (qm.enums || []).forEach(addEnm);
++      }
++    });
++    if(lane && Array.isArray(lane.flow)){
++      lane.flow.forEach(step => {
++        if(step && Array.isArray(step.uses)){
++          step.uses.forEach(u => {
++            if(u.kind === "entity") addEnt(u.ref);
++            else if(u.kind === "config") addCfg(u.ref);
++            else if(u.kind === "enum") addEnm(u.ref);
++          });
++        }
++      });
++    }
++    return { entities: entIds, configs: cfgKeys, enums: enmIds, nodes: lnodes };
++  }
++
++  function getLaneRelatedConcepts(lid){
++    const lane = getLaneById(lid);
++    if(!lane) return [];
++    const lnodes = getLaneNodes(lid);
++    const nidSet = new Set(lnodes.map(n => n.id));
++    const seen = new Set();
++    const list = [];
++    CONCEPTS.forEach(c => {
++      if((c.nodes || []).some(nid => nidSet.has(nid)) && !seen.has(c.id)){
++        seen.add(c.id);
++        list.push(c);
++      }
++    });
++    const blob = [lane.label, lane.plain || "", lane.inputs || "", lane.outputs || "", lane.source || "", lane.pseudocode || "", ...flowTexts(lane.flow), ...(lane.details || [])].join(" ");
++    findConceptsInBlob(blob, null, null).forEach(c => {
++      if(!seen.has(c.id)){ seen.add(c.id); list.push(c); }
++    });
++    return list;
++  }
++
++  function renderLaneNavHtml(lid, mode){
++    const idx = getLaneIndex(lid);
++    if(idx < 0 || LANES.length <= 1) return "";
++    const prev = idx > 0 ? LANES[idx - 1] : null;
++    const next = idx < LANES.length - 1 ? LANES[idx + 1] : null;
++    const fn = mode === "overview" ? "stepOverviewLane" : "navigateToLaneStep";
++    const parts = [];
++    if(prev){
++      parts.push(`<button type="button" class="flow-nav-chip" onclick="event.stopPropagation();${fn}('${prev.id}')">← ${escHtml(prev.shortLabel || prev.label)}</button>`);
++    }
++    if(next){
++      parts.push(`<button type="button" class="flow-nav-chip next" onclick="event.stopPropagation();${fn}('${next.id}')">${escHtml(next.shortLabel || next.label)} →</button>`);
++    }
++    if(mode === "modal"){
++      parts.push(`<button type="button" class="rel-hl-btn" onclick="highlightLaneAndClose('${lid}')">画布聚焦并高亮本阶段</button>`);
++    }
++    return `<div class="flow-nav-row"><span class="flow-nav-lbl">阶段切换</span>${parts.join("")}</div>`;
++  }
++
++  function renderStageFlowSection(title, flow, pseudocode){
++    const secId = "fsec-lane-" + (++flowSecSeq);
++    let topIdx = 0;
++    const stepsHtml = (flow || []).map((raw, i) => {
++      const item = typeof raw === "string" ? { depth: 0, text: raw } : raw;
++      const depth = Math.min(3, Math.max(0, Number(item.depth) || 0));
++      const nextRaw = flow[i + 1];
++      const nextDepth = nextRaw ? (typeof nextRaw === "string" ? 0 : (Number(nextRaw.depth) || 0)) : -1;
++      let prefix = "";
++      if(depth === 0){ topIdx++; prefix = `<span class="mf-prefix">${topIdx}.</span>`; }
++      else { prefix = `<span class="mf-prefix">└</span>`; }
++      const tagHtml = item.tag ? `<span class="mf-tag">${escHtml(item.tag)}</span>` : "";
++      let nodeBtn = "";
++      if(item.nodeRef && NODES[item.nodeRef]){
++        const nd = NODES[item.nodeRef];
++        nodeBtn = `<button type="button" class="mf-node-btn" onclick="navigateTo('node','${escHtml(item.nodeRef)}')" title="打开该步骤对应的画布节点详情">节点 ${escHtml(nd.entity)} →</button>`;
++      }
++      let usesHtml = "";
++      if(Array.isArray(item.uses) && item.uses.length){
++        const rows = item.uses.map(u => {
++          const k = u.kind || "entity";
++          const ref = u.ref || "";
++          const ico = k === "config" ? "⚙" : (k === "enum" ? "☰" : "◫");
++          let label = u.label || ref;
++          if(!u.label){
++            if(k === "config"){
++              const entry = CONFIG_STORE[ref];
++              const cObj = CONCEPTS.find(c => c.id === ref);
++              label = entry ? ref : (cObj ? cObj.name : ref);
++            } else {
++              const cObj = CONCEPTS.find(c => c.id === ref);
++              if(cObj) label = cObj.name;
++            }
++          }
++          const opStr = String(u.op || "");
++          let opCls = "";
++          if(/产出|输出|写|构建|组装|回填|同步|赋值|生成|更新|唤醒|追加|发布|缓存/.test(opStr)) opCls = " op-out";
++          else if(/读|查|校验|过滤|消费|加载|索引|联表|引用|输入|遍历|判断|播放|归因|反哺|运行|上报/.test(opStr)) opCls = " op-in";
++          else if(opStr) opCls = " op-cfg";
++          const opHtml = opStr ? `<span class="mf-use-op${opCls}">${escHtml(opStr)}</span>` : "";
++          const noteHtml = u.note ? `<span class="mf-use-note">${linkifyText(u.note)}</span>` : "";
++          return `<div class="mf-use-row">
++            <button type="button" class="mf-use-pill ${escHtml(k)}" onclick="openStepUse('${escHtml(k)}','${escHtml(ref)}')" title="点击查看该${k === "config" ? "配置" : (k === "enum" ? "枚举" : "对象")}定义">${ico} ${escHtml(label)}</button>
++            ${opHtml}${noteHtml}
++          </div>`;
++        }).join("");
++        usesHtml = `<div class="mf-uses">${rows}</div>`;
++      }
++      let sampleBtn = "";
++      let sampleBox = "";
++      if(item.sample && item.sample.blocks && item.sample.blocks.length){
++        const smpId = "smp-lane-" + (++sampleSeq);
++        sampleBtn = `<button type="button" class="mf-sample-btn" onclick="toggleStepSample('${smpId}',this)" title="点击查看展开前后数据样例对照"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2" width="11" height="12" rx="2"/><line x1="5.2" y1="5.5" x2="10.8" y2="5.5"/><line x1="5.2" y1="8.3" x2="10.8" y2="8.3"/><line x1="5.2" y1="11.1" x2="8.6" y2="11.1"/></svg><span>数据样例</span></button>`;
++        const blocksHtml = item.sample.blocks.map(b =>
++          `<div class="mf-smp-block">
++            <div class="mf-smp-hd"><span>${escHtml(b.label || "")}</span>${b.badge ? `<span class="mf-smp-badge ${escHtml(b.tone || "blue")}">${escHtml(b.badge)}</span>` : ""}</div>
++            <pre class="code-block">${linkifyCode(b.code || "")}</pre>
++            ${b.note ? `<div class="mf-smp-note">${linkifyText(b.note)}</div>` : ""}
++          </div>`
++        ).join("");
++        sampleBox = `<div class="mf-sample-box" id="${smpId}">
++          ${item.sample.title ? `<div class="mf-smp-title">${escHtml(item.sample.title)}</div>` : ""}
++          <div class="mf-smp-grid">${blocksHtml}</div>
++        </div>`;
++      }
++      const arrow = (depth === 0 && nextDepth === 0) ? `<div class="mf-arrow">↓</div>` : "";
++      return `<div class="mf-step depth-${depth}"><div class="mf-step-row"><div class="mf-step-main">${prefix}${tagHtml}${linkifyText(item.text || "")}</div>${sampleBtn}${nodeBtn}</div>${usesHtml}${sampleBox}</div>${arrow}`;
++    }).join("");
++
++    if(pseudocode){
++      return `<div class="sec" data-flow-sec="${secId}">
++        <div class="flow-sec-head">
++          <div class="sec-label">${escHtml(title)}</div>
++          <div class="flow-switch" role="tablist">
++            <button type="button" class="flow-sw-btn active" onclick="switchFlowView('${secId}','text',this)">文本流程</button>
++            <button type="button" class="flow-sw-btn" onclick="switchFlowView('${secId}','code',this)">伪代码</button>
++          </div>
++        </div>
++        <div class="flow-pane active" data-flow-pane="text"><div class="mini-flow">${stepsHtml}</div></div>
++        <div class="flow-pane" data-flow-pane="code"><pre class="code-block">${linkifyCode(pseudocode)}</pre></div>
++      </div>`;
++    }
++    return `<div class="sec"><div class="sec-label">${escHtml(title)}</div><div class="mini-flow">${stepsHtml}</div></div>`;
++  }
++
++  function renderLaneQuickTabPanel(lid, tab, focusRef = null){
++    const bundle = getLaneQuickBundle(lid);
++    let html = "";
++    if(tab === "entity"){
++      const ents = bundle.entities.map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
++      if(!ents.length){
++        html = `<div class="sec-val" style="color:var(--muted)">本阶段无独立实体定义。</div>`;
++      } else {
++        ents.forEach(c => {
++          const storageHtml = renderStorageTableHtml(c.storage, c.source);
++          const fieldsHtml = renderEntityFieldsHtml(c.fields);
++          const hasFields = Boolean(fieldsHtml);
++          let defHtml = "";
++          if(c.code){
++            const lines = String(c.code).split("\n").length;
++            defHtml = renderCfgFoldHtml(
++              { title: "源码定义（Struct / Proto）", source: c.source || "", content: c.code },
++              { open: !hasFields && (ents.length === 1 || lines <= 24) }
++            );
++          }
++          const summary = c.plain || c.desc || "";
++          html += `<div class="q-ent-card" data-use-ref="${escHtml(c.id)}">
++            <div class="q-ent-head">
++              <div><span class="q-ent-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-ent-alias">${escHtml(c.alias)}</span>` : ""}</div>
++              <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
++            </div>
++            ${summary ? `<div class="q-ent-summary">${linkifyText(summary)}</div>` : ""}
++            <div class="q-ent-sec-lbl">保存位置</div>
++            ${storageHtml}
++            ${hasFields ? `<div class="q-ent-sec-lbl">核心字段</div>${fieldsHtml}` : ""}
++            ${defHtml}
++          </div>`;
++        });
++      }
++    } else if(tab === "config"){
++      const cfgs = bundle.configs.filter(k => CONFIG_STORE[k]);
++      if(!cfgs.length){
++        html = `<div class="sec-val" style="color:var(--muted)">本阶段无独立配置表。</div>`;
++      } else {
++        cfgs.forEach(k => {
++          const entry = CONFIG_STORE[k];
++          const lines = String(entry.content || "").split("\n").length;
++          html += `<div data-use-ref="${escHtml(k)}">` + renderCfgFoldHtml(entry, { storeKey: k, open: (focusRef === k) || (cfgs.length === 1 && lines <= 45) }) + `</div>`;
++        });
++      }
++    } else if(tab === "enum"){
++      const enums = bundle.enums.map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
++      if(!enums.length){
++        html = `<div class="sec-val" style="color:var(--muted)">本阶段无关联枚举。</div>`;
++      } else {
++        enums.forEach(c => {
++          const rows = (c.values || []).map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${linkifyText(v[2] || "")}</td></tr>`).join("");
++          const note = c.plain || c.desc || "";
++          html += `<div class="q-enum-card" data-use-ref="${escHtml(c.id)}">
++            <div class="q-enum-head">
++              <div><span class="q-enum-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-enum-alias">${escHtml(c.alias)}</span>` : ""}</div>
++              <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
++            </div>
++            ${note ? `<div class="q-ent-summary">${linkifyText(note)}</div>` : ""}
++            <table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
++          </div>`;
++        });
++      }
++    }
++    modalTabPanelEl.innerHTML = html;
++    modalTabPanelEl.scrollTop = 0;
++    hydrateOpenFolds(modalTabPanelEl);
++  }
++
++  function activateLaneModalTab(lid, tab, focusRef = null){
++    if(currentView && currentView.type === "lane" && currentView.id === lid){
++      currentView.tab = tab;
++    }
++    modalTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b.dataset.mtab === tab));
++    if(tab === "detail"){
++      detailModalEl.classList.remove("tab-mode");
++    } else {
++      renderLaneQuickTabPanel(lid, tab, focusRef);
++      detailModalEl.classList.add("tab-mode");
++      if(focusRef){
++        const targetEl = modalTabPanelEl.querySelector(`[data-use-ref="${CSS.escape(focusRef)}"]`);
++        if(targetEl){
++          targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
++          targetEl.classList.add("q-focus-flash");
++          setTimeout(() => targetEl.classList.remove("q-focus-flash"), 1400);
++        }
++      }
++    }
++  }
++
++  function setupLaneModalTabs(lid, initialTab = "detail"){
++    const bundle = getLaneQuickBundle(lid);
++    const nEnt = bundle.entities.length;
++    const nCfg = bundle.configs.length;
++    const nEnm = bundle.enums.length;
++    if(!nEnt && !nCfg && !nEnm){
++      resetModalTabs();
++      return;
++    }
++    let targetTab = "detail";
++    if(initialTab === "entity" && nEnt) targetTab = "entity";
++    else if(initialTab === "config" && nCfg) targetTab = "config";
++    else if(initialTab === "enum" && nEnm) targetTab = "enum";
++
++    let tabsHtml = `<button class="qtab dtl" data-mtab="detail">◉ 阶段详情</button>`;
++    if(nEnt) tabsHtml += `<button class="qtab ent" data-mtab="entity">◫ 实体与存储 (${nEnt})</button>`;
++    if(nCfg) tabsHtml += `<button class="qtab cfg" data-mtab="config">⚙ 配置 (${nCfg})</button>`;
++    if(nEnm) tabsHtml += `<button class="qtab enm" data-mtab="enum">☰ 枚举 (${nEnm})</button>`;
++    modalTabsEl.innerHTML = tabsHtml;
++    modalTabsEl.classList.add("show");
++    modalTabsEl.querySelectorAll(".qtab").forEach(btn => {
++      btn.addEventListener("click", () => activateLaneModalTab(lid, btn.dataset.mtab));
++    });
++    activateLaneModalTab(lid, targetTab);
++  }
++
++  function renderLaneModal(lid, activeTab = "detail"){
++    const lane = getLaneById(lid);
++    if(!lane) return;
++    closeOverviewCard();
++    clearActiveVisuals();
++    document.querySelectorAll(`[data-lane-id="${lane.id}"]`).forEach(el => el.classList.add("active-lane"));
++
++    setLaneBadge(lane.stageCode || lane.shortLabel || "阶段", lane.badgeBg, lane.badgeFg);
++    dKind.textContent = KIND_LABELS.lane;
++    dEntity.textContent = lane.label || lane.id;
++    dName.textContent = lane.subtitle || "";
++
++    let left = "";
++    const navHtml = renderLaneNavHtml(lane.id, "modal");
++    if(navHtml) left += `<div class="sec">${navHtml}</div>`;
++    if(lane.plain) left += renderPlainBox(lane.plain);
++    if(lane.inputs || lane.outputs){
++      left += `<div class="sec"><div class="sec-label">阶段输入与输出</div><div class="stage-io-grid">`;
++      if(lane.inputs){
++        left += `<div class="stage-io-card io-in"><div class="stage-io-hd">▸ 阶段输入（Inputs）</div><div>${linkifyText(lane.inputs)}</div></div>`;
++      }
++      if(lane.outputs){
++        left += `<div class="stage-io-card io-out"><div class="stage-io-hd">◂ 阶段输出（Outputs）</div><div>${linkifyText(lane.outputs)}</div></div>`;
++      }
++      left += `</div></div>`;
++    }
++    if(lane.source){
++      left += `<div class="sec"><div class="sec-label">涉及代码与配置入口</div><div class="sec-val"><code>${escHtml(lane.source)}</code></div></div>`;
++    }
++    if(Array.isArray(lane.flow) && lane.flow.length){
++      left += renderStageFlowSection("阶段处理步骤", lane.flow, lane.pseudocode || "");
++    }
++    const lnodes = getLaneNodes(lane.id).sort((a, b) => (a.col || 0) - (b.col || 0) || (a.order || 0) - (b.order || 0));
++    if(lnodes.length){
++      const chips = lnodes.map(n => {
++        const kcls = n.kind === "config" ? "cfg" : (n.mainline ? "ml" : "");
++        const klbl = n.kind === "config" ? "配置" : (n.kind === "hub" ? "存储" : (n.kind === "entity" ? "实体" : "主线"));
++        return `<button class="hit-chip" onclick="navigateTo('node','${n.id}')"><span class="stage-chip-kind ${kcls}">${klbl}</span>${escHtml(n.entity)} · ${escHtml(n.name)}</button>`;
++      }).join("");
++      left += `<div class="sec"><div class="sec-label">本阶段包含环节（${lnodes.length}，点击直达）</div><div class="hit-chips">${chips}</div></div>`;
++    }
++    if(Array.isArray(lane.details) && lane.details.length){
++      left += `<div class="sec"><div class="sec-label">关键约束与注意事项</div><ul class="sec-list">${lane.details.map(d => `<li>${linkifyText(d)}</li>`).join("")}</ul></div>`;
++    }
++
++    const relConcepts = getLaneRelatedConcepts(lane.id);
++    const right = renderRelatedCardsHtml(relConcepts, "本阶段核心实体 / 配置 / ID / 枚举 / 转换");
++
++    colLeft.innerHTML = left;
++    colRight.innerHTML = right;
++    hydrateOpenFolds(colRight);
++    setupLaneModalTabs(lane.id, activeTab || "detail");
++    openModalShell();
++  }
++
++  function showLaneOverviewCard(lid){
++    const lane = getLaneById(lid);
++    if(!lane) return;
++    closeModal();
++    clearActiveVisuals();
++    overviewItem = { type: "lane", id: lane.id };
++    document.querySelectorAll(`[data-lane-id="${lane.id}"]`).forEach(el => el.classList.add("active-lane"));
++
++    setMiniLane(lane.stageCode || lane.shortLabel || "阶段", lane.badgeBg, lane.badgeFg);
++    mKind.textContent = KIND_LABELS.lane;
++    mEntity.textContent = lane.label || lane.id;
++    mSub.textContent = lane.subtitle || "";
++
++    let bodyHtml = "";
++    if(lane.plain){
++      bodyHtml += `<div class="plain-box compact"><span class="plain-tag">阶段职责</span>${escHtml(lane.plain)}</div>`;
++    }
++    if(lane.inputs || lane.outputs){
++      bodyHtml += `<div class="mini-io-grid">`;
++      if(lane.inputs){
++        bodyHtml += `<div class="mini-io-row io-in"><span class="mini-io-tag">输入</span><span class="mini-io-text">${escHtml(lane.inputs)}</span></div>`;
++      }
++      if(lane.outputs){
++        bodyHtml += `<div class="mini-io-row io-out"><span class="mini-io-tag">输出</span><span class="mini-io-text">${escHtml(lane.outputs)}</span></div>`;
++      }
++      bodyHtml += `</div>`;
++    }
++    if(Array.isArray(lane.flow) && lane.flow.length){
++      const itemsHtml = lane.flow.map((raw, idx) => {
++        const s = typeof raw === "string" ? { text: raw } : (raw || {});
++        const tag = s.tag ? `<span class="mini-step-tag">${escHtml(s.tag)}</span>` : "";
++        const goBtn = (s.nodeRef && NODES[s.nodeRef])
++          ? `<button type="button" class="mini-step-go" onclick="event.stopPropagation();navigateTo('node','${escHtml(s.nodeRef)}')">看节点 →</button>`
++          : "";
++        return `<div class="mini-step-item"><span class="mini-step-num">${idx + 1}.</span>${tag}<span class="mini-step-txt">${escHtml(s.text || "")}</span>${goBtn}</div>`;
++      }).join("");
++      bodyHtml += `<div class="mini-steps-wrap"><div class="mini-steps-hd"><span>核心步骤（${lane.flow.length} 步）</span><span>点右侧可直达节点</span></div>${itemsHtml}</div>`;
++    }
++
++    const bundle = getLaneQuickBundle(lane.id);
++    if(bundle.entities.length || bundle.configs.length || bundle.enums.length){
++      let qBtns = "";
++      if(bundle.entities.length){
++        qBtns += `<button type="button" class="mini-qbtn ent" onclick="event.stopPropagation();openLaneModal('${lane.id}','entity')">◫ 实体 (${bundle.entities.length})</button>`;
++      }
++      if(bundle.configs.length){
++        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openLaneModal('${lane.id}','config')">⚙ 配置 (${bundle.configs.length})</button>`;
++      }
++      if(bundle.enums.length){
++        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openLaneModal('${lane.id}','enum')">☰ 枚举 (${bundle.enums.length})</button>`;
++      }
++      bodyHtml += `<div class="mini-quick-row">${qBtns}</div>`;
++    }
++
++    const navHtml = renderLaneNavHtml(lane.id, "overview");
++    if(navHtml) bodyHtml += navHtml;
++    bodyHtml += `<div class="mini-foot"><span>共 ${(lane.flow || []).length} 步 · ${bundle.nodes.length} 个环节</span><strong>点击放大查看完整详情与伪代码 ⤢</strong></div>`;
++
++    miniCard.classList.add("is-lane");
++    miniBody.innerHTML = bodyHtml;
++    miniCard.classList.add("open");
++    miniCard.setAttribute("aria-hidden", "false");
++  }
++
++  // Wrap existing navigation & overview handlers cleanly
++  const _origClearActiveVisuals = clearActiveVisuals;
++  clearActiveVisuals = function(){
++    _origClearActiveVisuals();
++    document.querySelectorAll(".active-lane").forEach(el => el.classList.remove("active-lane"));
++  };
++
++  const _origCloseOverviewCard = closeOverviewCard;
++  closeOverviewCard = function(){
++    if(miniCard) miniCard.classList.remove("is-lane");
++    _origCloseOverviewCard();
++  };
++
++  const _origShowOverviewCard = showOverviewCard;
++  showOverviewCard = function(type, id){
++    if(type === "lane"){
++      showLaneOverviewCard(id);
++      return;
++    }
++    if(miniCard) miniCard.classList.remove("is-lane");
++    _origShowOverviewCard(type, id);
++  };
++
++  const _origNavigateTo = navigateTo;
++  navigateTo = function(type, id, pushHistory = true, tab = "detail"){
++    if(type === "lane"){
++      if(pushHistory && currentView && (currentView.type !== type || currentView.id !== id)){
++        historyStack.push({ ...currentView });
++        if(historyStack.length > 25) historyStack.shift();
++      }
++      currentView = { type: "lane", id, tab: tab || "detail" };
++      updateBackBtn();
++      renderLaneModal(id, currentView.tab);
++      return;
++    }
++    _origNavigateTo(type, id, pushHistory, tab);
++  };
++
++  const _origOpenStepUse = window.openStepUse;
++  window.openStepUse = function(kind, ref){
++    if(currentView && currentView.type === "lane"){
++      const lid = currentView.id;
++      const bundle = getLaneQuickBundle(lid);
++      if(kind === "entity" && bundle.entities.includes(ref)){ activateLaneModalTab(lid, "entity", ref); return; }
++      if(kind === "config" && bundle.configs.includes(ref)){ activateLaneModalTab(lid, "config", ref); return; }
++      if(kind === "enum" && bundle.enums.includes(ref)){ activateLaneModalTab(lid, "enum", ref); return; }
++    }
++    _origOpenStepUse(kind, ref);
++  };
++
++  window.openLaneModal = function(lid, tab = "detail"){
++    navigateTo("lane", lid, true, tab || "detail");
++  };
++  window.stepOverviewLane = function(lid){
++    const lane = getLaneById(lid);
++    if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
++    showLaneOverviewCard(lid);
++  };
++  window.navigateToLaneStep = function(lid){
++    navigateTo("lane", lid, true, "detail");
++  };
++  window.highlightLaneAndClose = function(lid){
++    const lane = getLaneById(lid);
++    if(!lane) return;
++    const nids = getLaneNodes(lane.id).map(n => n.id);
++    fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
++    highlightNodes(nids, lane.stageCode || lane.shortLabel || lane.label);
++  };
++
++  // Bind clickable Lane Badges
++  document.querySelectorAll(".lane-badge[data-lane-id]").forEach(el => {
++    el.addEventListener("click", e => {
++      if(moved) return;
++      e.stopPropagation();
++      const lid = el.dataset.laneId;
++      const lane = getLaneById(lid);
++      if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
++      showLaneOverviewCard(lid);
++    });
++  });
++
++  // Enhance top spine pills & bottom focus buttons: focus lane + open stage overview card
++  document.querySelectorAll("[data-focus-lane]").forEach(el => {
++    el.addEventListener("click", e => {
++      if(viewport.contains(el) && moved) return;
++      if(e.target && e.target.closest && e.target.closest(".spine-detail-btn")) return;
++      const lid = el.dataset.focusLane;
++      if(lid && getLaneById(lid)) showLaneOverviewCard(lid);
++    });
++  });
++
++  // Reset drag state if window loses focus mid-drag
++  window.addEventListener("blur", () => {
++    dragging = false;
++    moved = false;
++    viewport.classList.remove("dragging");
++  });
++
++  // Bind spine right-side "详情 ↗" direct modal buttons
++  document.querySelectorAll(".spine-detail-btn[data-open-lane]").forEach(el => {
++    el.addEventListener("click", e => {
++      if(moved) return;
++      e.stopPropagation();
++      const lid = el.dataset.openLane;
++      const lane = getLaneById(lid);
++      if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
++      navigateTo("lane", lid, true, "detail");
++    });
++  });
++})();
++
+ </script>
+ </body>
+ </html>
+diff --git a/skills/flow-atlas/references/spec-schema.md b/skills/flow-atlas/references/spec-schema.md
+index 7135716..cc22c5c 100644
+--- a/skills/flow-atlas/references/spec-schema.md
++++ b/skills/flow-atlas/references/spec-schema.md
+@@ -99,6 +99,9 @@
+ | `shortLabel` | 否 | 聚焦按钮短名，如 `"离线"` |
+ | `x`, `y`, `w`, `h` | 否（自动布局可省） | 泳道背景框坐标与尺寸；省略后由 `layout_flow.py` / `build_atlas.py --auto-layout` 按泳道顺序与节点包络自动计算 |
+ | `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
++| `stageCode`, `subtitle` | 否 | 阶段编号徽标（如 `"阶段1"`）与阶段副标题摘要；提供任一阶段详情字段后，泳道角标自动附加 `i` 图标、顶部 `spine` 胶囊右侧附加 `详情 ↗` 按钮，支持点击展开阶段概述卡与 4-Tab 完整阶段详情弹窗（详情 / 实体与存储 / 配置 / 枚举） |
++| `plain`, `inputs`, `outputs`, `source` | 否 | 阶段级大白话职责、阶段输入/输出边界与代码配置入口 |
++| `flow[]`, `pseudocode`, `details[]` | 否 | 阶段级处理步骤（支持 `nodeRef` 指向画布节点 `id` 一键直达、以及 `uses[]`/`sample`）、配套中文伪代码与关键约束列表 |
+ 
+ ### `services[]`（虚线边界）
+ | 字段 | 必填 | 说明 |
+@@ -182,6 +185,7 @@
+ | `depth` | 否 | 缩进层级 `0..3`（默认 `0`）：`0`=顶层顺序步骤（编号 `1.` `2.`，相邻 `0` 级间画 `↓`）；`1/2/3`=逐级向右缩进并加蓝/橙/紫左引导竖线与 `└` 连接符，严禁跨级跳层（如 `0 → 2`） |
+ | `tag` | 否 | 短语义徽标（2~12 字），如 `"遍历 []OrderItem"`、`"分支 true"`、`"子集校验"`、`"转换点"` |
+ | `uses[]` | 推荐 | 本步骤用到的实体 / 配置 / 枚举关联及使用说明：`[{ "kind": "entity"\|"config"\|"enum", "ref": "<id 或 configKey>", "op": "产出/读/校验/过滤/映射", "note": "一句话说明本步怎么用它（产出/中间对象建议附类型与 1 行值样例）" }]`；其中 `kind="config"` 的 `ref` 必须命中顶层 `configs{}` 键（`validate_flow.py` 默认硬校验，仅旧稿可传 `--allow-concept-config-ref` 放行）；`op` 自动按语义三色渲染：**产出/写/回填/输出 = 绿**、**读/校验/过滤/遍历 = 蓝**、**映射/控/加权/排序 = 橙** |
++| `nodeRef` | 否 | 阶段级 `lanes[].flow[]` 可选指向对应画布节点 `id`（须存在于 `nodes[]`），在阶段概述卡与阶段弹窗步骤右侧渲染直达节点按钮 |
+ | `sample` | 否 | 提供后在步骤右侧显示带文档图标的 **`数据样例`** 按钮，点击就地展开/收起前后对照卡片；`blocks[]` 每项含 `label`、`code`（JSON 自动美化 + 符号可点击）、可选 `badge`、`tone`（`blue`\|`warn`\|`ok`）、`note` |
+ 
+ ### `edges[]`
+diff --git a/skills/flow-atlas/scripts/_geom.py b/skills/flow-atlas/scripts/_geom.py
+index d8c1923..20d5262 100644
+--- a/skills/flow-atlas/scripts/_geom.py
++++ b/skills/flow-atlas/scripts/_geom.py
+@@ -97,8 +97,27 @@ def compute_service_box(svc, nodes_by_id):
+     return min_x, min_y, max_x - min_x, max_y - min_y
+ 
+ 
++STAGE_DETAIL_FIELDS = (
++    "plain", "inputs", "outputs", "flow", "pseudocode", "details", "source", "stageCode", "subtitle"
++)
++
++
++def has_lane_detail(lane):
++    """Return True when a lane declares optional stage-detail card/modal fields."""
++    if not isinstance(lane, dict):
++        return False
++    for k in STAGE_DETAIL_FIELDS:
++        val = lane.get(k)
++        if isinstance(val, str) and val.strip():
++            return True
++        if isinstance(val, list) and len(val) > 0:
++            return True
++    return False
++
++
+ def lane_badge_rect(lane):
+-    lbw = max(96, int(est_text_width(lane.get("label", ""), 12) + 30))
++    extra = 24 if has_lane_detail(lane) else 0
++    lbw = max(96, int(est_text_width(lane.get("label", ""), 12) + 30 + extra))
+     return (lane["x"] + 20, lane["y"] + 16, lbw, 26)
+ 
+ 
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index 57fe61e..b80a458 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -27,6 +27,7 @@ from _geom import (  # noqa: E402
+     best_label_pos,
+     compute_service_box,
+     est_text_width,
++    has_lane_detail,
+     lane_badge_rect,
+     service_badge_layout,
+     spine_capsule_rect,
+@@ -370,7 +371,7 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
+                 cfg_val["content"] = pretty_json_code(str(cfg_val["content"]))
+ 
+     # Auto beauty-format all JSON code blocks (including step-level samples)
+-    for group in (nodes_list, edges_list, concepts_list):
++    for group in (lanes, nodes_list, edges_list, concepts_list):
+         for obj in group:
+             if obj.get("code"):
+                 obj["code"] = pretty_json_code(obj["code"])
+@@ -434,10 +435,22 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
+                 )
+             else:
+                 sp_text = f'<text x="{sx + sw / 2:.1f}" y="{sy + sh / 2 + 4.5:.1f}" font-size="12" font-weight="800" fill="{sfg}" text-anchor="middle">{esc(sp_title)}</text>'
++            sp_detail_btn = ""
++            if lane_ref and has_lane_detail(lane_ref) and sw >= 200:
++                dbw, dbh = 66, 22
++                dbx = sx + sw - dbw - 10
++                dby = sy + (sh - dbh) / 2
++                sp_detail_btn = (
++                    f'<g class="spine-detail-btn" data-open-lane="{lid}">'
++                    f'<title>查看该阶段完整详情（输入 / 输出 / 步骤）</title>'
++                    f'<rect x="{dbx:.1f}" y="{dby:.1f}" width="{dbw}" height="{dbh}" rx="7" fill="rgba(255,255,255,0.86)" stroke="{sbd}" stroke-width="1.1"/>'
++                    f'<text x="{dbx + dbw / 2:.1f}" y="{dby + 14.5:.1f}" font-size="10.5" font-weight="700" fill="{sfg}" text-anchor="middle">详情 ↗</text>'
++                    f'</g>'
++                )
+             svg_parts.append(
+                 f'  <g class="spine-pill" data-focus-lane="{lid}">'
+                 f'<rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="12" fill="{sbg}" stroke="{sbd}" stroke-width="1.4"/>'
+-                f'{sp_text}'
++                f'{sp_text}{sp_detail_btn}'
+                 f'</g>'
+             )
+             if idx < len(spine_list) - 1:
+@@ -452,18 +465,36 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
+ 
+     # 1. Lanes
+     for l in lanes:
++        lid = esc(l["id"])
+         bg = l.get("bg", "#f8fafc")
+         bd = l.get("border", "#cbd5e1")
+         bbg = l.get("badgeBg", "#dbeafe")
+         bfg = l.get("badgeFg", "#1d4ed8")
+         bx, by, bw, bh = lane_badge_rect(l)
++        detailed = has_lane_detail(l)
+         svg_parts.append(
+-            f'  <rect x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
+-        )
+-        svg_parts.append(
+-            f'  <rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
+-            f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
++            f'  <rect class="lane-box" data-lane-id="{lid}" x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
+         )
++        if detailed:
++            cx = bx + bw - 13.0
++            cy = by + bh / 2.0
++            tx = bx + (bw - 20.0) / 2.0
++            svg_parts.append(
++                f'  <g class="lane-badge" data-lane-id="{lid}">'
++                f'<title>点击查看「{esc(l["label"])}」阶段详情卡片（输入 / 输出 / 步骤）</title>'
++                f'<rect x="{bx}" y="{by}" width="{bw:.1f}" height="{bh}" rx="13" fill="{bbg}" stroke="{bd}" stroke-width="1"/>'
++                f'<text x="{tx:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
++                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="7" fill="rgba(255,255,255,0.85)" stroke="{bfg}" stroke-width="1.1"/>'
++                f'<text x="{cx:.1f}" y="{cy + 3.5:.1f}" font-size="9.5" font-weight="800" fill="{bfg}" text-anchor="middle">i</text>'
++                f'</g>'
++            )
++        else:
++            svg_parts.append(
++                f'  <g class="lane-badge" data-lane-id="{lid}">'
++                f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
++                f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
++                f'</g>'
++            )
+ 
+     # 2. Service / Module dashed boundaries
+     services_map = {}
+diff --git a/skills/flow-atlas/scripts/validate_flow.py b/skills/flow-atlas/scripts/validate_flow.py
+index bf19367..c9bfd9d 100644
+--- a/skills/flow-atlas/scripts/validate_flow.py
++++ b/skills/flow-atlas/scripts/validate_flow.py
+@@ -127,6 +127,7 @@ def validate_flow_and_pseudocode(
+     enum_ids=None,
+     config_concept_ids=None,
+     allow_concept_config_ref=False,
++    node_ids=None,
+ ):
+     flow = obj.get("flow")
+     if flow is not None:
+@@ -164,6 +165,12 @@ def validate_flow_and_pseudocode(
+                             f"{owner_label} flow[{idx}] contains long non-breaking token ({len(long_tok)} chars) "
+                             f"'{long_tok[:28]}...' — insert spaces or separators to avoid modal overflow"
+                         )
++                    node_ref = step.get("nodeRef")
++                    if node_ref is not None:
++                        if not isinstance(node_ref, str) or not node_ref.strip():
++                            errors.append(f"{owner_label} flow[{idx}].nodeRef must be a non-empty string")
++                        elif node_ids is not None and node_ref not in node_ids:
++                            errors.append(f"{owner_label} flow[{idx}].nodeRef references unknown node '{node_ref}'")
+                     uses = step.get("uses")
+                     if uses is not None:
+                         if not isinstance(uses, list):
+@@ -394,6 +401,21 @@ def validate_spec(spec: dict, *, allow_concept_config_ref: bool = False) -> dict
+             configs_pool=configs, entity_ids=entity_ids_all,
+             enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
+             allow_concept_config_ref=allow_concept_config_ref,
++            node_ids=node_ids,
++        )
++
++    # 1b. Lane stage-detail validation (optional flow / pseudocode / configRefs)
++    for l in lanes:
++        lid = l.get("id")
++        if not lid:
++            continue
++        _check_cfg_refs(f"lane {lid}", l)
++        validate_flow_and_pseudocode(
++            f"lane {lid}", l, errors, warnings,
++            configs_pool=configs, entity_ids=entity_ids_all,
++            enum_ids=enum_ids_all, config_concept_ids=config_concept_ids_all,
++            allow_concept_config_ref=allow_concept_config_ref,
++            node_ids=node_ids,
+         )
+ 
+     # 2. Sibling node overlap & breathing spacing check
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index b0c39b7..7861083 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -716,6 +716,91 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
+             cli_compat = run_py("validate_flow.py", str(sp), "--allow-concept-config-ref")
+             self.assertEqual(cli_compat.returncode, 0, cli_compat.stdout + cli_compat.stderr)
+ 
++    def test_stage_detail_cards_render_and_validate(self) -> None:
++        """Lanes with stage-detail fields render clickable badges/spine buttons and validate nodeRef."""
++        sys.path.insert(0, str(SCRIPTS_DIR))
++        try:
++            import _geom
++            import render_flow
++            import validate_flow
++        finally:
++            sys.path.pop(0)
++
++        spec = json.loads(EXAMPLE_SPEC.read_text(encoding="utf-8"))
++        # 1. Backward compatibility: minimal lanes have no detail and keep baseline badge width
++        minimal_lane = copy.deepcopy(spec["lanes"][0])
++        self.assertFalse(_geom.has_lane_detail(minimal_lane))
++        min_w = _geom.lane_badge_rect(minimal_lane)[2]
++
++        # 2. Enrich lane with stage-detail fields
++        spec["spine"] = [
++            {
++                "title": "阶段1 · 订单处理",
++                "sub": "校验 → 状态更新",
++                "lane": spec["lanes"][0]["id"],
++            }
++        ]
++        spec["lanes"][0].update(
++            {
++                "stageCode": "阶段1",
++                "subtitle": "从请求入参到订单落库",
++                "plain": "完成订单入参校验与规则匹配。",
++                "inputs": "OrderRequest 原始请求",
++                "outputs": "OrderDraft 已校验草稿",
++                "source": "order/service.go",
++                "flow": [
++                    {
++                        "depth": 0,
++                        "tag": "校验",
++                        "text": "校验请求并调用 ValidateOrder(OrderRequest) → OrderDraft",
++                        "nodeRef": spec["nodes"][0]["id"],
++                        "uses": [
++                            {
++                                "kind": "config",
++                                "ref": next(iter(spec["configs"].keys())),
++                                "op": "读",
++                                "note": "读取订单校验规则",
++                            }
++                        ],
++                    }
++                ],
++                "pseudocode": "草稿 ← ValidateOrder(OrderRequest)\n返回 草稿",
++                "details": ["所有校验失败均快速返回错误码"],
++            }
++        )
++        self.assertTrue(_geom.has_lane_detail(spec["lanes"][0]))
++        detailed_w = _geom.lane_badge_rect(spec["lanes"][0])[2]
++        self.assertGreater(detailed_w, min_w)
++        long_lane = copy.deepcopy(minimal_lane)
++        long_lane["label"] = "阶段1 · 订单校验与落库"
++        long_min_w = _geom.lane_badge_rect(long_lane)[2]
++        long_lane["plain"] = "完成订单入参校验。"
++        self.assertEqual(_geom.lane_badge_rect(long_lane)[2], long_min_w + 24)
++
++        res = validate_flow.validate_spec(spec)
++        self.assertTrue(res["valid"], res["errors"])
++
++        with tempfile.TemporaryDirectory() as tmp:
++            out_html = Path(tmp) / "stage_detail.html"
++            render_flow.render_spec(spec, out_html, plain=True, quiet=True)
++            html = out_html.read_text(encoding="utf-8")
++            self.assertIn('class="lane-box" data-lane-id=', html)
++            self.assertIn('class="lane-badge" data-lane-id=', html)
++            self.assertIn('class="spine-detail-btn" data-open-lane=', html)
++            self.assertIn("initStageCards", html)
++            self.assertIn("renderLaneModal", html)
++            self.assertIn("showLaneOverviewCard", html)
++
++        # 3. Invalid lane flow[].nodeRef is rejected
++        bad_spec = copy.deepcopy(spec)
++        bad_spec["lanes"][0]["flow"][0]["nodeRef"] = "nonexistent_node_id"
++        bad_res = validate_flow.validate_spec(bad_spec)
++        self.assertFalse(bad_res["valid"])
++        self.assertTrue(
++            any("nodeRef references unknown node" in e for e in bad_res["errors"]),
++            bad_res["errors"],
++        )
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

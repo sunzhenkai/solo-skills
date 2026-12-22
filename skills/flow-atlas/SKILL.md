@@ -40,7 +40,7 @@ description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由�
 
 核心建模要点：
 - **逻辑定位代替手算像素**：默认省略 `lanes[]`/`nodes[]` 的 `x/y/w/h` 与 `edges[]` 的 `points`/`labelPos`，仅声明 `lane`、可选 `col`（逻辑列号，省略时按拓扑自动推导）、`tier`（`config` / `main` / `aux`）、`order` 与 `parent`（父容器 `container: true`），交由 `layout_flow.py` 确定性排布并自动避障路由。确需局部微调时再对单个对象补充显式坐标。
-- **单一服务虚线框**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条。
+- **单一服务虚线框与阶段详情**：每个 `services[]` 对应单一真实部署服务/进程，跨多阶段出现时使用同色系；主干里程碑节点标 `milestone: true`，复杂多阶段链路配置顶部 `spine[]` 导览条，并可在 `lanes[]` 补充阶段级 `plain`/`inputs`/`outputs`/`flow[]`（支持 `nodeRef`）/`pseudocode` 自动生成可点击阶段详情卡与 4-Tab 弹窗。
 - **克制画布信息密度**：仅给跨阶段、分支或核心转换连线贴短标签（≤ 40%）；节点画布只保留规范 `UpperCamelCase` 实体名与简短副标题，补充说明收入弹窗详情。
 
 ### 3. 一键布局 → 校验 → 编译 → 验收

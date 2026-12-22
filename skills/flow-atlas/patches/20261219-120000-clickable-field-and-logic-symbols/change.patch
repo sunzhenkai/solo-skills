@@ -1,0 +1,81 @@
+diff --git a/skills/flow-atlas/assets/canvas_template.html b/skills/flow-atlas/assets/canvas_template.html
+index 897de34..dc1f7c8 100644
+--- a/skills/flow-atlas/assets/canvas_template.html
++++ b/skills/flow-atlas/assets/canvas_template.html
+@@ -727,6 +727,7 @@ svg{display:block; user-select:none}
+ .q-field-table th{background:#f8fafc; font-weight:700; color:var(--muted); font-size:11px; white-space:nowrap}
+ .q-field-name{font-family:var(--mono); font-size:11.5px; font-weight:700; color:#0f172a; white-space:nowrap}
+ .q-field-type{font-family:var(--mono); font-size:11px; color:#2563eb; white-space:nowrap}
++.q-field-name .sym-link, .q-field-type .sym-link{font-family:var(--mono); font-size:inherit; padding:0 3px}
+ .q-layer-pill{
+   display:inline-block; font-size:10.5px; font-weight:700; padding:1px 7px;
+   border-radius:5px; white-space:nowrap; background:#e2e8f0; color:#334155;
+@@ -1063,6 +1064,10 @@ function registerAliasTokens(aliasStr, target){
+   tokens.forEach(raw => {
+     const clean = raw.replace(/\.txt$/i, "").replace(/^\.+|\.+$/g, "");
+     const parts = [raw, clean];
++    if(clean.includes(".")){
++      const tail = clean.split(".").pop();
++      if(tail) parts.push(tail);
++    }
+     parts.forEach(tok => {
+       if(!tok || tok.length < 3) return;
+       if(STOP_ALIAS.has(tok.toLowerCase())) return;
+@@ -2382,8 +2387,8 @@ function renderEntityFieldsHtml(fields){
+   if(!Array.isArray(fields) || !fields.length) return "";
+   const rows = fields.map(f =>
+     `<tr>
+-      <td><span class="q-field-name">${escHtml(f[0] || "")}</span></td>
+-      <td><span class="q-field-type">${escHtml(f[1] || "")}</span></td>
++      <td><span class="q-field-name">${linkifyText(f[0] || "")}</span></td>
++      <td><span class="q-field-type">${linkifyText(f[1] || "")}</span></td>
+       <td>${linkifyText(f[2] || "")}</td>
+     </tr>`
+   ).join("");
+@@ -2522,10 +2527,33 @@ window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewC
+ let logicBackdrop = null;
+ const btnOpenLogic = document.getElementById("btn-open-logic");
+ 
++function linkifyDomContainer(root){
++  if(!root || !symbolRegex) return;
++  const targets = root.querySelectorAll(".l-tldr, .l-step-b, .l-demo-h, .l-table td, .l-box, .l-myth-no, .l-myth-yes, .l-myth-d");
++  targets.forEach(el => {
++    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
++    const nodes = [];
++    let n;
++    while((n = walker.nextNode())){
++      if(!n.nodeValue) continue;
++      const p = n.parentElement;
++      if(!p || p.closest("button, pre, .cfg-fold, .sym-link, .code-sym-link")) continue;
++      symbolRegex.lastIndex = 0;
++      if(symbolRegex.test(n.nodeValue)) nodes.push(n);
++    }
++    nodes.forEach(tn => {
++      const span = document.createElement("span");
++      span.innerHTML = linkifyText(tn.nodeValue);
++      tn.replaceWith(...span.childNodes);
++    });
++  });
++}
++
+ function initLogicModal(logicHtml){
+   const mount = document.getElementById("logic-mount");
+   if(!mount || !logicHtml) return;
+   mount.innerHTML = logicHtml;
++  linkifyDomContainer(mount);
+   logicBackdrop = document.getElementById("logic-backdrop");
+   const btnCloseLogic = document.getElementById("btn-close-logic");
+   if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
+diff --git a/skills/flow-atlas/tests/test_flow_atlas.py b/skills/flow-atlas/tests/test_flow_atlas.py
+index 7861083..9fdf4a7 100644
+--- a/skills/flow-atlas/tests/test_flow_atlas.py
++++ b/skills/flow-atlas/tests/test_flow_atlas.py
+@@ -790,6 +790,8 @@ class FlowAtlasVerifyHtmlTest(unittest.TestCase):
+             self.assertIn("initStageCards", html)
+             self.assertIn("renderLaneModal", html)
+             self.assertIn("showLaneOverviewCard", html)
++            self.assertIn("linkifyDomContainer", html)
++            self.assertIn('class="q-field-type">${linkifyText(f[1] || "")}', html)
+ 
+         # 3. Invalid lane flow[].nodeRef is rejected
+         bad_spec = copy.deepcopy(spec)

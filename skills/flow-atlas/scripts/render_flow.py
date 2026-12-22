@@ -27,6 +27,7 @@ from _geom import (  # noqa: E402
     best_label_pos,
     compute_service_box,
     est_text_width,
+    has_lane_detail,
     lane_badge_rect,
     service_badge_layout,
     spine_capsule_rect,
@@ -370,7 +371,7 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
                 cfg_val["content"] = pretty_json_code(str(cfg_val["content"]))
 
     # Auto beauty-format all JSON code blocks (including step-level samples)
-    for group in (nodes_list, edges_list, concepts_list):
+    for group in (lanes, nodes_list, edges_list, concepts_list):
         for obj in group:
             if obj.get("code"):
                 obj["code"] = pretty_json_code(obj["code"])
@@ -434,10 +435,22 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
                 )
             else:
                 sp_text = f'<text x="{sx + sw / 2:.1f}" y="{sy + sh / 2 + 4.5:.1f}" font-size="12" font-weight="800" fill="{sfg}" text-anchor="middle">{esc(sp_title)}</text>'
+            sp_detail_btn = ""
+            if lane_ref and has_lane_detail(lane_ref) and sw >= 200:
+                dbw, dbh = 66, 22
+                dbx = sx + sw - dbw - 10
+                dby = sy + (sh - dbh) / 2
+                sp_detail_btn = (
+                    f'<g class="spine-detail-btn" data-open-lane="{lid}">'
+                    f'<title>查看该阶段完整详情（输入 / 输出 / 步骤）</title>'
+                    f'<rect x="{dbx:.1f}" y="{dby:.1f}" width="{dbw}" height="{dbh}" rx="7" fill="rgba(255,255,255,0.86)" stroke="{sbd}" stroke-width="1.1"/>'
+                    f'<text x="{dbx + dbw / 2:.1f}" y="{dby + 14.5:.1f}" font-size="10.5" font-weight="700" fill="{sfg}" text-anchor="middle">详情 ↗</text>'
+                    f'</g>'
+                )
             svg_parts.append(
                 f'  <g class="spine-pill" data-focus-lane="{lid}">'
                 f'<rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="12" fill="{sbg}" stroke="{sbd}" stroke-width="1.4"/>'
-                f'{sp_text}'
+                f'{sp_text}{sp_detail_btn}'
                 f'</g>'
             )
             if idx < len(spine_list) - 1:
@@ -452,18 +465,36 @@ def render_spec(spec: dict, out_path: Path, plain: bool = False, quiet: bool = F
 
     # 1. Lanes
     for l in lanes:
+        lid = esc(l["id"])
         bg = l.get("bg", "#f8fafc")
         bd = l.get("border", "#cbd5e1")
         bbg = l.get("badgeBg", "#dbeafe")
         bfg = l.get("badgeFg", "#1d4ed8")
         bx, by, bw, bh = lane_badge_rect(l)
+        detailed = has_lane_detail(l)
         svg_parts.append(
-            f'  <rect x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
+            f'  <rect class="lane-box" data-lane-id="{lid}" x="{l["x"]}" y="{l["y"]}" width="{l["w"]}" height="{l["h"]}" rx="22" fill="{bg}" stroke="{bd}" stroke-width="1.5"/>'
         )
-        svg_parts.append(
-            f'  <rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
-            f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
-        )
+        if detailed:
+            cx = bx + bw - 13.0
+            cy = by + bh / 2.0
+            tx = bx + (bw - 20.0) / 2.0
+            svg_parts.append(
+                f'  <g class="lane-badge" data-lane-id="{lid}">'
+                f'<title>点击查看「{esc(l["label"])}」阶段详情卡片（输入 / 输出 / 步骤）</title>'
+                f'<rect x="{bx}" y="{by}" width="{bw:.1f}" height="{bh}" rx="13" fill="{bbg}" stroke="{bd}" stroke-width="1"/>'
+                f'<text x="{tx:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
+                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="7" fill="rgba(255,255,255,0.85)" stroke="{bfg}" stroke-width="1.1"/>'
+                f'<text x="{cx:.1f}" y="{cy + 3.5:.1f}" font-size="9.5" font-weight="800" fill="{bfg}" text-anchor="middle">i</text>'
+                f'</g>'
+            )
+        else:
+            svg_parts.append(
+                f'  <g class="lane-badge" data-lane-id="{lid}">'
+                f'<rect x="{bx}" y="{by}" width="{bw}" height="{bh}" rx="13" fill="{bbg}"/>'
+                f'<text x="{bx + bw / 2:.1f}" y="{by + 17}" font-size="12" font-weight="700" fill="{bfg}" text-anchor="middle">{esc(l["label"])}</text>'
+                f'</g>'
+            )
 
     # 2. Service / Module dashed boundaries
     services_map = {}

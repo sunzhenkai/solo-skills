@@ -727,6 +727,7 @@ svg{display:block; user-select:none}
 .q-field-table th{background:#f8fafc; font-weight:700; color:var(--muted); font-size:11px; white-space:nowrap}
 .q-field-name{font-family:var(--mono); font-size:11.5px; font-weight:700; color:#0f172a; white-space:nowrap}
 .q-field-type{font-family:var(--mono); font-size:11px; color:#2563eb; white-space:nowrap}
+.q-field-name .sym-link, .q-field-type .sym-link{font-family:var(--mono); font-size:inherit; padding:0 3px}
 .q-layer-pill{
   display:inline-block; font-size:10.5px; font-weight:700; padding:1px 7px;
   border-radius:5px; white-space:nowrap; background:#e2e8f0; color:#334155;
@@ -746,6 +747,93 @@ svg{display:block; user-select:none}
 .flow-nav-chip.next{border-color:#93c5fd; background:#eff6ff; color:#1d4ed8}
 .flow-nav-chip.next:hover{background:#2563eb; border-color:#2563eb; color:#fff}
 .flow-nav-lbl{font-size:10.5px; font-weight:700; color:var(--muted)}
+/* Stage / Lane Detail Cards & Clickable Headers */
+.lane-box{transition:stroke .16s, stroke-width .16s, filter .16s}
+.lane-box.active-lane{stroke-width:2.6; filter:drop-shadow(0 0 10px rgba(37,99,235,.22))}
+.lane-badge{cursor:pointer}
+.lane-badge rect{transition:filter .14s, stroke .14s, stroke-width .14s}
+.lane-badge:hover rect{filter:brightness(0.95); stroke:#2563eb; stroke-width:1.4}
+.lane-badge.active-lane rect{stroke:#2563eb; stroke-width:1.8}
+.spine-detail-btn{cursor:pointer}
+.spine-detail-btn rect{transition:fill .14s, stroke .14s}
+.spine-detail-btn:hover rect{fill:#ffffff; stroke-width:1.6}
+
+.mini-card.is-lane{width:468px; max-width:calc(100vw - 32px)}
+.mini-card.is-lane .mini-body{max-height:430px; gap:8px}
+.mini-io-grid{display:flex; flex-direction:column; gap:5px}
+.mini-io-row{
+  display:flex; align-items:flex-start; gap:7px;
+  font-size:11.8px; line-height:1.5; color:var(--ink2);
+  background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:6px 8px;
+}
+.mini-io-row.io-in{background:#f8fbff; border-color:#bfdbfe}
+.mini-io-row.io-out{background:#f0fdf4; border-color:#bbf7d0}
+.mini-io-tag{
+  flex-shrink:0; font-size:10px; font-weight:800; padding:1px 6px; border-radius:5px;
+  margin-top:1px; white-space:nowrap;
+}
+.mini-io-row.io-in .mini-io-tag{background:#dbeafe; color:#1d4ed8}
+.mini-io-row.io-out .mini-io-tag{background:#dcfce7; color:#15803d}
+.mini-io-text{
+  flex:1; min-width:0;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.mini-steps-wrap{
+  display:flex; flex-direction:column; gap:4px;
+  background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:7px 8px;
+}
+.mini-steps-hd{
+  font-size:10.5px; font-weight:700; color:var(--muted);
+  display:flex; align-items:center; justify-content:space-between; margin-bottom:2px;
+}
+.mini-step-item{
+  display:flex; align-items:flex-start; gap:6px;
+  font-size:11.5px; line-height:1.45; color:var(--ink);
+  padding:4px 6px; border-radius:6px; background:#f8fafc; border:1px solid #f1f5f9;
+}
+.mini-step-num{font-family:var(--mono); font-size:10.5px; font-weight:800; color:#475569; flex-shrink:0; margin-top:1px}
+.mini-step-tag{
+  font-size:10px; font-weight:700; padding:0 5px; border-radius:4px;
+  background:#e2e8f0; color:#334155; flex-shrink:0; margin-top:1px; white-space:nowrap;
+}
+.mini-step-txt{
+  flex:1; min-width:0; color:var(--ink2);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.mini-step-go{
+  flex-shrink:0; border:1px solid #cbd5e1; background:#fff; color:#1d4ed8;
+  border-radius:5px; padding:1px 6px; font-size:10px; font-weight:700; cursor:pointer;
+}
+.mini-step-go:hover{background:#2563eb; border-color:#2563eb; color:#fff}
+
+.stage-io-grid{display:flex; flex-direction:column; gap:8px}
+.stage-io-card{
+  border-radius:10px; padding:9px 12px; font-size:13px; line-height:1.6; color:var(--ink2);
+  border:1px solid #e2e8f0; background:#f8fafc;
+}
+.stage-io-card.io-in{background:#f8fbff; border-color:#bfdbfe; border-left:3.5px solid #2563eb}
+.stage-io-card.io-out{background:#f0fdf4; border-color:#bbf7d0; border-left:3.5px solid #16a34a}
+.stage-io-hd{
+  font-size:11px; font-weight:800; letter-spacing:.03em; margin-bottom:4px;
+  display:flex; align-items:center; gap:6px;
+}
+.stage-io-card.io-in .stage-io-hd{color:#1d4ed8}
+.stage-io-card.io-out .stage-io-hd{color:#15803d}
+.mf-node-btn{
+  flex-shrink:0; display:inline-flex; align-items:center; gap:3px;
+  border:1px solid #cbd5e1; background:#fff; color:#1d4ed8;
+  border-radius:7px; padding:2px 7px; font-size:11px; font-weight:700;
+  cursor:pointer; transition:all .14s; white-space:nowrap; line-height:1.4;
+}
+.mf-node-btn:hover{background:#2563eb; border-color:#2563eb; color:#fff}
+.stage-nav-bar{display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap}
+.stage-chip-kind{
+  font-size:10px; font-weight:700; padding:0 5px; border-radius:4px;
+  background:#e2e8f0; color:#475569; margin-right:4px;
+}
+.stage-chip-kind.ml{background:#dbeafe; color:#1d4ed8}
+.stage-chip-kind.cfg{background:#fef3c7; color:#b45309}
+
 </style>
 </head>
 <body>
@@ -785,7 +873,7 @@ svg{display:block; user-select:none}
     __LEGEND_ITEMS__
     <div class="leg-item"><span class="leg-dot" style="background:transparent;border:1.5px dashed #3b82f6"></span>服务边界</div>
     <div class="leg-sep"></div>
-    <span class="leg-hint">滚轮缩放 · 拖拽平移 · 点击节点/连线/服务看详情</span>
+    <span class="leg-hint">滚轮缩放 · 拖拽平移 · 点击阶段/节点/连线/服务看详情</span>
   </div>
 </div>
 
@@ -922,6 +1010,7 @@ window.addEventListener("mousemove", e => {
 });
 window.addEventListener("mouseup", () => {
   dragging = false; viewport.classList.remove("dragging");
+  if(moved) setTimeout(() => { moved = false; }, 0);
 });
 viewport.addEventListener("wheel", e => {
   e.preventDefault();
@@ -953,7 +1042,7 @@ document.getElementById("btn-fit").addEventListener("click", fitToViewport);
 
 document.querySelectorAll("[data-focus-lane]").forEach(btn => {
   btn.addEventListener("click", e => {
-    if(moved) return;
+    if(viewport.contains(btn) && moved) return;
     e.stopPropagation();
     const lane = LANES.find(l => l.id === btn.dataset.focusLane);
     if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
@@ -975,6 +1064,10 @@ function registerAliasTokens(aliasStr, target){
   tokens.forEach(raw => {
     const clean = raw.replace(/\.txt$/i, "").replace(/^\.+|\.+$/g, "");
     const parts = [raw, clean];
+    if(clean.includes(".")){
+      const tail = clean.split(".").pop();
+      if(tail) parts.push(tail);
+    }
     parts.forEach(tok => {
       if(!tok || tok.length < 3) return;
       if(STOP_ALIAS.has(tok.toLowerCase())) return;
@@ -2294,8 +2387,8 @@ function renderEntityFieldsHtml(fields){
   if(!Array.isArray(fields) || !fields.length) return "";
   const rows = fields.map(f =>
     `<tr>
-      <td><span class="q-field-name">${escHtml(f[0] || "")}</span></td>
-      <td><span class="q-field-type">${escHtml(f[1] || "")}</span></td>
+      <td><span class="q-field-name">${linkifyText(f[0] || "")}</span></td>
+      <td><span class="q-field-type">${linkifyText(f[1] || "")}</span></td>
       <td>${linkifyText(f[2] || "")}</td>
     </tr>`
   ).join("");
@@ -2434,10 +2527,33 @@ window.addEventListener("keydown", e => { if(e.key === "Escape"){ closeOverviewC
 let logicBackdrop = null;
 const btnOpenLogic = document.getElementById("btn-open-logic");
 
+function linkifyDomContainer(root){
+  if(!root || !symbolRegex) return;
+  const targets = root.querySelectorAll(".l-tldr, .l-step-b, .l-demo-h, .l-table td, .l-box, .l-myth-no, .l-myth-yes, .l-myth-d");
+  targets.forEach(el => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let n;
+    while((n = walker.nextNode())){
+      if(!n.nodeValue) continue;
+      const p = n.parentElement;
+      if(!p || p.closest("button, pre, .cfg-fold, .sym-link, .code-sym-link")) continue;
+      symbolRegex.lastIndex = 0;
+      if(symbolRegex.test(n.nodeValue)) nodes.push(n);
+    }
+    nodes.forEach(tn => {
+      const span = document.createElement("span");
+      span.innerHTML = linkifyText(tn.nodeValue);
+      tn.replaceWith(...span.childNodes);
+    });
+  });
+}
+
 function initLogicModal(logicHtml){
   const mount = document.getElementById("logic-mount");
   if(!mount || !logicHtml) return;
   mount.innerHTML = logicHtml;
+  linkifyDomContainer(mount);
   logicBackdrop = document.getElementById("logic-backdrop");
   const btnCloseLogic = document.getElementById("btn-close-logic");
   if(btnCloseLogic) btnCloseLogic.addEventListener("click", closeLogicModal);
@@ -2522,6 +2638,529 @@ unpackAtlasPayload().then(data => {
   msg.textContent = "数据解包失败：" + (err && err.message ? err.message : String(err));
   document.body.appendChild(msg);
 });
+/* === Stage (Lane) Detail Card & Modal Extension === */
+(function initStageCards(){
+  KIND_LABELS.lane = "阶段详情";
+
+  function getLaneById(lid){
+    return (LANES || []).find(l => l.id === lid || l.label === lid) || null;
+  }
+
+  function getLaneIndex(lid){
+    return (LANES || []).findIndex(l => l.id === lid || l.label === lid);
+  }
+
+  function getLaneNodes(lid){
+    const lane = getLaneById(lid);
+    if(!lane) return [];
+    return Object.values(NODES || {}).filter(n => n.lane === lane.id || n.lane === lane.label);
+  }
+
+  function getLaneQuickBundle(lid){
+    const lane = getLaneById(lid);
+    const lnodes = getLaneNodes(lid);
+    const nids = lnodes.map(n => n.id);
+    const entIds = [];
+    const cfgKeys = [];
+    const enmIds = [];
+    const seenEnt = new Set(), seenCfg = new Set(), seenEnm = new Set();
+
+    function addEnt(id){ if(id && !seenEnt.has(id) && CONCEPTS.some(c => c.id === id && c.cat === "entity")){ seenEnt.add(id); entIds.push(id); } }
+    function addCfg(k){ if(k && !seenCfg.has(k) && CONFIG_STORE[k]){ seenCfg.add(k); cfgKeys.push(k); } }
+    function addEnm(id){ if(id && !seenEnm.has(id) && CONCEPTS.some(c => c.id === id && c.cat === "enum")){ seenEnm.add(id); enmIds.push(id); } }
+
+    nids.forEach(nid => {
+      const qm = NODE_QUICK_MAP[nid];
+      if(qm){
+        (qm.entities || []).forEach(addEnt);
+        (qm.configs || []).forEach(addCfg);
+        (qm.enums || []).forEach(addEnm);
+      }
+    });
+    if(lane && Array.isArray(lane.flow)){
+      lane.flow.forEach(step => {
+        if(step && Array.isArray(step.uses)){
+          step.uses.forEach(u => {
+            if(u.kind === "entity") addEnt(u.ref);
+            else if(u.kind === "config") addCfg(u.ref);
+            else if(u.kind === "enum") addEnm(u.ref);
+          });
+        }
+      });
+    }
+    return { entities: entIds, configs: cfgKeys, enums: enmIds, nodes: lnodes };
+  }
+
+  function getLaneRelatedConcepts(lid){
+    const lane = getLaneById(lid);
+    if(!lane) return [];
+    const lnodes = getLaneNodes(lid);
+    const nidSet = new Set(lnodes.map(n => n.id));
+    const seen = new Set();
+    const list = [];
+    CONCEPTS.forEach(c => {
+      if((c.nodes || []).some(nid => nidSet.has(nid)) && !seen.has(c.id)){
+        seen.add(c.id);
+        list.push(c);
+      }
+    });
+    const blob = [lane.label, lane.plain || "", lane.inputs || "", lane.outputs || "", lane.source || "", lane.pseudocode || "", ...flowTexts(lane.flow), ...(lane.details || [])].join(" ");
+    findConceptsInBlob(blob, null, null).forEach(c => {
+      if(!seen.has(c.id)){ seen.add(c.id); list.push(c); }
+    });
+    return list;
+  }
+
+  function renderLaneNavHtml(lid, mode){
+    const idx = getLaneIndex(lid);
+    if(idx < 0 || LANES.length <= 1) return "";
+    const prev = idx > 0 ? LANES[idx - 1] : null;
+    const next = idx < LANES.length - 1 ? LANES[idx + 1] : null;
+    const fn = mode === "overview" ? "stepOverviewLane" : "navigateToLaneStep";
+    const parts = [];
+    if(prev){
+      parts.push(`<button type="button" class="flow-nav-chip" onclick="event.stopPropagation();${fn}('${prev.id}')">← ${escHtml(prev.shortLabel || prev.label)}</button>`);
+    }
+    if(next){
+      parts.push(`<button type="button" class="flow-nav-chip next" onclick="event.stopPropagation();${fn}('${next.id}')">${escHtml(next.shortLabel || next.label)} →</button>`);
+    }
+    if(mode === "modal"){
+      parts.push(`<button type="button" class="rel-hl-btn" onclick="highlightLaneAndClose('${lid}')">画布聚焦并高亮本阶段</button>`);
+    }
+    return `<div class="flow-nav-row"><span class="flow-nav-lbl">阶段切换</span>${parts.join("")}</div>`;
+  }
+
+  function renderStageFlowSection(title, flow, pseudocode){
+    const secId = "fsec-lane-" + (++flowSecSeq);
+    let topIdx = 0;
+    const stepsHtml = (flow || []).map((raw, i) => {
+      const item = typeof raw === "string" ? { depth: 0, text: raw } : raw;
+      const depth = Math.min(3, Math.max(0, Number(item.depth) || 0));
+      const nextRaw = flow[i + 1];
+      const nextDepth = nextRaw ? (typeof nextRaw === "string" ? 0 : (Number(nextRaw.depth) || 0)) : -1;
+      let prefix = "";
+      if(depth === 0){ topIdx++; prefix = `<span class="mf-prefix">${topIdx}.</span>`; }
+      else { prefix = `<span class="mf-prefix">└</span>`; }
+      const tagHtml = item.tag ? `<span class="mf-tag">${escHtml(item.tag)}</span>` : "";
+      let nodeBtn = "";
+      if(item.nodeRef && NODES[item.nodeRef]){
+        const nd = NODES[item.nodeRef];
+        nodeBtn = `<button type="button" class="mf-node-btn" onclick="navigateTo('node','${escHtml(item.nodeRef)}')" title="打开该步骤对应的画布节点详情">节点 ${escHtml(nd.entity)} →</button>`;
+      }
+      let usesHtml = "";
+      if(Array.isArray(item.uses) && item.uses.length){
+        const rows = item.uses.map(u => {
+          const k = u.kind || "entity";
+          const ref = u.ref || "";
+          const ico = k === "config" ? "⚙" : (k === "enum" ? "☰" : "◫");
+          let label = u.label || ref;
+          if(!u.label){
+            if(k === "config"){
+              const entry = CONFIG_STORE[ref];
+              const cObj = CONCEPTS.find(c => c.id === ref);
+              label = entry ? ref : (cObj ? cObj.name : ref);
+            } else {
+              const cObj = CONCEPTS.find(c => c.id === ref);
+              if(cObj) label = cObj.name;
+            }
+          }
+          const opStr = String(u.op || "");
+          let opCls = "";
+          if(/产出|输出|写|构建|组装|回填|同步|赋值|生成|更新|唤醒|追加|发布|缓存/.test(opStr)) opCls = " op-out";
+          else if(/读|查|校验|过滤|消费|加载|索引|联表|引用|输入|遍历|判断|播放|归因|反哺|运行|上报/.test(opStr)) opCls = " op-in";
+          else if(opStr) opCls = " op-cfg";
+          const opHtml = opStr ? `<span class="mf-use-op${opCls}">${escHtml(opStr)}</span>` : "";
+          const noteHtml = u.note ? `<span class="mf-use-note">${linkifyText(u.note)}</span>` : "";
+          return `<div class="mf-use-row">
+            <button type="button" class="mf-use-pill ${escHtml(k)}" onclick="openStepUse('${escHtml(k)}','${escHtml(ref)}')" title="点击查看该${k === "config" ? "配置" : (k === "enum" ? "枚举" : "对象")}定义">${ico} ${escHtml(label)}</button>
+            ${opHtml}${noteHtml}
+          </div>`;
+        }).join("");
+        usesHtml = `<div class="mf-uses">${rows}</div>`;
+      }
+      let sampleBtn = "";
+      let sampleBox = "";
+      if(item.sample && item.sample.blocks && item.sample.blocks.length){
+        const smpId = "smp-lane-" + (++sampleSeq);
+        sampleBtn = `<button type="button" class="mf-sample-btn" onclick="toggleStepSample('${smpId}',this)" title="点击查看展开前后数据样例对照"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2" width="11" height="12" rx="2"/><line x1="5.2" y1="5.5" x2="10.8" y2="5.5"/><line x1="5.2" y1="8.3" x2="10.8" y2="8.3"/><line x1="5.2" y1="11.1" x2="8.6" y2="11.1"/></svg><span>数据样例</span></button>`;
+        const blocksHtml = item.sample.blocks.map(b =>
+          `<div class="mf-smp-block">
+            <div class="mf-smp-hd"><span>${escHtml(b.label || "")}</span>${b.badge ? `<span class="mf-smp-badge ${escHtml(b.tone || "blue")}">${escHtml(b.badge)}</span>` : ""}</div>
+            <pre class="code-block">${linkifyCode(b.code || "")}</pre>
+            ${b.note ? `<div class="mf-smp-note">${linkifyText(b.note)}</div>` : ""}
+          </div>`
+        ).join("");
+        sampleBox = `<div class="mf-sample-box" id="${smpId}">
+          ${item.sample.title ? `<div class="mf-smp-title">${escHtml(item.sample.title)}</div>` : ""}
+          <div class="mf-smp-grid">${blocksHtml}</div>
+        </div>`;
+      }
+      const arrow = (depth === 0 && nextDepth === 0) ? `<div class="mf-arrow">↓</div>` : "";
+      return `<div class="mf-step depth-${depth}"><div class="mf-step-row"><div class="mf-step-main">${prefix}${tagHtml}${linkifyText(item.text || "")}</div>${sampleBtn}${nodeBtn}</div>${usesHtml}${sampleBox}</div>${arrow}`;
+    }).join("");
+
+    if(pseudocode){
+      return `<div class="sec" data-flow-sec="${secId}">
+        <div class="flow-sec-head">
+          <div class="sec-label">${escHtml(title)}</div>
+          <div class="flow-switch" role="tablist">
+            <button type="button" class="flow-sw-btn active" onclick="switchFlowView('${secId}','text',this)">文本流程</button>
+            <button type="button" class="flow-sw-btn" onclick="switchFlowView('${secId}','code',this)">伪代码</button>
+          </div>
+        </div>
+        <div class="flow-pane active" data-flow-pane="text"><div class="mini-flow">${stepsHtml}</div></div>
+        <div class="flow-pane" data-flow-pane="code"><pre class="code-block">${linkifyCode(pseudocode)}</pre></div>
+      </div>`;
+    }
+    return `<div class="sec"><div class="sec-label">${escHtml(title)}</div><div class="mini-flow">${stepsHtml}</div></div>`;
+  }
+
+  function renderLaneQuickTabPanel(lid, tab, focusRef = null){
+    const bundle = getLaneQuickBundle(lid);
+    let html = "";
+    if(tab === "entity"){
+      const ents = bundle.entities.map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
+      if(!ents.length){
+        html = `<div class="sec-val" style="color:var(--muted)">本阶段无独立实体定义。</div>`;
+      } else {
+        ents.forEach(c => {
+          const storageHtml = renderStorageTableHtml(c.storage, c.source);
+          const fieldsHtml = renderEntityFieldsHtml(c.fields);
+          const hasFields = Boolean(fieldsHtml);
+          let defHtml = "";
+          if(c.code){
+            const lines = String(c.code).split("\n").length;
+            defHtml = renderCfgFoldHtml(
+              { title: "源码定义（Struct / Proto）", source: c.source || "", content: c.code },
+              { open: !hasFields && (ents.length === 1 || lines <= 24) }
+            );
+          }
+          const summary = c.plain || c.desc || "";
+          html += `<div class="q-ent-card" data-use-ref="${escHtml(c.id)}">
+            <div class="q-ent-head">
+              <div><span class="q-ent-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-ent-alias">${escHtml(c.alias)}</span>` : ""}</div>
+              <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
+            </div>
+            ${summary ? `<div class="q-ent-summary">${linkifyText(summary)}</div>` : ""}
+            <div class="q-ent-sec-lbl">保存位置</div>
+            ${storageHtml}
+            ${hasFields ? `<div class="q-ent-sec-lbl">核心字段</div>${fieldsHtml}` : ""}
+            ${defHtml}
+          </div>`;
+        });
+      }
+    } else if(tab === "config"){
+      const cfgs = bundle.configs.filter(k => CONFIG_STORE[k]);
+      if(!cfgs.length){
+        html = `<div class="sec-val" style="color:var(--muted)">本阶段无独立配置表。</div>`;
+      } else {
+        cfgs.forEach(k => {
+          const entry = CONFIG_STORE[k];
+          const lines = String(entry.content || "").split("\n").length;
+          html += `<div data-use-ref="${escHtml(k)}">` + renderCfgFoldHtml(entry, { storeKey: k, open: (focusRef === k) || (cfgs.length === 1 && lines <= 45) }) + `</div>`;
+        });
+      }
+    } else if(tab === "enum"){
+      const enums = bundle.enums.map(eid => CONCEPTS.find(c => c.id === eid)).filter(Boolean);
+      if(!enums.length){
+        html = `<div class="sec-val" style="color:var(--muted)">本阶段无关联枚举。</div>`;
+      } else {
+        enums.forEach(c => {
+          const rows = (c.values || []).map(v => `<tr><td><span class="enum-val-code">${escHtml(v[0])}</span></td><td><strong>${escHtml(v[1])}</strong></td><td>${linkifyText(v[2] || "")}</td></tr>`).join("");
+          const note = c.plain || c.desc || "";
+          html += `<div class="q-enum-card" data-use-ref="${escHtml(c.id)}">
+            <div class="q-enum-head">
+              <div><span class="q-enum-name">${escHtml(c.name)}</span>${c.alias ? `<span class="q-enum-alias">${escHtml(c.alias)}</span>` : ""}</div>
+              <button class="rel-hl-btn" onclick="navigateTo('concept','${c.id}')">概念卡 ↗</button>
+            </div>
+            ${note ? `<div class="q-ent-summary">${linkifyText(note)}</div>` : ""}
+            <table class="enum-table"><thead><tr><th>取值</th><th>名称</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>
+          </div>`;
+        });
+      }
+    }
+    modalTabPanelEl.innerHTML = html;
+    modalTabPanelEl.scrollTop = 0;
+    hydrateOpenFolds(modalTabPanelEl);
+  }
+
+  function activateLaneModalTab(lid, tab, focusRef = null){
+    if(currentView && currentView.type === "lane" && currentView.id === lid){
+      currentView.tab = tab;
+    }
+    modalTabsEl.querySelectorAll(".qtab").forEach(b => b.classList.toggle("active", b.dataset.mtab === tab));
+    if(tab === "detail"){
+      detailModalEl.classList.remove("tab-mode");
+    } else {
+      renderLaneQuickTabPanel(lid, tab, focusRef);
+      detailModalEl.classList.add("tab-mode");
+      if(focusRef){
+        const targetEl = modalTabPanelEl.querySelector(`[data-use-ref="${CSS.escape(focusRef)}"]`);
+        if(targetEl){
+          targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+          targetEl.classList.add("q-focus-flash");
+          setTimeout(() => targetEl.classList.remove("q-focus-flash"), 1400);
+        }
+      }
+    }
+  }
+
+  function setupLaneModalTabs(lid, initialTab = "detail"){
+    const bundle = getLaneQuickBundle(lid);
+    const nEnt = bundle.entities.length;
+    const nCfg = bundle.configs.length;
+    const nEnm = bundle.enums.length;
+    if(!nEnt && !nCfg && !nEnm){
+      resetModalTabs();
+      return;
+    }
+    let targetTab = "detail";
+    if(initialTab === "entity" && nEnt) targetTab = "entity";
+    else if(initialTab === "config" && nCfg) targetTab = "config";
+    else if(initialTab === "enum" && nEnm) targetTab = "enum";
+
+    let tabsHtml = `<button class="qtab dtl" data-mtab="detail">◉ 阶段详情</button>`;
+    if(nEnt) tabsHtml += `<button class="qtab ent" data-mtab="entity">◫ 实体与存储 (${nEnt})</button>`;
+    if(nCfg) tabsHtml += `<button class="qtab cfg" data-mtab="config">⚙ 配置 (${nCfg})</button>`;
+    if(nEnm) tabsHtml += `<button class="qtab enm" data-mtab="enum">☰ 枚举 (${nEnm})</button>`;
+    modalTabsEl.innerHTML = tabsHtml;
+    modalTabsEl.classList.add("show");
+    modalTabsEl.querySelectorAll(".qtab").forEach(btn => {
+      btn.addEventListener("click", () => activateLaneModalTab(lid, btn.dataset.mtab));
+    });
+    activateLaneModalTab(lid, targetTab);
+  }
+
+  function renderLaneModal(lid, activeTab = "detail"){
+    const lane = getLaneById(lid);
+    if(!lane) return;
+    closeOverviewCard();
+    clearActiveVisuals();
+    document.querySelectorAll(`[data-lane-id="${lane.id}"]`).forEach(el => el.classList.add("active-lane"));
+
+    setLaneBadge(lane.stageCode || lane.shortLabel || "阶段", lane.badgeBg, lane.badgeFg);
+    dKind.textContent = KIND_LABELS.lane;
+    dEntity.textContent = lane.label || lane.id;
+    dName.textContent = lane.subtitle || "";
+
+    let left = "";
+    const navHtml = renderLaneNavHtml(lane.id, "modal");
+    if(navHtml) left += `<div class="sec">${navHtml}</div>`;
+    if(lane.plain) left += renderPlainBox(lane.plain);
+    if(lane.inputs || lane.outputs){
+      left += `<div class="sec"><div class="sec-label">阶段输入与输出</div><div class="stage-io-grid">`;
+      if(lane.inputs){
+        left += `<div class="stage-io-card io-in"><div class="stage-io-hd">▸ 阶段输入（Inputs）</div><div>${linkifyText(lane.inputs)}</div></div>`;
+      }
+      if(lane.outputs){
+        left += `<div class="stage-io-card io-out"><div class="stage-io-hd">◂ 阶段输出（Outputs）</div><div>${linkifyText(lane.outputs)}</div></div>`;
+      }
+      left += `</div></div>`;
+    }
+    if(lane.source){
+      left += `<div class="sec"><div class="sec-label">涉及代码与配置入口</div><div class="sec-val"><code>${escHtml(lane.source)}</code></div></div>`;
+    }
+    if(Array.isArray(lane.flow) && lane.flow.length){
+      left += renderStageFlowSection("阶段处理步骤", lane.flow, lane.pseudocode || "");
+    }
+    const lnodes = getLaneNodes(lane.id).sort((a, b) => (a.col || 0) - (b.col || 0) || (a.order || 0) - (b.order || 0));
+    if(lnodes.length){
+      const chips = lnodes.map(n => {
+        const kcls = n.kind === "config" ? "cfg" : (n.mainline ? "ml" : "");
+        const klbl = n.kind === "config" ? "配置" : (n.kind === "hub" ? "存储" : (n.kind === "entity" ? "实体" : "主线"));
+        return `<button class="hit-chip" onclick="navigateTo('node','${n.id}')"><span class="stage-chip-kind ${kcls}">${klbl}</span>${escHtml(n.entity)} · ${escHtml(n.name)}</button>`;
+      }).join("");
+      left += `<div class="sec"><div class="sec-label">本阶段包含环节（${lnodes.length}，点击直达）</div><div class="hit-chips">${chips}</div></div>`;
+    }
+    if(Array.isArray(lane.details) && lane.details.length){
+      left += `<div class="sec"><div class="sec-label">关键约束与注意事项</div><ul class="sec-list">${lane.details.map(d => `<li>${linkifyText(d)}</li>`).join("")}</ul></div>`;
+    }
+
+    const relConcepts = getLaneRelatedConcepts(lane.id);
+    const right = renderRelatedCardsHtml(relConcepts, "本阶段核心实体 / 配置 / ID / 枚举 / 转换");
+
+    colLeft.innerHTML = left;
+    colRight.innerHTML = right;
+    hydrateOpenFolds(colRight);
+    setupLaneModalTabs(lane.id, activeTab || "detail");
+    openModalShell();
+  }
+
+  function showLaneOverviewCard(lid){
+    const lane = getLaneById(lid);
+    if(!lane) return;
+    closeModal();
+    clearActiveVisuals();
+    overviewItem = { type: "lane", id: lane.id };
+    document.querySelectorAll(`[data-lane-id="${lane.id}"]`).forEach(el => el.classList.add("active-lane"));
+
+    setMiniLane(lane.stageCode || lane.shortLabel || "阶段", lane.badgeBg, lane.badgeFg);
+    mKind.textContent = KIND_LABELS.lane;
+    mEntity.textContent = lane.label || lane.id;
+    mSub.textContent = lane.subtitle || "";
+
+    let bodyHtml = "";
+    if(lane.plain){
+      bodyHtml += `<div class="plain-box compact"><span class="plain-tag">阶段职责</span>${escHtml(lane.plain)}</div>`;
+    }
+    if(lane.inputs || lane.outputs){
+      bodyHtml += `<div class="mini-io-grid">`;
+      if(lane.inputs){
+        bodyHtml += `<div class="mini-io-row io-in"><span class="mini-io-tag">输入</span><span class="mini-io-text">${escHtml(lane.inputs)}</span></div>`;
+      }
+      if(lane.outputs){
+        bodyHtml += `<div class="mini-io-row io-out"><span class="mini-io-tag">输出</span><span class="mini-io-text">${escHtml(lane.outputs)}</span></div>`;
+      }
+      bodyHtml += `</div>`;
+    }
+    if(Array.isArray(lane.flow) && lane.flow.length){
+      const itemsHtml = lane.flow.map((raw, idx) => {
+        const s = typeof raw === "string" ? { text: raw } : (raw || {});
+        const tag = s.tag ? `<span class="mini-step-tag">${escHtml(s.tag)}</span>` : "";
+        const goBtn = (s.nodeRef && NODES[s.nodeRef])
+          ? `<button type="button" class="mini-step-go" onclick="event.stopPropagation();navigateTo('node','${escHtml(s.nodeRef)}')">看节点 →</button>`
+          : "";
+        return `<div class="mini-step-item"><span class="mini-step-num">${idx + 1}.</span>${tag}<span class="mini-step-txt">${escHtml(s.text || "")}</span>${goBtn}</div>`;
+      }).join("");
+      bodyHtml += `<div class="mini-steps-wrap"><div class="mini-steps-hd"><span>核心步骤（${lane.flow.length} 步）</span><span>点右侧可直达节点</span></div>${itemsHtml}</div>`;
+    }
+
+    const bundle = getLaneQuickBundle(lane.id);
+    if(bundle.entities.length || bundle.configs.length || bundle.enums.length){
+      let qBtns = "";
+      if(bundle.entities.length){
+        qBtns += `<button type="button" class="mini-qbtn ent" onclick="event.stopPropagation();openLaneModal('${lane.id}','entity')">◫ 实体 (${bundle.entities.length})</button>`;
+      }
+      if(bundle.configs.length){
+        qBtns += `<button type="button" class="mini-qbtn cfg" onclick="event.stopPropagation();openLaneModal('${lane.id}','config')">⚙ 配置 (${bundle.configs.length})</button>`;
+      }
+      if(bundle.enums.length){
+        qBtns += `<button type="button" class="mini-qbtn enm" onclick="event.stopPropagation();openLaneModal('${lane.id}','enum')">☰ 枚举 (${bundle.enums.length})</button>`;
+      }
+      bodyHtml += `<div class="mini-quick-row">${qBtns}</div>`;
+    }
+
+    const navHtml = renderLaneNavHtml(lane.id, "overview");
+    if(navHtml) bodyHtml += navHtml;
+    bodyHtml += `<div class="mini-foot"><span>共 ${(lane.flow || []).length} 步 · ${bundle.nodes.length} 个环节</span><strong>点击放大查看完整详情与伪代码 ⤢</strong></div>`;
+
+    miniCard.classList.add("is-lane");
+    miniBody.innerHTML = bodyHtml;
+    miniCard.classList.add("open");
+    miniCard.setAttribute("aria-hidden", "false");
+  }
+
+  // Wrap existing navigation & overview handlers cleanly
+  const _origClearActiveVisuals = clearActiveVisuals;
+  clearActiveVisuals = function(){
+    _origClearActiveVisuals();
+    document.querySelectorAll(".active-lane").forEach(el => el.classList.remove("active-lane"));
+  };
+
+  const _origCloseOverviewCard = closeOverviewCard;
+  closeOverviewCard = function(){
+    if(miniCard) miniCard.classList.remove("is-lane");
+    _origCloseOverviewCard();
+  };
+
+  const _origShowOverviewCard = showOverviewCard;
+  showOverviewCard = function(type, id){
+    if(type === "lane"){
+      showLaneOverviewCard(id);
+      return;
+    }
+    if(miniCard) miniCard.classList.remove("is-lane");
+    _origShowOverviewCard(type, id);
+  };
+
+  const _origNavigateTo = navigateTo;
+  navigateTo = function(type, id, pushHistory = true, tab = "detail"){
+    if(type === "lane"){
+      if(pushHistory && currentView && (currentView.type !== type || currentView.id !== id)){
+        historyStack.push({ ...currentView });
+        if(historyStack.length > 25) historyStack.shift();
+      }
+      currentView = { type: "lane", id, tab: tab || "detail" };
+      updateBackBtn();
+      renderLaneModal(id, currentView.tab);
+      return;
+    }
+    _origNavigateTo(type, id, pushHistory, tab);
+  };
+
+  const _origOpenStepUse = window.openStepUse;
+  window.openStepUse = function(kind, ref){
+    if(currentView && currentView.type === "lane"){
+      const lid = currentView.id;
+      const bundle = getLaneQuickBundle(lid);
+      if(kind === "entity" && bundle.entities.includes(ref)){ activateLaneModalTab(lid, "entity", ref); return; }
+      if(kind === "config" && bundle.configs.includes(ref)){ activateLaneModalTab(lid, "config", ref); return; }
+      if(kind === "enum" && bundle.enums.includes(ref)){ activateLaneModalTab(lid, "enum", ref); return; }
+    }
+    _origOpenStepUse(kind, ref);
+  };
+
+  window.openLaneModal = function(lid, tab = "detail"){
+    navigateTo("lane", lid, true, tab || "detail");
+  };
+  window.stepOverviewLane = function(lid){
+    const lane = getLaneById(lid);
+    if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
+    showLaneOverviewCard(lid);
+  };
+  window.navigateToLaneStep = function(lid){
+    navigateTo("lane", lid, true, "detail");
+  };
+  window.highlightLaneAndClose = function(lid){
+    const lane = getLaneById(lid);
+    if(!lane) return;
+    const nids = getLaneNodes(lane.id).map(n => n.id);
+    fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
+    highlightNodes(nids, lane.stageCode || lane.shortLabel || lane.label);
+  };
+
+  // Bind clickable Lane Badges
+  document.querySelectorAll(".lane-badge[data-lane-id]").forEach(el => {
+    el.addEventListener("click", e => {
+      if(moved) return;
+      e.stopPropagation();
+      const lid = el.dataset.laneId;
+      const lane = getLaneById(lid);
+      if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
+      showLaneOverviewCard(lid);
+    });
+  });
+
+  // Enhance top spine pills & bottom focus buttons: focus lane + open stage overview card
+  document.querySelectorAll("[data-focus-lane]").forEach(el => {
+    el.addEventListener("click", e => {
+      if(viewport.contains(el) && moved) return;
+      if(e.target && e.target.closest && e.target.closest(".spine-detail-btn")) return;
+      const lid = el.dataset.focusLane;
+      if(lid && getLaneById(lid)) showLaneOverviewCard(lid);
+    });
+  });
+
+  // Reset drag state if window loses focus mid-drag
+  window.addEventListener("blur", () => {
+    dragging = false;
+    moved = false;
+    viewport.classList.remove("dragging");
+  });
+
+  // Bind spine right-side "详情 ↗" direct modal buttons
+  document.querySelectorAll(".spine-detail-btn[data-open-lane]").forEach(el => {
+    el.addEventListener("click", e => {
+      if(moved) return;
+      e.stopPropagation();
+      const lid = el.dataset.openLane;
+      const lane = getLaneById(lid);
+      if(lane) fitRect(lane.x - 8, 12, lane.w + 16, lane.y + lane.h - 4);
+      navigateTo("lane", lid, true, "detail");
+    });
+  });
+})();
+
 </script>
 </body>
 </html>
