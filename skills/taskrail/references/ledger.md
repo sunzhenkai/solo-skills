@@ -39,9 +39,9 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
 
 任务状态可以存在文件以外的后端（如跨机器的任务服务）。后端负责存取与并发版本，**能不能进下一步仍由本 skill 的脚本判定**：
 
-1. 将 `current_ref` 切到 `plan` / `execute`、或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
+1. 将 `current_ref` 切到 `plan` / `execute`、修改非空 `criterion`、重开任务或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
 2. 对快照跑 `task_state.py update <snapshot> <task-path> ...`；`execution: openspec` 再跑 `check_handoff.py <snapshot> <task-path>`。
-3. 都 exit 0 才用后端的版本锁写回，输出的 `confirmations_reset` 列出的文档一并写回；任一失败则后端状态保持不变，按报错补齐。
+3. 都 exit 0 才用后端的版本锁写回，把更新后的 `TASK.md`（含 `invalidated_verify_sha256`）及输出的 `confirmations_reset` 列出的全部文档（含 `reviews/APPROVED.md`）一并写回；任一失败则后端状态保持不变，按报错补齐。
 4. 快照用完即弃，后端是唯一状态源；`worktrees/` 与 `openspec/` 仍在真实 workspace。
 
 后端没有导出能力时停在当前环节并说明缺口，不直接写入目标状态。
@@ -51,7 +51,7 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
 1. 跑 `task_state.py reconcile <workspace> <task-path> [--repair] [--json]`。
 2. 核对 workspace、TASK、ROADMAP / 子任务、worktree / driver 身份；已认领子任务留给原 worker，选择下一 frontier 项；冲突时停止代码写入，不 reset 或覆盖。
 3. 只读热状态与当前 reference 所需产物；旧 `phase/tier/status` 按现有产物兼容理解，不映射回固定双流程。
-4. `done` 缺 SUMMARY 或子任务未完成时，repair 回 active / close；子任务全 done 的父任务转 verify。`reconcile --repair` 保留认领，不自动释放。
+4. `done` 未通过完整完成门禁（缺实测 SUMMARY、子任务未完、未决 `U-n` 或未闭合 `RF-n`）时，repair 回 active / close；子任务全 done 且父任务处于 `decompose` / `execute` / `null` 时转 verify（不覆盖主动重入 `intent` / `design` / `close` / `blocked`）；`execute` 态检测到批准失效（驳回 / `stale` / 指纹失配）或 PLAN 确认回 `pending` 时报错回路由（存量缺指纹记 `approval-unstamped` 告警）。`reconcile --repair` 保留认领，不自动释放。
 5. explain 只读报告当前动作与理由、跳过 / 重入、子任务状态、worktree / driver 和下一动作。
 
 归档任务先报告路径；用户明确 reopen 才按 [close.md](close.md) 搬回。

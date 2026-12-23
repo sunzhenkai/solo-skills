@@ -1,0 +1,389 @@
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+index d792b2f..81eb342 100644
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -38,7 +38,7 @@ python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
+ 
+ 台账在外部存储后端时，`<workspace>` 传按 taskrail [ledger.md](../taskrail/references/ledger.md)「外部存储后端」导出的快照根；driver 与 change 仍建在真实 workspace。
+ 
+-用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
++用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <不少于4字的用户原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门；过门输出 `BYPASS` 与完整 `PASS` 区分）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
+ 
+ 1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`（子任务优先用 `<parent>--<child>-driver` 避免跨父任务撞车）。
+ 2. `.openspec.yaml` 补 `skip_specs: true`，按 [references/driver-template.md](references/driver-template.md) 写 proposal 的 Driver 协议；tasks.md 留给 propose。详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的一行指针。
+diff --git a/skills/taskflow/scripts/check_handoff.py b/skills/taskflow/scripts/check_handoff.py
+index de86715..391389c 100644
+--- a/skills/taskflow/scripts/check_handoff.py
++++ b/skills/taskflow/scripts/check_handoff.py
+@@ -17,8 +17,18 @@ ALLOWED_PHASES = ("propose", "apply", "archive", "done")
+ ALLOWED_REFS = ("execute", "review", "verify", "close")
+ SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+ # 与 taskrail/scripts/task_state.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
+-VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
+-NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
++VERDICT_ONLY = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?结论\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++STATUS_RESULT = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++EXACT_APPROVED = re.compile(r"^(?:已(?:获)?批准|批准通过|已放行|已通过|approved)(?:\s*[（(]([^）)\n]*)[）)])?\s*$", re.I)
++DISQUALIFY_VERDICT = re.compile(
++    r"驳回|拒绝|不同意|暂缓|暂不|草稿|讨论中|有条件|附条件|待定|过期|失效|前提|但(?:未|不)|待[^\n]*(?:后|再)|"
++    r"(?<!无)(?<!没有)[未不待](?:获)?(?:批准|放行|通过|确认|审批)|"
++    r"(?<![A-Za-z])(?:reject(?:ed)?|not\s+approved|pending|stale|tbd|wip|draft|conditional|subject\s+to|on\s+hold|false)(?![A-Za-z])",
++    re.I,
++)
++LEGACY_APPROVED_HEADING = re.compile(r"^#\s+(?:parent\s+)?approved\s*$", re.I)
++BYPASS_TOKEN = re.compile(r"^(?:\d{4}-\d{2}-\d{2}\s+)?user-confirmed\s*[:：]\s*(\S.{3,})$")
++NON_APPROVAL_DESIGN_DOCS = {"grill.md"}
+ REDIRECT = "拒绝建 driver：回 taskrail 补齐 OpenSpec handoff；approve 只在路由要求时执行。"
+ 
+ 
+@@ -29,6 +39,21 @@ def valid_task_path(value: str) -> bool:
+              SAFE_ID.fullmatch(parts[0]) is not None and SAFE_ID.fullmatch(parts[2]) is not None))
+ 
+ 
++def unquote_scalar(raw: str) -> str:
++    value = raw.strip()
++    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
++        try:
++            parsed = json.loads(value)
++            if isinstance(parsed, str):
++                return parsed
++        except json.JSONDecodeError:
++            pass
++        return value[1:-1]
++    if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
++        return value[1:-1].replace("''", "'")
++    return value
++
++
+ def parse_meta(text: str) -> dict[str, str]:
+     block = None
+     match = re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S)
+@@ -39,9 +64,9 @@ def parse_meta(text: str) -> dict[str, str]:
+         block = match.group(1) if match else text
+     meta: dict[str, str] = {}
+     for line in block.splitlines():
+-        item = re.match(r"^[-*]?\s*([a-z_]+)\s*:\s*(.*?)\s*$", line)
++        item = re.match(r"^[-*]?\s*([a-z0-9_-]+)\s*:\s*(.*?)\s*$", line)
+         if item and item.group(1) not in meta:
+-            meta[item.group(1)] = item.group(2).strip().strip("\"'")
++            meta[item.group(1)] = unquote_scalar(item.group(2))
+     return meta
+ 
+ 
+@@ -55,35 +80,163 @@ def field(body: str, name: str) -> str | None:
+     return match.group(1).strip() or None if match else None
+ 
+ 
+-def approval_granted(text: str) -> bool:
+-    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
++def _extract_label_value(text: str, match: re.Match[str]) -> str:
++    val = (match.group(1) or "").strip()
++    if val:
++        return val
++    return next((line.strip() for line in text[match.end():].splitlines() if line.strip()), "")
++
++
++def _is_exact_approved(val: str) -> bool:
++    cleaned = re.sub(r"^[*`_\s]+|[*`_\s]+$", "", val)
++    match = EXACT_APPROVED.fullmatch(cleaned)
++    if not match:
++        return False
++    note = match.group(1) or ""
++    return not (note and DISQUALIFY_VERDICT.search(note))
++
++
++def approval_granted(text: str, *, legacy_path: bool = False) -> bool:
++    """精确状态判定：与 taskrail/scripts/task_state.py 保持完全一致。"""
+     lines = [line.strip() for line in text.splitlines() if line.strip()]
+     if not lines:
+         return False
+-    label = VERDICT_LABEL.search(text)
+-    if label:
+-        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
+-    else:
+-        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
+-    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
++    verdicts = [_extract_label_value(text, m) for m in VERDICT_ONLY.finditer(text)]
++    statuses = [_extract_label_value(text, m) for m in STATUS_RESULT.finditer(text)]
++    if any(DISQUALIFY_VERDICT.search(v) for v in statuses):
++        return False
++    if verdicts:
++        return all(_is_exact_approved(v) for v in verdicts)
++    if statuses:
++        return any(_is_exact_approved(v) for v in statuses)
++    body = [line for line in lines if not line.startswith("#")]
++    if body:
++        if _is_exact_approved(body[0]):
++            return True
++        if legacy_path and LEGACY_APPROVED_HEADING.fullmatch(lines[0]) and not any(DISQUALIFY_VERDICT.search(ln) for ln in body):
++            return True
++        return False
++    return len(lines) == 1 and bool(LEGACY_APPROVED_HEADING.fullmatch(lines[0]))
++
++
++def effective_approval_file(task_root: Path) -> tuple[Path | None, bool]:
++    canonical = task_root / "reviews" / "APPROVED.md"
++    if canonical.is_file():
++        return canonical, False
++    legacy = task_root / "approve" / "APPROVED.md"
++    if legacy.is_file():
++        return legacy, True
++    return None, False
++
++
++def task_approval_status(task_root: Path) -> tuple[str, Path | None, bool]:
++    path, legacy = effective_approval_file(task_root)
++    if path is None:
++        return "missing", None, False
++    text = path.read_text(encoding="utf-8")
++    if text.strip() and approval_granted(text, legacy_path=legacy):
++        return "approved", path, legacy
++    return "invalid", path, legacy
++
++
++def has_design_docs(task_root: Path) -> bool:
++    design_dir = task_root / "design"
++    if not design_dir.is_dir():
++        return False
++    return any(p.name not in NON_APPROVAL_DESIGN_DOCS for p in design_dir.glob("*.md"))
+ 
+ 
+-def has_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str]) -> bool:
+-    candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
++def high_consequence(task_root: Path) -> bool:
++    plan_md = task_root / "PLAN.md"
++    if not plan_md.is_file():
++        return False
++    sec = section(plan_md.read_text(encoding="utf-8"), "开工前提")
++    if not sec:
++        return False
++    val = field(sec, "出错后果") or ""
++    return val.startswith("高")
++
++
++def normalize_criterion_text(text: str) -> str:
++    return re.sub(r"\s+", " ", text.replace("`", "").strip())
++
++
++def roadmap_child_criterion(parent_root: Path, child_slug: str) -> tuple[bool, str | None]:
++    roadmap = parent_root / "ROADMAP.md"
++    if not roadmap.is_file():
++        return False, None
++    item_idx: int | None = None
++    crit_idx: int | None = None
++    for line in roadmap.read_text(encoding="utf-8").splitlines():
++        stripped = line.strip()
++        if not stripped.startswith("|"):
++            item_idx = crit_idx = None
++            continue
++        cells = [c.strip() for c in stripped.strip("|").split("|")]
++        if item_idx is None:
++            norm = [re.sub(r"[`*_\s]", "", c) for c in cells]
++            if "项" in norm and "子判据" in norm:
++                item_idx, crit_idx = norm.index("项"), norm.index("子判据")
++            continue
++        if all(re.fullmatch(r"[-:\s]+", c) for c in cells if c):
++            continue
++        if max(item_idx, crit_idx) < len(cells):
++            if re.sub(r"[`*_\s]", "", cells[item_idx]) == child_slug:
++                return True, normalize_criterion_text(cells[crit_idx])
++    return True, None
++
++
++def resolve_parent_slug(slug: str, meta: dict[str, str]) -> str | None:
+     parts = slug.strip("/").split("/")
+-    parent: str | None = parts[0] if len(parts) == 3 and parts[1] == "subtasks" else None
+-    if not parent:
+-        raw_parent = meta.get("parent", "").strip()
+-        if raw_parent and raw_parent.lower() not in {"null", "none", "~"} and SAFE_ID.fullmatch(raw_parent):
+-            parent = raw_parent
++    if len(parts) == 3 and parts[1] == "subtasks":
++        return parts[0]
++    raw_parent = meta.get("parent", "").strip()
++    if raw_parent and raw_parent.lower() not in {"null", "none", "~"} and SAFE_ID.fullmatch(raw_parent):
++        return raw_parent
++    return None
++
++
++def check_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str], body: str) -> list[str]:
++    parent = resolve_parent_slug(slug, meta)
++    approval = field(body, "批准") or ""
++    not_required = approval.startswith("not-required:") and len(approval.removeprefix("not-required:").strip()) > 0
++    c_status, c_path, _ = task_approval_status(task_root)
++    errors: list[str] = []
++
+     if parent:
+         parent_root = ongoing / parent
+-        candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
+-    for path in candidates:
+-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+-        if text.strip():
+-            return approval_granted(text)
+-    return False
++        p_status, p_path, _ = task_approval_status(parent_root)
++        parent_needs = has_design_docs(parent_root) or high_consequence(parent_root) or p_path is not None
++        if parent_needs and p_status != "approved":
++            errors.append("缺结论为批准的父任务 reviews/APPROVED.md")
++        if c_path is not None:
++            if c_status != "approved":
++                errors.append("本任务已有 APPROVED.md 但结论未批准（不可用 not-required 或父批准跳过）")
++            return errors
++        if has_design_docs(task_root) or high_consequence(task_root):
++            if p_status != "approved":
++                errors.append("存在 design 文档或出错后果为高，须先落结论为批准的 reviews/APPROVED.md（not-required 不适用）")
++                return errors
++            leaf = slug.strip("/").split("/")[-1]
++            has_rm, rm_crit = roadmap_child_criterion(parent_root, meta.get("slug") or leaf)
++            if has_rm and (rm_crit is None or rm_crit != normalize_criterion_text(meta.get("criterion", ""))):
++                errors.append("子任务 criterion 未被父 ROADMAP.md 覆盖，须更新重批父 ROADMAP 或落本任务 reviews/APPROVED.md")
++            return errors
++        if p_status == "approved" or not_required:
++            return errors
++        errors.append("缺结论为批准的 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
++        return errors
++
++    if c_path is not None:
++        if c_status != "approved":
++            errors.append("已有 APPROVED.md 但结论未批准（不可用 not-required 跳过）")
++        return errors
++    if has_design_docs(task_root) or high_consequence(task_root):
++        errors.append("存在 design 文档或出错后果为高，须先落结论为批准的 reviews/APPROVED.md（not-required 不适用）")
++        return errors
++    if not not_required:
++        errors.append("缺结论为批准的 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
++    return errors
+ 
+ 
+ def check(root: Path, slug: str) -> dict:
+@@ -107,11 +260,12 @@ def check(root: Path, slug: str) -> dict:
+ 
+     bypass = meta.get("gate_bypass", "")
+     if bypass and bypass.lower() not in ("null", "none", "~"):
+-        if "user-confirmed" in bypass and len(bypass.replace("user-confirmed", "").strip(" :：-")) >= 4:
++        if BYPASS_TOKEN.fullmatch(bypass.strip()):
+             res["bypass"] = bypass
++            res["bypassed"] = True
+             res["warnings"].append("BYPASS：用户原话确认豁免；未核对项必须在 decisions / SUMMARY 中按实际降级记录。")
+             return res
+-        res["errors"].append("gate_bypass 须含 user-confirmed 与用户原话。")
++        res["errors"].append("gate_bypass 须严格为 `[YYYY-MM-DD ]user-confirmed: <不少于4字的用户原话>`。")
+ 
+     body = section(text, "交接")
+     if body is None:
+@@ -142,11 +296,7 @@ def check(root: Path, slug: str) -> dict:
+     if meta.get("driver") not in allowed_drivers:
+         res["errors"].append(f"driver 须为 {preferred_driver!r}，实为 {meta.get('driver')!r}")
+ 
+-    approved = has_approval(task_md.parent, ongoing, slug, meta)
+-    approval = field(body, "批准") or ""
+-    not_required = approval.startswith("not-required:") and len(approval.removeprefix("not-required:").strip()) > 0
+-    if not approved and not not_required:
+-        res["errors"].append("缺结论为批准的 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
++    res["errors"].extend(check_approval(task_md.parent, ongoing, slug, meta, body))
+ 
+     cls = field(body, "交付类别")
+     packs = field(body, "适用门包")
+@@ -182,7 +332,10 @@ def main(argv: list[str] | None = None) -> int:
+             print(f"WARN  {warning}")
+         for error in result["errors"]:
+             print(f"FAIL  {error}")
+-        print("PASS  OpenSpec handoff 成立" if ok else f"BLOCK  {REDIRECT}")
++        if ok and result.get("bypassed"):
++            print("BYPASS  OpenSpec handoff 经用户原话豁免（非完整门禁通过）")
++        else:
++            print("PASS  OpenSpec handoff 成立" if ok else f"BLOCK  {REDIRECT}")
+     return 0 if ok else 1
+ 
+ 
+diff --git a/skills/taskflow/tests/test_check_handoff.py b/skills/taskflow/tests/test_check_handoff.py
+index f5caec1..4e34f7b 100644
+--- a/skills/taskflow/tests/test_check_handoff.py
++++ b/skills/taskflow/tests/test_check_handoff.py
+@@ -178,12 +178,62 @@ class TestCheckHandoff(unittest.TestCase):
+     def test_rejected_approval_file_is_not_an_approval(self) -> None:
+         self.write(GOOD_META + HANDOFF_SVC)
+         approved = self.root / "tasks" / "ongoing" / "demo" / "reviews" / "APPROVED.md"
+-        for text in ("驳回,不同意\n", "# 批准\n\n- 结论：未批准\n", "## 结论\n\n待批准\n"):
++        for text in (
++            "驳回,不同意\n", "# 批准\n\n- 结论：未批准\n", "## 结论\n\n待批准\n",
++            "- 结论：暂缓\n", "- 结论：有条件通过\n", "- 结论：已审批，结论为驳回\n",
++            "- 结论：已批准（有条件：联调后生效）\n", "- 结论：approved: false\n",
++            "- 结论：已批准\n- 结论：驳回\n", "- 结论：stale\n",
++        ):
+             with self.subTest(text=text):
+                 approved.write_text(text, encoding="utf-8")
+                 result = self.run_gate()
+                 self.assertEqual(result.returncode, 1)
+                 self.assertIn("APPROVED.md", result.stdout)
++        approved.write_text("- 结论：已批准\n- 评审结果：异源审无 P0/P1\n", encoding="utf-8")
++        self.assertEqual(self.run_gate().returncode, 0)
++
++    def test_not_required_blocked_by_design_high_consequence_or_rejected_approval(self) -> None:
++        base = GOOD_META + HANDOFF_SVC + "- 批准：not-required: 局部内部改动\n"
++        self.write(base, slug="d-block", approved=False)
++        d_dir = self.root / "tasks" / "ongoing" / "d-block"
++        (d_dir / "design").mkdir()
++        (d_dir / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
++        self.assertEqual(self.run_gate("d-block").returncode, 1)
++
++        self.write(base, slug="h-block", approved=False)
++        h_dir = self.root / "tasks" / "ongoing" / "h-block"
++        (h_dir / "PLAN.md").write_text("## 开工前提\n- 出错后果：高：批量改账\n", encoding="utf-8")
++        self.assertEqual(self.run_gate("h-block").returncode, 1)
++
++        self.write(base, slug="r-block", approved=False)
++        r_dir = self.root / "tasks" / "ongoing" / "r-block"
++        (r_dir / "reviews").mkdir()
++        (r_dir / "reviews" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
++        self.assertEqual(self.run_gate("r-block").returncode, 1)
++
++    def test_child_roadmap_drift_and_quoted_criterion_unquote(self) -> None:
++        self.write(GOOD_META + HANDOFF_SVC, slug="p", approved=True)
++        p_dir = self.root / "tasks" / "ongoing" / "p"
++        (p_dir / "ROADMAP.md").write_text(
++            "| 项 | 类型 | 目标 | 子判据 | 涉及仓库 | 依赖 | 交付边界 |\n"
++            "|---|---|---|---|---|---|---|\n"
++            '| api | 子任务 | 接口 | 按钮由 "提交" 改为 "保存" | app | 无 | 分支 |\n',
++            encoding="utf-8",
++        )
++        child_meta = (
++            GOOD_META.replace("slug: demo", "slug: api\nparent: p")
++            .replace('driver: "demo-driver"', 'driver: "api-driver"')
++            .replace('criterion: "demo 接口 p95 < 200ms"', 'criterion: "按钮由 \\"提交\\" 改为 \\"保存\\""')
++        )
++        self.write(child_meta + HANDOFF_SVC, slug="p/subtasks/api", approved=False)
++        c_dir = p_dir / "subtasks" / "api"
++        (c_dir / "design").mkdir()
++        (c_dir / "design" / "api.md").write_text("# api\n", encoding="utf-8")
++        self.assertEqual(self.run_gate("p/subtasks/api").returncode, 0)
++        # 偏离 ROADMAP 子判据时阻断
++        drifted = child_meta.replace('criterion: "按钮由 \\"提交\\" 改为 \\"保存\\""', 'criterion: "另一个判据"')
++        (c_dir / "TASK.md").write_text(drifted + HANDOFF_SVC, encoding="utf-8")
++        self.assertEqual(self.run_gate("p/subtasks/api").returncode, 1)
+ 
+     def test_missing_task(self) -> None:
+         result = self.run_gate("nope")
+@@ -212,15 +262,20 @@ class TestCheckHandoff(unittest.TestCase):
+         self.assertIn("binding digest", result.stdout)
+ 
+     def test_bypass_requires_user_confirmed(self) -> None:
+-        text = GOOD_META.replace('driver: "demo-driver"', 'gate_bypass: "agent decided"\ndriver: "demo-driver"')
+-        self.write(text + HANDOFF_SVC)
+-        self.assertEqual(self.run_gate().returncode, 1)
++        for bad in ('agent decided', 'not-user-confirmed: one-off spike', 'user-confirmed: ok'):
++            with self.subTest(bad=bad):
++                text = GOOD_META.replace('driver: "demo-driver"', f'gate_bypass: "{bad}"\ndriver: "demo-driver"')
++                self.write(text + HANDOFF_SVC)
++                self.assertEqual(self.run_gate().returncode, 1)
+ 
+     def test_bypass_user_confirmed(self) -> None:
+         self.write('---\nstatus: active\ngate_bypass: "2026-10-12 user-confirmed: one-off spike"\n---\n')
+         result = self.run_gate()
+         self.assertEqual(result.returncode, 0)
+         self.assertIn("BYPASS", result.stdout)
++        self.assertNotIn("PASS  OpenSpec handoff 成立", result.stdout)
++        j = self.run_gate(json_output=True)
++        self.assertTrue(json.loads(j.stdout).get("bypassed"))
+ 
+     def test_usage_error(self) -> None:
+         result = subprocess.run([sys.executable, str(SCRIPT), str(self.root / "missing"), "x"], capture_output=True, text=True)

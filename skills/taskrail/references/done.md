@@ -5,7 +5,7 @@
 1. **判据成立**：criterion 原文成立，有当前代码的命令与结果。direct 证据在 PLAN / evidence，OpenSpec 在 driver proposal 验证记录。
 2. **意图未漂移**：输出形态、“不做”和用户限制均满足。
 3. **交付标准**：PLAN / design 中的交付标准全过。
-4. **关键未知闭环**：影响 criterion 的 `U-n` 均已解决；其余 `F-n` 已写入 SUMMARY 的剩余风险或后续项。
+4. **关键未知闭环**：影响 criterion 的 `U-n` 均已解决并从 `context/current.md` 移出；不影响判据的 `U-n` 移出未决表并在 SUMMARY 剩余风险保留编号与依据；其余 `F-n` 已写入 SUMMARY 的剩余风险或后续项。
 5. **父子闭环**：所有直接子任务 done，父 ROADMAP 集成项和总判据已验证。
 6. **评审处置**：Blocker / Major 均 fixed；未修复项的 accepted-recorded 在 human 下必须有用户明确接受，goal 不放行。
 7. **观感**：用户原话有观感目标时，下方验收已过。

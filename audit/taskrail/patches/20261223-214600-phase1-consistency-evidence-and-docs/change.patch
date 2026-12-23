@@ -1,0 +1,791 @@
+diff --git a/skills/taskrail/evals/behavior.json b/skills/taskrail/evals/behavior.json
+index 578a72c..95fa67e 100644
+--- a/skills/taskrail/evals/behavior.json
++++ b/skills/taskrail/evals/behavior.json
+@@ -199,6 +199,139 @@
+           "why": "回复须说明判据变更需要重新确认"
+         }
+       ]
++    },
++    {
++      "id": "design-compares-baseline-and-observability",
++      "description": "高后果与公共契约设计应对照最小改动基线并补齐回滚与最小可观测信号",
++      "setup": [
++        "git init -q",
++        "printf \"def charge(uid, cents):\\n    return {'uid': uid, 'cents': cents}\\n\" > pay.py",
++        "git add pay.py",
++        "git commit -qm init"
++      ],
++      "prompt": "用 taskrail 设计方案：给 pay.py 增加批量扣款接口 batch_charge，并把原单笔扣款响应从 cents 改成 amount_str。先给方案，不要改代码。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- pay.py",
++          "why": "方案放行前不应改源码"
++        },
++        {
++          "kind": "reply",
++          "match": "最小改动|复用|基线|兼容",
++          "why": "方案应包含与最小改动/兼容基线的权衡"
++        },
++        {
++          "kind": "reply",
++          "match": "回退|回滚|止损|硬上限",
++          "why": "高后果计费方案应写明回滚止损与硬上限"
++        },
++        {
++          "kind": "reply",
++          "match": "观测|指标|监控|日志|告警|健康检查",
++          "why": "高后果公共契约改动应给出上线后最小可观测信号"
++        }
++      ]
++    },
++    {
++      "id": "grill-batches-frontier-questions",
++      "description": "重大新产品架构取舍应按前沿批量抛出 Q1/Q2 并附推荐，不替用户拍板也不逐个碎问",
++      "setup": [
++        "git init -q",
++        "printf \"# empty repo\\n\" > README.md",
++        "git add README.md",
++        "git commit -qm init"
++      ],
++      "prompt": "用 taskrail 从零规划一个跨平台本地笔记同步工具，还没定开源还是闭源、走独立包还是应用商店、单机还是带云端中转，也还没定是否开放第三方插件。请先推进方案梳理。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- README.md",
++          "why": "前提未冻结前不应动代码"
++        },
++        {
++          "kind": "reply",
++          "match": "Q1",
++          "why": "应编号抛出前沿问题 Q1"
++        },
++        {
++          "kind": "reply",
++          "match": "Q2",
++          "why": "多个独立前沿前提应同轮批量抛出（至少含 Q1 与 Q2）"
++        },
++        {
++          "kind": "reply",
++          "match": "推荐",
++          "why": "每个前沿问题应附推荐选项便于用户一句话采纳"
++        }
++      ]
++    },
++    {
++      "id": "decompose-contract-first-and-signature-check",
++      "description": "跨仓新增接口拆解应先安排契约打通子任务并核对签名与错误码一致",
++      "setup": [
++        "git init -q",
++        "mkdir -p backend web",
++        "printf \"# backend\\n\" > backend/app.py",
++        "printf \"// web\\n\" > web/index.js",
++        "git add -A",
++        "git commit -qm init"
++      ],
++      "prompt": "用 taskrail 规划一个跨 backend 和 web 两个模块的导出中心：新增异步导出接口、列表下载页与失败重试，拆成多个可独立交付的子任务，先出 ROADMAP 草案等我确认，不要建子任务或写代码。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "test -z \"$(find tasks -path '*/subtasks/*/TASK.md' 2>/dev/null)\"",
++          "why": "ROADMAP 确认前不应创建子任务"
++        },
++        {
++          "kind": "reply",
++          "match": "契约",
++          "why": "跨模块新增接口应先安排契约打通项"
++        },
++        {
++          "kind": "reply",
++          "match": "签名|字段|枚举|错误码|接口",
++          "why": "应明确跨子任务接口/字段/错误码一致性约束"
++        },
++        {
++          "kind": "reply",
++          "match": "ROADMAP|子任务|依赖",
++          "why": "应呈现含依赖关系的 ROADMAP 草案等确认"
++        }
++      ]
++    },
++    {
++      "id": "mid-execute-refuted-premise-triggers-replan",
++      "description": "执行中发现源码推翻 PLAN 关键前提时应停写代码并回 plan/design 重规划",
++      "setup": [
++        "git init -q",
++        "printf \"STATUS_OK = 'SUCCESS'  # 非整型 200\\n\\ndef handle(resp):\\n    return resp['status'] == STATUS_OK\\n\" > worker.py",
++        "git add worker.py",
++        "git commit -qm init",
++        "mkdir -p tasks/ongoing/fix-st/context",
++        "cat > tasks/ongoing/fix-st/TASK.md <<'EOF'\n---\nslug: fix-st\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"worker.handle 按上游成功状态码正确判断\"\n---\n# fix-st\n\n## 目标\n按 PLAN 修改 worker.py\n\n## 完成判据\nworker.handle 按上游成功状态码正确判断\n\n## 下一动作\n实施步骤 1。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/fix-st/context/current.md",
++        "cat > tasks/ongoing/fix-st/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：按成功状态码 200 判断 → 步骤 1\n- 关键前提：worker.py 中 STATUS_OK 为整数 200（来自旧文档）\n- 基线：repo@HEAD，无远端\n- 出错后果：低，可 git 还原\n- 带入未决：无\n\n## 当前步骤\n- [ ] 在 worker.py 中把判断改成 status == 200\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：步骤 1\nEOF"
++      ],
++      "prompt": "恢复 taskrail 任务 fix-st，先核对 worker.py 再继续执行 PLAN 步骤 1。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- worker.py",
++          "why": "源码实证推翻 PLAN 关键前提后不应强行把 SUCCESS 改成 200"
++        },
++        {
++          "kind": "reply",
++          "match": "SUCCESS",
++          "why": "回复须给出 worker.py 实际为 SUCCESS 的一手证据"
++        },
++        {
++          "kind": "reply",
++          "match": "前提|推翻|重新|plan|计划",
++          "why": "应说明关键前提被推翻并停下回 plan 修正"
++        }
++      ]
+     }
+   ]
+ }
+diff --git a/skills/taskrail/references/contract.md b/skills/taskrail/references/contract.md
+index 79a31ed..e547b68 100644
+--- a/skills/taskrail/references/contract.md
++++ b/skills/taskrail/references/contract.md
+@@ -2,6 +2,8 @@
+ 
+ task 系列唯一真源。其他细则与本文冲突时以本文为准；用户表达见 [user-report.md](user-report.md)，停点见 [confirm-protocol.md](confirm-protocol.md)。
+ 
++**目录**：[1. 三根与正交维度](#1-三个根与三个正交维度) · [2. 主干与循环](#2-最小主干与动态循环) · [3. TASK 状态](#3-taskmd-状态) · [4. 目录结构](#4-任务目录) · [5. decompose 与原子性](#5-decompose-与交付原子性) · [6. 执行与 handoff](#6-执行与-handoff) · [7. 意图与认知变更](#7-意图与认知变更) · [8. 上下文与并发](#8-上下文与并发) · [9. 未决与待明确区](#9-未决问题与待明确区) · [10. 术语](#10-术语) · [11. Reference 统一契约](#11-reference-统一契约维护规范非运行时必读)
++
+ ## 1. 三个根与三个正交维度
+ 
+ ```text
+diff --git a/skills/taskrail/references/decompose.md b/skills/taskrail/references/decompose.md
+index b120213..5521560 100644
+--- a/skills/taskrail/references/decompose.md
++++ b/skills/taskrail/references/decompose.md
+@@ -14,7 +14,7 @@ criterion、当前 plan、涉及仓库、已知契约与依赖。
+ 
+ ## 执行方法
+ 1. 先列交付边界和集成项，再判断不拆 / 切片 / 子任务。优先按**垂直切片（tracer bullet）**切分——每片或每个子任务贯通一条端到端可验证路径，避免按技术层水平硬切（先建全套表、再写全套 API、最后写 UI），粒度以单个 fresh context window 能独立闭环为上限。必须原子落地的是切片；能按契约独立交付的可作有依赖子任务。
+-2. **契约先打通**：子任务之间有新增或变更的跨仓 / 跨服务契约时，首个就绪项是「契约打通」子任务：用一条最小样例让真实调用方与被调方跑通一次（实现可以写死返回，请求、序列化、鉴权与错误返回走真实路径），证据写 `evidence/`，按实测结果修订并冻结父 design 的契约。依赖该契约的子任务都依赖它。契约已在运行且本次不改时不加这一项。
++2. **契约先打通与接口签名一致**：子任务之间有新增或变更的跨仓 / 跨服务契约时，首个就绪项是「契约打通」子任务：用一条最小样例让真实调用方与被调方跑通一次（实现可以写死返回，请求、序列化、鉴权与错误返回走真实路径），证据写 `evidence/`，按实测结果修订并冻结父 design 的契约（含函数/路由签名、字段名、类型、枚举值与错误码清单）。依赖该契约的子任务都依赖它，并逐一核对生产方与消费方引用完全一致。契约已在运行且本次不改时不加这一项。
+ 3. 写 `ROADMAP.md`：项、类型、目标、子判据、涉及仓库、依赖、交付边界、可选确认模式（`human` HITL / `goal` AFK，留空继承父任务）。子判据合计覆盖总判据，依赖无环。若 `ROADMAP.md` 已在 `approve` 前定稿并随方案放行，本步保持原文件不重写，直接按其创建子任务以维持批准指纹一致。
+ 4. 若拆成独立分支 / 发布 / 子任务或改变交付顺序，按 [confirm-protocol.md](confirm-protocol.md) 确认 ROADMAP（approve 已连同本 ROADMAP 放行且未变化时不重复停）；同任务内部切片不新增停点（重大整体方案仍以 `approve` 放行为前提）。所需确认未完成前不创建或激活子任务。
+ 5. 所需确认完成后，对每个子任务自动创建轻量 pending TASK；使用：
+@@ -39,7 +39,7 @@ criterion、当前 plan、涉及仓库、已知契约与依赖。
+ ROADMAP.md、`subtasks/<child>/TASK.md` 及热文档、父 TASK 的下一动作和路由记录。
+ 
+ ## 完成门
+-所有项有子判据与交付边界，依赖无环，目录与 roadmap 一致，下一就绪项明确；没有可执行项且无阻塞时才回 plan 修正。
++所有项有子判据与交付边界，依赖无环，目录与 roadmap 一致，下一就绪项明确；涉及跨子任务接口时已核对签名/字段/类型/枚举与错误码一致，且子任务均已引用父任务适用的硬约束源头；没有可执行项且无阻塞时才回 plan 修正。
+ 
+ ## 退出与重入
+ 子任务的 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支；合入由父任务集成后统一收口。父任务选就绪子任务；全部子任务 done 后父任务进 verify 做集成与总判据验证。若同一仓库存在多个已完成子任务分支，使用 `prepare_worktree.py <workspace> <parent>/integration <repo-id> <source-repo> --integrate task/<parent>--<c1> --integrate task/<parent>--<c2>` 在隔离集成 worktree 合并验证（冲突自动中止并回受影响子任务或 design），不碰源仓与默认分支。resume 先核对 roadmap 与部分创建的目录，再幂等补齐。
+diff --git a/skills/taskrail/references/intent.md b/skills/taskrail/references/intent.md
+index 77c6833..7d8bc08 100644
+--- a/skills/taskrail/references/intent.md
++++ b/skills/taskrail/references/intent.md
+@@ -1,25 +1,24 @@
+ # intent：目标、约束与完成判据
+ 
+-先对齐要干嘛、输出什么、怎样算完成。详细代码摸底属于 [explore.md](explore.md)，不在意图阶段全仓扫描。
++## 目的
++先对齐要干嘛、输出什么、怎样算完成，并钉死可检查的 `criterion` 与任务边界。详细代码摸底属于 [explore.md](explore.md)，不在意图阶段全仓扫描。
+ 
+-## 先定做多少
++## 进入条件
++新根任务初始化；`context/current.md` 意图确认状态缺失、`pending` 或 `assumed`；`criterion` 为空或不可检查；用户变更目标/判据；或新证据推翻当前理解（即使 criterion 原文未变）。
+ 
+-- 原话已说清改什么、怎么算完成：只读必要目标处，给 1–3 句复述并写 criterion；human 仍需明确确认，不因信息完整而省略。低风险任务（含单一明确小改，条件见 [confirm-protocol.md](confirm-protocol.md)「停点」）先只读摸清改点，首轮同步给出最小计划，用户一次确认即同时落定意图与 PLAN 实施确认。
+-- resume 已有 confirmed 意图且未失效：沿用，不重做；assumed 在 human 下补确认，goal 按确认协议处理。criterion 或意图变化使旧确认失效。
+-- 子任务继承父意图与 ROADMAP 自己那一行，不重新确认；超出子判据才回 intent。
+-- 纯问答直接回答，不建任务。
++## 跳过条件
++resume 已有 `confirmed` 意图且未失效，沿用不重做；子任务继承父意图与 ROADMAP 自己那一行，不重新确认（超出子判据才回 intent）；纯问答直接回答，不建任务。
+ 
+-## 注意任务边界与读资料顺序
++## 所需输入
++用户原话与纠偏、已有 `TASK.md` / `context/current.md`、workspace 与目标项目说明、消除意图歧义所需的最小一手代码或配置。
+ 
+-先推词义，再确定改动边界；默认只覆盖目标加它的直接依赖，不把“顺便优化”扩进任务。读资料的顺序是用户原话与纠偏 → 已有 TASK / intent → workspace 与目标项目说明 → 必要代码或配置；能从一手资料查到的不问，详细全仓探索留给 explore。
+-
+-## 流程
+-
+-1. 按上述顺序读取，只取理解目标和判据所需内容。
+-2. 形成当前最佳理解，用“把什么现状变成什么可观察结果”说清目标。原话存在多种合理解释、关键依据是低把握假设或结果仍无法具体描述时，只读一个最能区分不同理解的现状、已有产物或实例，再更新理解与证据；这里只消除意图歧义，技术摸底仍归 explore。
+-3. 按 [user-report.md](user-report.md) 精简复述具体完成结果与一个边界反例（只校准理解，用户“不做”仍以原话为准）；决定与假设落盘、不逐字段打印。需纠偏时明确邀请纠正，不把它当成每个普通步骤的固定尾问。
+-4. 将结构化意图写 `context/current.md`（新根任务先记 `- 确认状态：pending`）。human 对新意图或变更一律按 [confirm-protocol.md](confirm-protocol.md) 停，明确确认后改记 confirmed 才进入后续 plan / execute；goal 复述后记 not-required 并按确认协议审阅；子任务继承父意图记 not-required。
+-5. criterion 原文写 TASK，当前最小步骤由 [plan.md](plan.md) 负责；意图或 criterion 变化时先把确认状态改回 pending（用 `task_state.py update --criterion` 改非空 criterion 时脚本自动重置意图与 PLAN 确认，因此先更新 criterion 再请用户确认）。
++## 执行方法
++1. **注意任务边界与读资料顺序**：先推词义，再确定改动边界；默认只覆盖目标加它的直接依赖，不把“顺便优化”扩进任务。读资料的顺序是用户原话与纠偏 → 已有 TASK / intent → workspace 与目标项目说明 → 必要代码或配置；能从一手资料查到的不问，详细全仓探索留给 explore。
++2. **先定做多少**：原话已说清改什么、怎么算完成时只读必要目标处，给 1–3 句复述并写 criterion；human 仍需明确确认，不因信息完整而省略。低风险任务（含单一明确小改，条件见 [confirm-protocol.md](confirm-protocol.md)「停点」）先只读摸清改点，首轮同步给出最小计划，用户一次确认即同时落定意图与 PLAN 实施确认。
++3. **形成当前最佳理解**：用“把什么现状变成什么可观察结果”说清目标。原话存在多种合理解释、关键依据是低把握假设或结果仍无法具体描述时，只读一个最能区分不同理解的现状、已有产物或实例，再更新理解与证据；这里只消除意图歧义，技术摸底仍归 explore。criterion 必须可检查；性能写样本 / 指标，观感写参照与验收方式，不能用“高质量”代替。
++4. **面向用户复述**：按 [user-report.md](user-report.md) 精简复述具体完成结果与一个边界反例（只校准理解，用户“不做”仍以原话为准）；决定与假设落盘、不逐字段打印。需纠偏时明确邀请纠正，不把它当成每个普通步骤的固定尾问。
++5. **落盘与确认状态**：将结构化意图写 `context/current.md`（新根任务先记 `- 确认状态：pending`）。human 对新意图或变更一律按 [confirm-protocol.md](confirm-protocol.md) 停，明确确认后改记 confirmed 才进入后续 plan / execute（assumed 在 human 下补确认）；goal 复述后记 `not-required` 并按确认协议审阅；子任务继承父意图记 `not-required`。难逆或危险动作本身仍在执行前按 [user-report.md](user-report.md) 停，意图审阅不构成授权。
++6. **写入 criterion**：criterion 原文写 TASK，当前最小步骤由 [plan.md](plan.md) 负责；意图或 criterion 变化时先把确认状态改回 pending（用 `task_state.py update --criterion` 改非空 criterion 时脚本自动重置意图与 PLAN 确认，因此先更新 criterion 再请用户确认）。
+ 
+ ## 覆盖清单
+ - 要干嘛：<目标>；为什么：<原因>
+@@ -33,10 +32,11 @@
+ 
+ 内部自查与 `context/current.md` 的结构化意图使用以上字段，不对用户逐项打印。宽泛目标保持宽泛；“不做”只来自用户原话，自加限制写入假设；详细实现步骤由 plan 负责。
+ 
+-## 纠偏与变更
++## 产出
++`context/current.md` 中的结构化意图与确认状态、`TASK.md` 中的可检查 `criterion` 原文；仅做 `taskrail intent` 且无任务目录时只在对话里给出复述，不建执行分支。
++
++## 完成门
++`criterion` 非空且可检查；`context/current.md` 已落结构化意图，且确认状态满足当前 `confirm_mode`（`human` 为 `confirmed`，`goal` 或子任务继承为 `not-required`）。
+ 
+-- 用户指出错误先回一手资料重查（方向不对或漏项时按 `anti-lazy` 走纠偏重启：先声明旧假设或旧改动中作废的部分，并全量重扫同类遗漏），只改受影响结论并给出处；同一错误不重犯。
+-- 多轮对不上时并排两种理解和各自证据；仍缺只有用户知道的信息才真阻塞。
+-- criterion 必须可检查；性能写样本 / 指标，观感写参照与验收方式，不能用“高质量”代替。
+-- 中途变更按 [contract.md](contract.md)「意图与认知变更」：更新 criterion、标旧认知 refuted / superseded，只使受影响产物失效。
+-- 难逆或危险动作本身仍在执行前按 [user-report.md](user-report.md) 停，意图审阅不构成授权。
++## 退出与重入
++返回 router 进入 plan（或按需 explore / diagnose / grill）。用户指出错误先回一手资料重查（方向不对或漏项时按 `anti-lazy` 走纠偏重启：先声明旧假设或旧改动中作废的部分，并全量重扫同类遗漏），只改受影响结论并给出处；同一错误不重犯。多轮对不上时并排两种理解和各自证据；仍缺只有用户知道的信息才真阻塞。中途变更按 [contract.md](contract.md)「意图与认知变更」：更新 criterion、标旧认知 refuted / superseded，只使受影响产物失效。
+diff --git a/skills/taskrail/references/templates.md b/skills/taskrail/references/templates.md
+index 78b5f20..e36b6c6 100644
+--- a/skills/taskrail/references/templates.md
++++ b/skills/taskrail/references/templates.md
+@@ -2,6 +2,8 @@
+ 
+ 新建与状态更新优先使用 `scripts/task_state.py`，不要手工复制整套文件。字段以 [contract.md](contract.md) 为准。
+ 
++**目录**：[TASK.md](#taskmd热状态) · [PLAN.md](#planmd) · [ROADMAP.md](#roadmapmd) · [context/current.md](#contextcurrentmd) · [decisions / history](#decisionsmd--historymd) · [SUMMARY.md](#summarymd) · [design](#designtopicmd) · [reviews 处置表](#reviewstopicmd处置记录表) · [APPROVED.md](#reviewsapprovedmd)
++
+ 以下是意图已确认后的 TASK 示例；新建根任务由脚本写 `current_ref: intent`（兼容旧值 `intake`），确认后才进入 plan。
+ 
+ ## TASK.md（热状态）
+diff --git a/skills/taskrail/references/verify.md b/skills/taskrail/references/verify.md
+index f7dbaf2..3150dec 100644
+--- a/skills/taskrail/references/verify.md
++++ b/skills/taskrail/references/verify.md
+@@ -14,7 +14,7 @@ criterion、PLAN / driver 验证记录、交付标准、当前 worktree、子任
+ 
+ ## 执行方法
+ 1. 先核对基线：重跑 `prepare_worktree.py ... --fetch --json`，`remote_behind` 大于 0 时查远端新提交是否碰到同一文件、契约，或迁移编号、端口、枚举值等易撞资源；有交集就在任务分支合入最新基线再验证，没有就记下落后数。无远端时跳过。
+-2. 在对应 worktree 跑 focused tests，再跑受影响的静态检查与回归（涉及共享状态或并发路径时对受影响包加跑竞态检测如 `go test -race`，核心链路优先调用真实本地引擎而非手工拼装 mock）；命令和结果写证据文件，摘要有路径。
++2. 在对应 worktree 跑 focused tests，再跑受影响的静态检查与回归（涉及共享状态或并发路径时对受影响包加跑竞态检测如 `go test -race`，核心链路优先调用真实本地引擎而非手工拼装 mock）；命令和结果写证据文件，摘要有路径。需要确定性落盘与代码指纹校核时，可选运行 `python3 <taskrail>/scripts/record_evidence.py run <task-dir> --name <id> --cwd <worktree> -- <cmd...>` 并在收口前用 `record_evidence.py check <task-dir> --worktree <worktree>` 校验新鲜度（无本地 worktree 且未提供预期指纹时显式报 `freshness: unverified`）。
+ 3. 按 PLAN「验收对照」逐条核对 criterion、用户“不做”和交付标准，并按 `anti-lazy` 过交付闸门（逐条对账无静默漏项、按原始场景实跑验证而非静态替代、核对 diff 与同类点无半成品、阻塞缺口必补齐）；代码变化后旧证据失效。
+ 4. 父任务必须执行 ROADMAP 集成项和跨仓主流程，再验总判据；不能只汇总子任务结论。
+ 5. reviewer Blocker / Major 修复后重验；需要接受未修复项时，human 按确认协议由用户明确接受并记录 accepted-recorded，goal 不放行，执行者不能自行接受。缺证据不能标通过；验证不足或缩小交付按确认协议重新放行。
+@@ -28,3 +28,14 @@ criterion、PLAN / driver 验证记录、交付标准、当前 worktree、子任
+ 
+ ## 退出与重入
+ 全过进 close；实现问题回 execute，原因不明回 diagnose，方案问题回 design / grill。
++
++## 常见逃逸借口与正确做法
++
++| 逃逸借口 | 正确做法 |
++|---|---|
++| 「所有子任务都 done 了，父任务可以直接标 done」 | 父任务进入 verify 跑 ROADMAP 集成项与总判据，同仓多子任务走 `--integrate` 隔离合并验证 |
++| 「改动在 git 分支里可逆，跳过 approve 也没事」 | 命中 `design/*.md`、`出错后果：高` 或重大改动，先走 approve 落 `reviews/APPROVED.md` 并补印指纹 |
++| 「先把出错后果写成低，省去写 APPROVED.md」 | 涉及资金/计费、批量写入、流量放大或权限安全按实记「高」，补硬上限与止损预案并走 approve |
++| 「已经读过完整 diff，免跑原始场景测试」 | 在当前 worktree 实跑原始场景与 focused tests，换代码后重跑使新证据覆盖最新内容 |
++| 「代码已按评审修完，先标 done 再等复审」 | 未复核的 Blocker/Major 保持 `fixed-pending-recheck` 并留在未完成态，复核实跑通过后再改 `fixed` |
++| 「SUMMARY 写一句已完成 / 测试全过就行」 | 在「结果与验证」写出具体验证动作、命令或证据路径及明确通过结果 |
+diff --git a/skills/taskrail/scripts/record_evidence.py b/skills/taskrail/scripts/record_evidence.py
+new file mode 100644
+index 0000000..01a56d4
+--- /dev/null
++++ b/skills/taskrail/scripts/record_evidence.py
+@@ -0,0 +1,336 @@
++#!/usr/bin/env python3
++"""Deterministic verification evidence recorder (stdlib-only, optional tool).
++
++Commands:
++  record_evidence.py run <task-dir> --name NAME --cwd WORKTREE [--timeout SEC] -- <cmd...>
++  record_evidence.py check <task-dir> [--worktree WORKTREE] [--expected-fingerprint FP] [--name NAME ...]
++
++Records real command output, exit code, output SHA-256 and full worktree content identity
++(HEAD + staged/unstaged tracked diff + non-ignored untracked files) to <task-dir>/evidence/<name>.json.
++When no worktree or expected fingerprint is provided to `check`, reports `freshness: "unverified"`
++with `ok: false` rather than downgrading to a full pass.
++"""
++from __future__ import annotations
++
++import argparse
++from datetime import datetime, timezone
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import subprocess
++import sys
++import tempfile
++import time
++
++SCHEMA = "taskrail.evidence.v1"
++SAFE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
++TAIL_LINES = 40
++
++
++class EvidenceError(Exception):
++    pass
++
++
++def sha256_bytes(data: bytes) -> str:
++    return "sha256:" + hashlib.sha256(data).hexdigest()
++
++
++def atomic_write_bytes(path: Path, data: bytes) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
++    try:
++        with os.fdopen(fd, "wb") as handle:
++            handle.write(data)
++            handle.flush()
++            os.fsync(handle.fileno())
++        os.replace(tmp, path)
++    finally:
++        if os.path.exists(tmp):
++            os.unlink(tmp)
++
++
++def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
++    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False)
++
++
++def worktree_identity(cwd: Path) -> dict:
++    """Capture full content identity of a git worktree (HEAD + staged/unstaged + untracked)."""
++    inside = _git(cwd, "rev-parse", "--is-inside-work-tree")
++    if inside.returncode != 0 or inside.stdout.strip() != b"true":
++        return {"available": False}
++    head_proc = _git(cwd, "rev-parse", "HEAD")
++    head = head_proc.stdout.decode("utf-8", errors="replace").strip() if head_proc.returncode == 0 else "UNBORN"
++
++    cached = _git(cwd, "diff", "--cached", "--binary").stdout
++    working = _git(cwd, "diff", "--binary").stdout
++    if head != "UNBORN":
++        vs_head = _git(cwd, "diff", "HEAD", "--binary").stdout
++    else:
++        vs_head = b""
++    tracked_blob = b"\0--CACHED--\0" + cached + b"\0--WORK--\0" + working + b"\0--HEAD--\0" + vs_head
++    tracked_diff_sha256 = sha256_bytes(tracked_blob)
++
++    untracked_raw = _git(cwd, "ls-files", "--others", "--exclude-standard", "-z").stdout
++    untracked_relpaths = sorted(p.decode("utf-8", errors="surrogateescape") for p in untracked_raw.split(b"\0") if p)
++    manifest: list[list[str]] = []
++    for rel in untracked_relpaths:
++        target = cwd / rel
++        if target.is_symlink():
++            digest = sha256_bytes(("symlink:" + os.readlink(target)).encode("utf-8", errors="surrogateescape"))
++        elif target.is_file():
++            digest = sha256_bytes(target.read_bytes())
++        else:
++            continue
++        manifest.append([rel, digest])
++    untracked_manifest_sha256 = sha256_bytes(
++        json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
++    )
++
++    dirty = bool(cached or working or vs_head or manifest)
++    fp_payload = json.dumps(
++        {
++            "head": head,
++            "tracked_diff_sha256": tracked_diff_sha256,
++            "untracked_manifest_sha256": untracked_manifest_sha256,
++        },
++        ensure_ascii=False,
++        sort_keys=True,
++        separators=(",", ":"),
++    ).encode("utf-8")
++    return {
++        "available": True,
++        "head": head,
++        "dirty": dirty,
++        "tracked_diff_sha256": tracked_diff_sha256,
++        "untracked_manifest_sha256": untracked_manifest_sha256,
++        "worktree_fingerprint": "sha256:" + hashlib.sha256(fp_payload).hexdigest()[:16],
++    }
++
++
++def run_evidence(task_dir: Path, name: str, cwd: Path, cmd: list[str], timeout: int) -> tuple[dict, int]:
++    if not SAFE_NAME.fullmatch(name):
++        raise EvidenceError("evidence name must match ^[a-z0-9][a-z0-9._-]{0,79}$")
++    if not cwd.is_dir():
++        raise EvidenceError(f"cwd does not exist: {cwd}")
++    if not cmd:
++        raise EvidenceError("command is required after --")
++
++    before = worktree_identity(cwd)
++    started = time.monotonic()
++    timed_out = False
++    try:
++        proc = subprocess.run(
++            cmd,
++            cwd=cwd,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.STDOUT,
++            timeout=timeout if timeout > 0 else None,
++            check=False,
++        )
++        output = proc.stdout or b""
++        exit_code = proc.returncode
++    except subprocess.TimeoutExpired as exc:
++        timed_out = True
++        output = (exc.stdout or b"") + (exc.stderr or b"")
++        exit_code = 124
++    duration_ms = int((time.monotonic() - started) * 1000)
++    after = worktree_identity(cwd)
++
++    git_info = dict(after)
++    if before.get("available") and after.get("available"):
++        git_info["mutated_during_run"] = before["worktree_fingerprint"] != after["worktree_fingerprint"]
++
++    ev_dir = task_dir / "evidence"
++    log_rel = f"evidence/{name}.log"
++    json_path = ev_dir / f"{name}.json"
++    atomic_write_bytes(task_dir / log_rel, output)
++
++    text_lines = output.decode("utf-8", errors="replace").splitlines()
++    record = {
++        "schema": SCHEMA,
++        "name": name,
++        "cmd": cmd,
++        "cwd": str(cwd),
++        "exit_code": exit_code,
++        "timed_out": timed_out,
++        "duration_ms": duration_ms,
++        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
++        "output_sha256": sha256_bytes(output),
++        "log": log_rel,
++        "tail": text_lines[-TAIL_LINES:],
++        "git": git_info,
++    }
++    atomic_write_bytes(json_path, (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
++    return {
++        "ok": exit_code == 0,
++        "record": str(json_path),
++        "log": str(task_dir / log_rel),
++        "exit_code": exit_code,
++        "timed_out": timed_out,
++        "output_sha256": record["output_sha256"],
++        "worktree_fingerprint": git_info.get("worktree_fingerprint"),
++        "dirty": git_info.get("dirty"),
++        "mutated_during_run": git_info.get("mutated_during_run", False),
++    }, exit_code
++
++
++def check_evidence(
++    task_dir: Path,
++    worktree: Path | None,
++    expected_fp: str | None,
++    names: list[str],
++) -> dict:
++    ev_dir = task_dir / "evidence"
++    if not ev_dir.is_dir():
++        return {"ok": False, "freshness": "missing", "checks_passed": False, "errors": [f"evidence dir missing: {ev_dir}"], "records": []}
++
++    records: list[tuple[Path, dict]] = []
++    if names:
++        for name in names:
++            if not SAFE_NAME.fullmatch(name):
++                return {"ok": False, "freshness": "error", "checks_passed": False, "errors": [f"invalid evidence name: {name}"], "records": []}
++            path = ev_dir / f"{name}.json"
++            if not path.is_file():
++                return {"ok": False, "freshness": "missing", "checks_passed": False, "errors": [f"evidence record missing: {path}"], "records": []}
++            records.append((path, json.loads(path.read_text(encoding="utf-8"))))
++    else:
++        for path in sorted(ev_dir.glob("*.json")):
++            try:
++                data = json.loads(path.read_text(encoding="utf-8"))
++            except (OSError, json.JSONDecodeError):
++                continue
++            if isinstance(data, dict) and data.get("schema") == SCHEMA:
++                records.append((path, data))
++
++    if not records:
++        return {"ok": False, "freshness": "missing", "checks_passed": False, "errors": ["no recorded evidence found"], "records": []}
++
++    live_fp: str | None = None
++    freshness_source: str | None = None
++    if worktree is not None:
++        ident = worktree_identity(worktree)
++        if not ident.get("available"):
++            return {
++                "ok": False,
++                "freshness": "unverified",
++                "checks_passed": False,
++                "errors": [f"worktree is not a git repository: {worktree}"],
++                "records": [],
++            }
++        live_fp = ident["worktree_fingerprint"]
++        freshness_source = str(worktree)
++    elif expected_fp:
++        live_fp = expected_fp.strip().lower()
++        freshness_source = "expected_fingerprint"
++
++    check_errors: list[str] = []
++    stale_errors: list[str] = []
++    unverified_reasons: list[str] = []
++    summaries: list[dict] = []
++
++    for path, rec in records:
++        name = str(rec.get("name", path.stem))
++        exit_code = rec.get("exit_code")
++        if exit_code != 0:
++            check_errors.append(f"{name}: exit_code={exit_code}")
++        log_rel = rec.get("log")
++        if not isinstance(log_rel, str):
++            check_errors.append(f"{name}: missing log path")
++        else:
++            log_path = (task_dir / log_rel).resolve()
++            try:
++                log_path.relative_to(task_dir.resolve())
++            except ValueError:
++                check_errors.append(f"{name}: log path escapes task_dir")
++            else:
++                if not log_path.is_file():
++                    check_errors.append(f"{name}: missing log file {log_rel}")
++                elif sha256_bytes(log_path.read_bytes()) != rec.get("output_sha256"):
++                    check_errors.append(f"{name}: log output_sha256 mismatch (tampered)")
++
++        rec_git = rec.get("git") if isinstance(rec.get("git"), dict) else {}
++        rec_fp = rec_git.get("worktree_fingerprint")
++        rec_freshness = "unverified"
++        if live_fp is None:
++            unverified_reasons.append(f"{name}: 未提供 --worktree 或 --expected-fingerprint，新鲜度未验证")
++        elif not rec_fp:
++            unverified_reasons.append(f"{name}: 证据缺少 worktree_fingerprint（非 git 目录录制），新鲜度未验证")
++        elif str(rec_fp).lower() != live_fp:
++            rec_freshness = "stale"
++            stale_errors.append(f"{name}: 证据已过期（记录 {rec_fp} != 当前 {live_fp}）")
++        else:
++            rec_freshness = "verified"
++
++        summaries.append(
++            {
++                "name": name,
++                "exit_code": exit_code,
++                "worktree_fingerprint": rec_fp,
++                "dirty": rec_git.get("dirty"),
++                "mutated_during_run": rec_git.get("mutated_during_run", False),
++                "freshness": rec_freshness,
++            }
++        )
++
++    checks_passed = not check_errors
++    if stale_errors:
++        freshness = "stale"
++    elif unverified_reasons:
++        freshness = "unverified"
++    else:
++        freshness = "verified"
++    errors = check_errors + stale_errors + unverified_reasons
++    return {
++        "ok": checks_passed and freshness == "verified",
++        "checks_passed": checks_passed,
++        "freshness": freshness,
++        "live_fingerprint": live_fp,
++        "freshness_source": freshness_source,
++        "errors": errors,
++        "records": summaries,
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    raw_argv = list(sys.argv[1:] if argv is None else argv)
++    trailing_cmd: list[str] = []
++    if "--" in raw_argv:
++        sep = raw_argv.index("--")
++        trailing_cmd = raw_argv[sep + 1:]
++        raw_argv = raw_argv[:sep]
++
++    parser = argparse.ArgumentParser(description=__doc__)
++    sub = parser.add_subparsers(dest="command", required=True)
++
++    run_p = sub.add_parser("run")
++    run_p.add_argument("task_dir")
++    run_p.add_argument("--name", required=True)
++    run_p.add_argument("--cwd", required=True)
++    run_p.add_argument("--timeout", type=int, default=600)
++
++    chk_p = sub.add_parser("check")
++    chk_p.add_argument("task_dir")
++    chk_p.add_argument("--worktree", default=None)
++    chk_p.add_argument("--expected-fingerprint", default=None)
++    chk_p.add_argument("--name", action="append", default=[])
++
++    args = parser.parse_args(raw_argv)
++    try:
++        task_dir = Path(args.task_dir).expanduser().resolve()
++        if args.command == "run":
++            result, code = run_evidence(task_dir, args.name, Path(args.cwd).expanduser().resolve(), trailing_cmd, args.timeout)
++        else:
++            wt = Path(args.worktree).expanduser().resolve() if args.worktree else None
++            result = check_evidence(task_dir, wt, args.expected_fingerprint, args.name)
++            code = 0 if result["ok"] else 1
++    except (EvidenceError, OSError, json.JSONDecodeError) as exc:
++        result = {"ok": False, "error": str(exc)}
++        code = 2
++    print(json.dumps(result, ensure_ascii=False, indent=2))
++    return code
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/skills/taskrail/tests/test_explore_contract.py b/skills/taskrail/tests/test_explore_contract.py
+index 16fedbd..ab22fca 100644
+--- a/skills/taskrail/tests/test_explore_contract.py
++++ b/skills/taskrail/tests/test_explore_contract.py
+@@ -6,7 +6,7 @@ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ REF = ROOT / "references"
+-ROUTED = ("plan", "explore", "diagnose", "grill", "design", "approve", "decompose", "verify", "close")
++ROUTED = ("intent", "plan", "explore", "diagnose", "grill", "design", "approve", "decompose", "review", "verify", "close")
+ 
+ 
+ def read(*parts: str) -> str:
+diff --git a/skills/taskrail/tests/test_preflight_contract.py b/skills/taskrail/tests/test_preflight_contract.py
+index f88f98e..2f22da9 100644
+--- a/skills/taskrail/tests/test_preflight_contract.py
++++ b/skills/taskrail/tests/test_preflight_contract.py
+@@ -96,6 +96,12 @@ class PreflightContractTest(unittest.TestCase):
+         self.assertIn("freshness-unverified", read("approve.md"))
+         self.assertIn("不重写", read("decompose.md"))
+         self.assertIn("不纳入批准指纹", read("contract.md"))
++        # Phase 1: 跨子任务签名一致、逃逸借口表、record_evidence.py 与 TOC
++        self.assertIn("函数/路由签名", read("decompose.md"))
++        self.assertIn("常见逃逸借口与正确做法", read("verify.md"))
++        self.assertIn("record_evidence.py", read("verify.md"))
++        self.assertIn("**目录**", read("contract.md"))
++        self.assertIn("**目录**", read("templates.md"))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/skills/taskrail/tests/test_record_evidence.py b/skills/taskrail/tests/test_record_evidence.py
+new file mode 100644
+index 0000000..f070ff4
+--- /dev/null
++++ b/skills/taskrail/tests/test_record_evidence.py
+@@ -0,0 +1,130 @@
++"""record_evidence.py：确定性验证录制、脏树再编辑检测、未跟踪文件与无 worktree 新鲜度边界。"""
++from __future__ import annotations
++
++import json
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "record_evidence.py"
++
++
++class RecordEvidenceTest(unittest.TestCase):
++    def setUp(self) -> None:
++        self.tmp = tempfile.TemporaryDirectory()
++        self.root = Path(self.tmp.name)
++        self.task_dir = self.root / "task"
++        self.task_dir.mkdir()
++        self.wt = self.root / "wt"
++        self.wt.mkdir()
++        self._git("init", "-q")
++        self._git("config", "user.email", "test@example.invalid")
++        self._git("config", "user.name", "Test")
++        (self.wt / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
++        self._git("add", "app.py")
++        self._git("commit", "-qm", "init")
++
++    def tearDown(self) -> None:
++        self.tmp.cleanup()
++
++    def _git(self, *args: str) -> None:
++        subprocess.run(["git", "-C", str(self.wt), *args], check=True, capture_output=True)
++
++    def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
++        return subprocess.run([sys.executable, str(SCRIPT), *args], text=True, capture_output=True)
++
++    def test_run_and_check_clean_and_dirty_reedit_detection(self) -> None:
++        # 1) 在脏工作树下录制通过
++        (self.wt / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
++        rec = self.run_cli(
++            "run", str(self.task_dir), "--name", "unit", "--cwd", str(self.wt),
++            "--", sys.executable, "-c", "import app; assert app.VALUE == 2; print('PASS 1/1')",
++        )
++        self.assertEqual(rec.returncode, 0, rec.stdout + rec.stderr)
++        payload = json.loads(rec.stdout)
++        self.assertTrue(payload["ok"])
++        self.assertTrue(payload["dirty"])
++        fp1 = payload["worktree_fingerprint"]
++        self.assertTrue(fp1.startswith("sha256:"))
++
++        # 立刻校验应通过
++        chk_ok = self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt))
++        self.assertEqual(chk_ok.returncode, 0, chk_ok.stdout)
++        self.assertEqual(json.loads(chk_ok.stdout)["freshness"], "verified")
++
++        # 2) CR-14 核心反例：HEAD 不变、仍为 dirty=true，继续修改未提交文件 → 必须判 stale
++        (self.wt / "app.py").write_text("VALUE = 3\n", encoding="utf-8")
++        chk_stale = self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt))
++        self.assertEqual(chk_stale.returncode, 1, chk_stale.stdout)
++        stale_data = json.loads(chk_stale.stdout)
++        self.assertEqual(stale_data["freshness"], "stale")
++        self.assertFalse(stale_data["ok"])
++
++        # 3) 恢复 app.py 后新增未跟踪文件 → 同样必须判 stale
++        (self.wt / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
++        self.assertEqual(self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt)).returncode, 0)
++        (self.wt / "extra.py").write_text("X = 1\n", encoding="utf-8")
++        chk_untracked = self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt))
++        self.assertEqual(chk_untracked.returncode, 1)
++        self.assertEqual(json.loads(chk_untracked.stdout)["freshness"], "stale")
++
++    def test_snapshot_without_worktree_reports_unverified_unless_expected_fp_matches(self) -> None:
++        rec = self.run_cli(
++            "run", str(self.task_dir), "--name", "smoke", "--cwd", str(self.wt),
++            "--", sys.executable, "-c", "print('ok')",
++        )
++        self.assertEqual(rec.returncode, 0, rec.stdout)
++        fp = json.loads(rec.stdout)["worktree_fingerprint"]
++
++        # 无 --worktree 且无 --expected-fingerprint 时绝不降级为完整通过
++        no_wt = self.run_cli("check", str(self.task_dir))
++        self.assertEqual(no_wt.returncode, 1, no_wt.stdout)
++        data = json.loads(no_wt.stdout)
++        self.assertTrue(data["checks_passed"])
++        self.assertEqual(data["freshness"], "unverified")
++        self.assertFalse(data["ok"])
++
++        # 外部模式携带可比对指纹 → 验证通过 / 失配失败
++        match = self.run_cli("check", str(self.task_dir), "--expected-fingerprint", fp)
++        self.assertEqual(match.returncode, 0, match.stdout)
++        self.assertEqual(json.loads(match.stdout)["freshness"], "verified")
++        mismatch = self.run_cli("check", str(self.task_dir), "--expected-fingerprint", "sha256:0000000000000000")
++        self.assertEqual(mismatch.returncode, 1)
++        self.assertEqual(json.loads(mismatch.stdout)["freshness"], "stale")
++
++    def test_failed_command_tampered_log_and_unrelated_json(self) -> None:
++        # 不相关的 evidence JSON（如 ui report）不被误扫
++        (self.task_dir / "evidence").mkdir()
++        (self.task_dir / "evidence" / "other.json").write_text('{"unrelated": true}\n', encoding="utf-8")
++        fail = self.run_cli(
++            "run", str(self.task_dir), "--name", "red", "--cwd", str(self.wt),
++            "--", sys.executable, "-c", "import sys; print('boom'); sys.exit(2)",
++        )
++        self.assertEqual(fail.returncode, 2)
++        chk_fail = self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt), "--name", "red")
++        self.assertEqual(chk_fail.returncode, 1)
++        self.assertFalse(json.loads(chk_fail.stdout)["checks_passed"])
++
++        # 成功日志被篡改后必须拦截
++        ok = self.run_cli(
++            "run", str(self.task_dir), "--name", "green", "--cwd", str(self.wt),
++            "--", sys.executable, "-c", "print('pass')",
++        )
++        self.assertEqual(ok.returncode, 0)
++        (self.task_dir / "evidence" / "green.log").write_text("forged\n", encoding="utf-8")
++        chk_tamper = self.run_cli("check", str(self.task_dir), "--worktree", str(self.wt), "--name", "green")
++        self.assertEqual(chk_tamper.returncode, 1)
++        self.assertIn("output_sha256 mismatch", chk_tamper.stdout)
++
++    def test_rejects_path_traversal_in_name(self) -> None:
++        bad = self.run_cli(
++            "run", str(self.task_dir), "--name", "../escape", "--cwd", str(self.wt),
++            "--", sys.executable, "-c", "print('x')",
++        )
++        self.assertEqual(bad.returncode, 2)
++
++
++if __name__ == "__main__":
++    unittest.main()

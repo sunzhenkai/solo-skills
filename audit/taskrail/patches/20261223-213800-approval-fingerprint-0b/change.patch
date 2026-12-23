@@ -1,0 +1,616 @@
+diff --git a/skills/taskrail/references/approve.md b/skills/taskrail/references/approve.md
+index 25ac607..4b4c5a9 100644
+--- a/skills/taskrail/references/approve.md
++++ b/skills/taskrail/references/approve.md
+@@ -13,9 +13,9 @@
+ criterion、不做、推荐方案、验证策略、未决与回滚；无 design 需要时可用 PLAN。
+ 
+ ## 执行方法
+-1. 自查判据可检查、方案走得到判据。方案要拆分时先按 [decompose.md](decompose.md) 写 ROADMAP 草案（此时不建子任务），核对子判据覆盖总判据且依赖无环，与方案一起呈现、一次放行；不拆分就不查 ROADMAP。
++1. 自查判据可检查、方案走得到判据。方案要拆分时先按 [decompose.md](decompose.md) 写 ROADMAP 草案（此时不建子任务）并在此定稿为 `ROADMAP.md`，核对子判据覆盖总判据且依赖无环，与方案一起呈现、一次放行（放行后 `decompose` 只建子任务不重写 `ROADMAP.md`）；不拆分就不查 ROADMAP。
+ 2. human 及命中大型项目 / 重大改动 / 架构调整的首次 goal 方案：按 [confirm-protocol.md](confirm-protocol.md) 与 [user-report.md](user-report.md) 用人话呈现整体方案、关键取舍、影响面与回退，停等用户明确放行；用户本会话原话明确豁免方案对齐的 goal（须照录原话）或非重大 goal，派异源模型审，收敛即放行。
+-3. 写 `reviews/APPROVED.md`（该文件存在即为唯一生效批准文件；仅缺失时兼容旧 `approve/APPROVED.md`）：首行独立写精确状态 `- 结论：已批准`（可选括号附日期/确认方），被放弃备选方案与附注写独立 `- 备注：` 行；未放行、条件通过或驳回如实写，脚本按精确白名单拦阻。另记确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案与 ROADMAP 路径、评审路径、未决和适用范围。判据变更或重开时脚本自动把旧批准改写为 `stale` 并写入 `confirmations_reset`。
++3. 写 `reviews/APPROVED.md`（该文件存在即为唯一生效批准文件；仅缺失时兼容旧 `approve/APPROVED.md`）：首行独立写精确状态 `- 结论：已批准`（可选括号附日期/确认方），被放弃备选方案与附注写独立 `- 备注：` 行；随后运行 `python3 <taskrail>/scripts/task_state.py approval-digest <workspace> <task-path> --stamp` 写入 `- 批准指纹：sha256:...`（仅覆 `criterion`、非 `grill.md` `design/*.md`、`ROADMAP.md`，无 `design/` 时仅覆 `PLAN.md` 验收对照与出错后果，不纳入步骤/验证/基线）。未放行、条件通过、缺指纹（`approval-unstamped`）或指纹失配均由脚本拦阻；旧 `approve/APPROVED.md` 无指纹时保留只读兼容并报 `freshness-unverified`。另记确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案与 ROADMAP 路径、评审路径、未决和适用范围。判据变更或重开时脚本自动把旧批准改写为 `stale` 并写入 `confirmations_reset`。
+ 4. 决定写 decisions.md，旧决定用 superseded 关联。
+ 
+ ## 产出
+diff --git a/skills/taskrail/references/contract.md b/skills/taskrail/references/contract.md
+index becc252..79a31ed 100644
+--- a/skills/taskrail/references/contract.md
++++ b/skills/taskrail/references/contract.md
+@@ -47,7 +47,7 @@ updated: YYYY-MM-DD
+ - 主会话在派发前用 `task_state.py claim` 锁内认领，同一 owner 重入幂等；回收用 `release`，确认原 worker 已停止后才用 `release --force`。`reconcile` 报告并保留认领，不按时间自动清理。
+ - `current_ref` 只是当前动作，不是完成百分比。direct 任务的实施进度看 PLAN checkbox；OpenSpec 任务看 change checkbox；父子结构看 ROADMAP 与子 TASK。
+ - `execution` 和 `driver` 不决定任务生命周期。driver 归档后若未验收，`current_ref: close` 或 `verify`，绝不能直接推导 done。
+-- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md「结果与验证」含具体验证方式与实测通过结果、未决 `U-n` 清零、`reviews/*.md`「处置记录」表无未闭合 Blocker / Major `RF-n`、所有直接子任务 done；`task_state.py` 机械检查上述 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和批准文件（存在 `design/*.md`、出错后果为高或已有批准文件时不可用 `not-required` 跳过；子任务另查父任务批准及父 `ROADMAP.md` 子判据覆盖）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务不因缺少新增 PLAN 字段而被阻断恢复，但若 `reconcile` 检测到已知失效（`APPROVED.md` 驳回 / `stale` 或 `PLAN.md` 实施确认回 `pending`），判为错误并回路由至 `approve` / `plan`。
++- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md「结果与验证」含具体验证方式与实测通过结果、未决 `U-n` 清零、`reviews/*.md`「处置记录」表无未闭合 Blocker / Major `RF-n`、所有直接子任务 done；`task_state.py` 机械检查上述 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和批准文件（`reviews/APPROVED.md` 须带与当前方案输入一致的 `- 批准指纹：sha256:...`，缺指纹报 `approval-unstamped` 并可用 `approval-digest --stamp` 补印；存在 `design/*.md`、出错后果为高或已有批准文件时不可用 `not-required` 跳过；子任务另查父任务批准及父 `ROADMAP.md` 子判据覆盖）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务不因缺少新增 PLAN 字段或存量缺指纹而被阻断恢复（缺指纹记告警），但若 `reconcile` 检测到已知失效（`APPROVED.md` 驳回 / `stale` / 指纹失配，或 `PLAN.md` 实施确认回 `pending`），判为错误并回路由至 `approve` / `plan`。
+ - 子任务 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支。
+ - 非空 criterion 被修改或任务重开时，脚本把旧意图、PLAN 确认重置为 pending、已有批准文件标为 `stale`，并在输出的 `confirmations_reset` 列出被改文件；若已存在 `SUMMARY.md`，在 `TASK.md` 记 `invalidated_verify_sha256` 要求补充新轮次验证（且禁止同次置 `done` 或维持 `execute` / `verify` / `close`）。
+ - 状态写入与 INDEX 重建使用 `scripts/task_state.py`；INDEX 是派生物，不是第二状态源。
+@@ -89,7 +89,7 @@ tasks/
+ 
+ 所有 git 代码任务默认调用 `<taskflow>/scripts/prepare_worktree.py`，direct 与 OpenSpec 共用 [../taskflow/references/worktree.md](../../taskflow/references/worktree.md)。
+ 
+-OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；仅无 `design/*.md`（`grill.md` 除外）、出错后果为低且无已有批准文件的任务可按 router 跳过 approve，此时交接节记录 `批准：not-required: <理由>`。direct 路径不建 driver、不跑 handoff 门。
++OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；仅无 `design/*.md`（`grill.md` 除外）、出错后果为低且无已有批准文件的任务可按 router 跳过 approve，此时交接节记录 `批准：not-required: <理由>`。`openspec/changes/` 位于任务目录外、不随外部快照导出，不纳入批准指纹，实施超出批准范围须回 `approve`。direct 路径不建 driver、不跑 handoff 门。
+ 
+ ## 7. 意图与认知变更
+ 
+diff --git a/skills/taskrail/references/decompose.md b/skills/taskrail/references/decompose.md
+index 2f0b679..b120213 100644
+--- a/skills/taskrail/references/decompose.md
++++ b/skills/taskrail/references/decompose.md
+@@ -15,7 +15,7 @@ criterion、当前 plan、涉及仓库、已知契约与依赖。
+ ## 执行方法
+ 1. 先列交付边界和集成项，再判断不拆 / 切片 / 子任务。优先按**垂直切片（tracer bullet）**切分——每片或每个子任务贯通一条端到端可验证路径，避免按技术层水平硬切（先建全套表、再写全套 API、最后写 UI），粒度以单个 fresh context window 能独立闭环为上限。必须原子落地的是切片；能按契约独立交付的可作有依赖子任务。
+ 2. **契约先打通**：子任务之间有新增或变更的跨仓 / 跨服务契约时，首个就绪项是「契约打通」子任务：用一条最小样例让真实调用方与被调方跑通一次（实现可以写死返回，请求、序列化、鉴权与错误返回走真实路径），证据写 `evidence/`，按实测结果修订并冻结父 design 的契约。依赖该契约的子任务都依赖它。契约已在运行且本次不改时不加这一项。
+-3. 写 `ROADMAP.md`：项、类型、目标、子判据、涉及仓库、依赖、交付边界、可选确认模式（`human` HITL / `goal` AFK，留空继承父任务）。子判据合计覆盖总判据，依赖无环。
++3. 写 `ROADMAP.md`：项、类型、目标、子判据、涉及仓库、依赖、交付边界、可选确认模式（`human` HITL / `goal` AFK，留空继承父任务）。子判据合计覆盖总判据，依赖无环。若 `ROADMAP.md` 已在 `approve` 前定稿并随方案放行，本步保持原文件不重写，直接按其创建子任务以维持批准指纹一致。
+ 4. 若拆成独立分支 / 发布 / 子任务或改变交付顺序，按 [confirm-protocol.md](confirm-protocol.md) 确认 ROADMAP（approve 已连同本 ROADMAP 放行且未变化时不重复停）；同任务内部切片不新增停点（重大整体方案仍以 `approve` 放行为前提）。所需确认未完成前不创建或激活子任务。
+ 5. 所需确认完成后，对每个子任务自动创建轻量 pending TASK；使用：
+ 
+diff --git a/skills/taskrail/references/handoff.md b/skills/taskrail/references/handoff.md
+index fd87273..73ecb5f 100644
+--- a/skills/taskrail/references/handoff.md
++++ b/skills/taskrail/references/handoff.md
+@@ -5,7 +5,7 @@
+ ## 前提
+ 
+ - criterion 非空，当前 plan / design 指针可用，driver 为 `<task-id>-driver`。
+-- 存在 `design/*.md`（`grill.md` 除外）、出错后果为高或已有批准文件时，须具备结论为精确批准的 `reviews/APPROVED.md`（或旧 `approve/APPROVED.md`）；仅无上述条件且 router 判定无需 approve 时记录 `not-required: <理由>`。
++- 存在 `design/*.md`（`grill.md` 除外）、出错后果为高或已有批准文件时，须具备结论为精确批准且含匹配 `- 批准指纹：sha256:...` 的 `reviews/APPROVED.md`（可用 `task_state.py approval-digest <workspace> <task-path> --stamp` 补印；旧 `approve/APPROVED.md` 无指纹时保留只读兼容并报 `freshness-unverified`）；仅无上述条件且 router 判定无需 approve 时记录 `not-required: <理由>`。
+ - 同名 driver 已存在时先核对属于当前任务，复用而非新建。
+ 
+ ## 步骤
+diff --git a/skills/taskrail/references/ledger.md b/skills/taskrail/references/ledger.md
+index acdc7f1..b5aed4a 100644
+--- a/skills/taskrail/references/ledger.md
++++ b/skills/taskrail/references/ledger.md
+@@ -51,7 +51,7 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
+ 1. 跑 `task_state.py reconcile <workspace> <task-path> [--repair] [--json]`。
+ 2. 核对 workspace、TASK、ROADMAP / 子任务、worktree / driver 身份；已认领子任务留给原 worker，选择下一 frontier 项；冲突时停止代码写入，不 reset 或覆盖。
+ 3. 只读热状态与当前 reference 所需产物；旧 `phase/tier/status` 按现有产物兼容理解，不映射回固定双流程。
+-4. `done` 未通过完整完成门禁（缺实测 SUMMARY、子任务未完、未决 `U-n` 或未闭合 `RF-n`）时，repair 回 active / close；子任务全 done 且父任务处于 `decompose` / `execute` / `null` 时转 verify（不覆盖主动重入 `intent` / `design` / `close` / `blocked`）；`execute` 态检测到批准失效或 PLAN 确认回 `pending` 时报错回路由。`reconcile --repair` 保留认领，不自动释放。
++4. `done` 未通过完整完成门禁（缺实测 SUMMARY、子任务未完、未决 `U-n` 或未闭合 `RF-n`）时，repair 回 active / close；子任务全 done 且父任务处于 `decompose` / `execute` / `null` 时转 verify（不覆盖主动重入 `intent` / `design` / `close` / `blocked`）；`execute` 态检测到批准失效（驳回 / `stale` / 指纹失配）或 PLAN 确认回 `pending` 时报错回路由（存量缺指纹记 `approval-unstamped` 告警）。`reconcile --repair` 保留认领，不自动释放。
+ 5. explain 只读报告当前动作与理由、跳过 / 重入、子任务状态、worktree / driver 和下一动作。
+ 
+ 归档任务先报告路径；用户明确 reopen 才按 [close.md](close.md) 搬回。
+diff --git a/skills/taskrail/references/templates.md b/skills/taskrail/references/templates.md
+index b27ac3b..78b5f20 100644
+--- a/skills/taskrail/references/templates.md
++++ b/skills/taskrail/references/templates.md
+@@ -142,3 +142,14 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
+ |---|---|---|---|---|
+ | RF-1 | Blocker | <问题摘要> | fixed | <commit / 复验命令与结果> |
+ ```
++
++## reviews/APPROVED.md
++
++```markdown
++# 批准
++
++- 结论：已批准
++- 批准指纹：sha256:<运行 task_state.py approval-digest --stamp 写入>
++- 依据：<用户确认原话与日期 / 异源审路径>
++- 备注：<可选：被放弃备选方案或适用范围>
++```
+diff --git a/skills/taskrail/scripts/task_state.py b/skills/taskrail/scripts/task_state.py
+index e1794a8..a81918b 100644
+--- a/skills/taskrail/scripts/task_state.py
++++ b/skills/taskrail/scripts/task_state.py
+@@ -9,6 +9,7 @@ Commands:
+   task_state.py release <workspace> <task-path> [--owner WORKER-ID] [--force]
+   task_state.py rebuild-index <workspace>
+   task_state.py reconcile <workspace> <task-path> [--repair] [--json]
++  task_state.py approval-digest <workspace> <task-path> [--stamp]
+   task_state.py summary <workspace> [--json]
+ 
+ <task-path> is a task id or <parent-id>/subtasks/<child-id>, relative to tasks/ongoing/.
+@@ -63,6 +64,11 @@ DISQUALIFY_VERDICT = re.compile(
+     re.I,
+ )
+ LEGACY_APPROVED_HEADING = re.compile(r"^#\s+(?:parent\s+)?approved\s*$", re.I)
++APPROVAL_FINGERPRINT_LINE = re.compile(
++    r"^[#\s>*-]*(?:批准指纹|approval_fingerprint)\**[ \t]*[:：]\**[ \t]*`?(sha256:[0-9a-f]{16,64})`?\**[ \t]*$",
++    re.M | re.I,
++)
++PLAN_APPROVAL_FIELDS = ("验收对照", "出错后果")
+ SUMMARY_VERIFY_HEADING = re.compile(r"^##\s+(?:结果与验证|验证|结果与验收|变更后补充验证[^\n]*)\s*$", re.M)
+ ZERO_COUNT_PHRASE = re.compile(
+     r"(?:无|没有|(?<!\d)0\s*)(?:回归|差异|告警|报错|错误|失败|异常|errors?|failures?|warnings?)",
+@@ -509,14 +515,64 @@ def approval_granted(text: str, *, legacy_path: bool = False) -> bool:
+         return all(_is_exact_approved(v) for v in verdicts)
+     if statuses:
+         return any(_is_exact_approved(v) for v in statuses)
+-    body = [line for line in lines if not line.startswith("#")]
++    non_fp = [line for line in lines if not APPROVAL_FINGERPRINT_LINE.fullmatch(line)]
++    body = [line for line in non_fp if not line.startswith("#")]
+     if body:
+         if _is_exact_approved(body[0]):
+             return True
+-        if legacy_path and LEGACY_APPROVED_HEADING.fullmatch(lines[0]) and not any(DISQUALIFY_VERDICT.search(ln) for ln in body):
++        if legacy_path and non_fp and LEGACY_APPROVED_HEADING.fullmatch(non_fp[0]) and not any(DISQUALIFY_VERDICT.search(ln) for ln in body):
+             return True
+         return False
+-    return len(lines) == 1 and bool(LEGACY_APPROVED_HEADING.fullmatch(lines[0]))
++    return len(non_fp) == 1 and bool(LEGACY_APPROVED_HEADING.fullmatch(non_fp[0]))
++
++
++def _norm_text(text: str) -> str:
++    return re.sub(r"\r\n?", "\n", text).rstrip()
++
++
++def compute_approval_fingerprint(task_root: Path, criterion: str) -> dict:
++    """确定性批准内容指纹：仅覆盖获批方案输入，排除步骤/勾选/基线噪声与 mtime。"""
++    design_map: dict[str, str] = {}
++    inputs: list[str] = ["criterion"]
++    design_dir = task_root / "design"
++    if design_dir.is_dir():
++        for path in sorted(design_dir.glob("*.md"), key=lambda p: p.name):
++            if path.name not in NON_APPROVAL_DESIGN_DOCS:
++                design_map[path.name] = _norm_text(path.read_text(encoding="utf-8"))
++                inputs.append(f"design/{path.name}")
++    roadmap_path = task_root / "ROADMAP.md"
++    roadmap_text = _norm_text(roadmap_path.read_text(encoding="utf-8")) if roadmap_path.is_file() else None
++    if roadmap_text is not None:
++        inputs.append("ROADMAP.md")
++    plan_scope: dict[str, str] = {}
++    if not design_map:
++        fields = preflight_fields(task_root)
++        for name in PLAN_APPROVAL_FIELDS:
++            val = _norm_text(fields.get(name, ""))
++            if val:
++                plan_scope[name] = val
++        if plan_scope:
++            inputs.append(f"PLAN.md#开工前提({','.join(sorted(plan_scope))})")
++    payload = {
++        "criterion": _norm_text(criterion).strip(),
++        "design": design_map,
++        "roadmap": roadmap_text,
++        "plan_scope": plan_scope,
++    }
++    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++    digest = "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
++    return {"fingerprint": digest, "inputs": inputs}
++
++
++def extract_approval_fingerprint(text: str) -> tuple[str | None, bool]:
++    """返回 (fingerprint, conflict)。多处不同指纹视为冲突。"""
++    found = [m.group(1).lower() for m in APPROVAL_FINGERPRINT_LINE.finditer(text)]
++    if not found:
++        return None, False
++    unique = set(found)
++    if len(unique) > 1:
++        return None, True
++    return found[0], False
+ 
+ 
+ def effective_approval_file(task_root: Path) -> tuple[Path | None, bool]:
+@@ -530,14 +586,91 @@ def effective_approval_file(task_root: Path) -> tuple[Path | None, bool]:
+     return None, False
+ 
+ 
+-def task_approval_status(task_root: Path) -> tuple[str, Path | None, bool]:
++def task_approval_status(task_root: Path, criterion: str | None = None) -> tuple[str, Path | None, bool, str]:
+     path, legacy = effective_approval_file(task_root)
+     if path is None:
+-        return "missing", None, False
++        return "missing", None, False, ""
+     text = path.read_text(encoding="utf-8")
+-    if text.strip() and approval_granted(text, legacy_path=legacy):
+-        return "approved", path, legacy
+-    return "invalid", path, legacy
++    if not text.strip() or not approval_granted(text, legacy_path=legacy):
++        return "invalid", path, legacy, "批准结论未通过或已标 stale"
++    recorded, conflict = extract_approval_fingerprint(text)
++    if conflict:
++        return "stale_fingerprint", path, legacy, "APPROVED.md 存在多条冲突的批准指纹"
++    if criterion is None:
++        task_md = task_root / "TASK.md"
++        criterion = parse_task(task_md)[0].get("criterion", "") if task_md.is_file() else ""
++    expected = compute_approval_fingerprint(task_root, criterion)["fingerprint"]
++    if recorded is None:
++        if legacy:
++            return "approved_legacy", path, True, "freshness-unverified: legacy approve/APPROVED.md 无批准指纹，新鲜度未验证"
++        return "unstamped", path, False, "approval-unstamped"
++    if recorded != expected:
++        return "stale_fingerprint", path, legacy, f"批准指纹失配（记录 {recorded} != 当前 {expected}），方案或判据已变更须重新批准"
++    return "approved", path, legacy, ""
++
++
++def stamp_approval_digest(workspace: Path, value: str, stamp: bool) -> dict:
++    task_md = task_dir(workspace, value) / "TASK.md"
++    if not task_md.is_file():
++        raise StateError(f"task does not exist: {task_md}")
++    with state_lock(workspace):
++        meta, _ = parse_task(task_md)
++        info = compute_approval_fingerprint(task_md.parent, meta.get("criterion", ""))
++        fp = info["fingerprint"]
++        out = {
++            "ok": True,
++            "task": str(task_md),
++            "fingerprint": fp,
++            "inputs": info["inputs"],
++            "stamped": False,
++        }
++        if not stamp:
++            return out
++        approved_path = task_md.parent / "reviews" / "APPROVED.md"
++        if not approved_path.is_file():
++            raise StateError(f"无法补印：缺少 {approved_path}")
++        text = approved_path.read_text(encoding="utf-8")
++        if not text.strip() or not approval_granted(text, legacy_path=False):
++            raise StateError("无法补印：reviews/APPROVED.md 当前结论不是有效批准，请先完成 approve")
++        fp_line = f"- 批准指纹：{fp}"
++        if APPROVAL_FINGERPRINT_LINE.search(text):
++            lines = text.splitlines()
++            replaced = False
++            new_lines: list[str] = []
++            for ln in lines:
++                if APPROVAL_FINGERPRINT_LINE.fullmatch(ln):
++                    if not replaced:
++                        new_lines.append(fp_line)
++                        replaced = True
++                else:
++                    new_lines.append(ln)
++            new_text = "\n".join(new_lines) + "\n"
++        else:
++            m = VERDICT_ONLY.search(text)
++            if m:
++                insert_at = text.find("\n", m.end())
++                if insert_at == -1:
++                    new_text = text + "\n" + fp_line + "\n"
++                else:
++                    new_text = text[:insert_at + 1] + fp_line + "\n" + text[insert_at + 1:]
++            else:
++                new_text = text.rstrip("\n") + "\n" + fp_line + "\n"
++        atomic_write(approved_path, new_text)
++        out["stamped"] = True
++        out["file"] = "reviews/APPROVED.md"
++        return out
++
++
++def _approval_error_message(status: str, detail: str, task_path_hint: str, prefix: str = "") -> str:
++    head = f"{prefix}" if prefix else ""
++    if status == "unstamped":
++        return (
++            f"{head}approval-unstamped: reviews/APPROVED.md 缺「- 批准指纹：sha256:...」；"
++            f"若确认原批准仍覆盖当前方案，运行 `task_state.py approval-digest <workspace> {task_path_hint} --stamp` 补印，否则重入 approve"
++        )
++    if status == "stale_fingerprint":
++        return f"{head}reviews/APPROVED.md {detail}"
++    return f"{head}execute requires an approving reviews/APPROVED.md（{detail or '缺失或未通过'}）"
+ 
+ 
+ def high_consequence(task_root: Path) -> bool:
+@@ -580,19 +713,21 @@ def roadmap_child_criterion(parent_root: Path, child_slug: str) -> tuple[bool, s
+ 
+ 
+ def check_approval_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -> None:
++    valid_states = {"approved", "approved_legacy"}
+     if not is_root(meta):
+         parent = meta["parent"]
+         parent_root = workspace / "tasks" / "ongoing" / parent
+-        p_status, _, _ = task_approval_status(parent_root)
+-        if task_requires_approval(parent_root) and p_status != "approved":
+-            raise StateError("execute requires an approving 父任务 reviews/APPROVED.md")
+-        c_status, c_path, _ = task_approval_status(task_root)
++        p_status, _, _, p_detail = task_approval_status(parent_root)
++        if task_requires_approval(parent_root) and p_status not in valid_states:
++            raise StateError(_approval_error_message(p_status, p_detail, parent, prefix="父任务 "))
++        child_hint = f"{parent}/subtasks/{meta.get('slug', task_root.name)}"
++        c_status, c_path, _, c_detail = task_approval_status(task_root, meta.get("criterion", ""))
+         if c_path is not None:
+-            if c_status != "approved":
+-                raise StateError("execute requires an approving reviews/APPROVED.md（本任务已有批准文件未通过，不可绕过）")
++            if c_status not in valid_states:
++                raise StateError(_approval_error_message(c_status, c_detail, child_hint))
+             return
+         if has_design_docs(task_root) or high_consequence(task_root):
+-            if p_status != "approved":
++            if p_status not in valid_states:
+                 reason = "出错后果为高" if high_consequence(task_root) else "design docs exist"
+                 raise StateError(f"execute requires an approving reviews/APPROVED.md ({reason}，not-required 不适用)")
+             has_rm, rm_crit = roadmap_child_criterion(parent_root, meta.get("slug", task_root.name))
+@@ -604,12 +739,13 @@ def check_approval_gate(task_root: Path, workspace: Path, meta: dict[str, str])
+                     )
+         return
+ 
+-    status, path, _ = task_approval_status(task_root)
+-    if path is not None and status != "approved":
+-        raise StateError("execute requires an approving reviews/APPROVED.md（已有批准文件未通过，不可用 not-required 跳过）")
+-    if has_design_docs(task_root) and status != "approved":
++    slug = meta.get("slug", task_root.name)
++    status, path, _, detail = task_approval_status(task_root, meta.get("criterion", ""))
++    if path is not None and status not in valid_states:
++        raise StateError(_approval_error_message(status, detail, slug))
++    if has_design_docs(task_root) and status not in valid_states:
+         raise StateError("execute requires an approving reviews/APPROVED.md when design docs exist（不可用 not-required 跳过）")
+-    if high_consequence(task_root) and status != "approved":
++    if high_consequence(task_root) and status not in valid_states:
+         raise StateError("execute requires an approving reviews/APPROVED.md（出错后果为高，not-required 不适用）")
+ 
+ 
+@@ -756,10 +892,12 @@ def plan_confirm_state(task_root: Path) -> str:
+ 
+ 
+ def _invalidate_approval_file(task_root: Path, reason: str) -> str | None:
+-    status, path, _ = task_approval_status(task_root)
+-    if status != "approved" or path is None:
++    path, legacy = effective_approval_file(task_root)
++    if path is None:
+         return None
+     text = path.read_text(encoding="utf-8")
++    if not text.strip() or not approval_granted(text, legacy_path=legacy):
++        return None
+     stale_line = f"- 结论：stale（{reason}，须重新批准）"
+     if VERDICT_ONLY.search(text):
+         new_text = VERDICT_ONLY.sub(stale_line, text)
+@@ -998,18 +1136,30 @@ def reconcile(workspace: Path, value: str, repair: bool) -> dict:
+             recommendation = "close"
+ 
+     if meta.get("status") == "active" and meta.get("current_ref") == "execute":
+-        status, _, legacy = task_approval_status(task_md.parent)
+-        if status == "invalid":
+-            errors.append("当前 execute 任务的批准文件已失效或未通过，须重入 approve")
++        status, _, _, detail = task_approval_status(task_md.parent, meta.get("criterion", ""))
++        if status in {"invalid", "stale_fingerprint"}:
++            errors.append(f"当前 execute 任务的批准文件已失效（{detail}），须重入 approve")
+             recommendation = recommendation or "approve"
+-        elif legacy and status == "approved":
+-            warnings.append("使用旧路径 approve/APPROVED.md，建议迁至 reviews/APPROVED.md")
++        elif status == "unstamped":
++            warnings.append(
++                f"approval-unstamped: 当前在途 execute 任务的 reviews/APPROVED.md 缺批准指纹；"
++                f"若确认原批准仍覆盖当前方案，运行 `task_state.py approval-digest <workspace> {value} --stamp` 补印"
++            )
++        elif status == "approved_legacy":
++            warnings.append(detail)
+         if not is_root(meta):
+             parent_root = workspace / "tasks" / "ongoing" / meta["parent"]
+-            p_status, _, _ = task_approval_status(parent_root)
+-            if task_requires_approval(parent_root) and p_status != "approved":
+-                errors.append("当前 execute 子任务的父任务批准已失效或缺失，须重入父 approve")
+-                recommendation = recommendation or "approve"
++            p_status, _, _, p_detail = task_approval_status(parent_root)
++            if task_requires_approval(parent_root):
++                if p_status in {"missing", "invalid", "stale_fingerprint"}:
++                    errors.append(f"当前 execute 子任务的父任务批准已失效或缺失（{p_detail or '缺失'}），须重入父 approve")
++                    recommendation = recommendation or "approve"
++                elif p_status == "unstamped":
++                    warnings.append(
++                        f"approval-unstamped: 父任务 {meta['parent']} 的 reviews/APPROVED.md 缺批准指纹，建议运行 approval-digest --stamp 补印"
++                    )
++                elif p_status == "approved_legacy":
++                    warnings.append(f"父任务 {p_detail}")
+         if plan_confirm_state(task_md.parent) == "pending":
+             errors.append("当前 execute 任务的 PLAN.md 实施确认已回到 pending，须重入 plan 重新确认")
+             recommendation = recommendation or "plan"
+@@ -1242,6 +1392,10 @@ def main(argv: list[str] | None = None) -> int:
+     rec.add_argument("task_path")
+     rec.add_argument("--repair", action="store_true")
+     rec.add_argument("--json", action="store_true")
++    adig = sub.add_parser("approval-digest")
++    adig.add_argument("workspace")
++    adig.add_argument("task_path")
++    adig.add_argument("--stamp", action="store_true")
+     summ = sub.add_parser("summary")
+     summ.add_argument("workspace")
+     summ.add_argument("--json", action="store_true")
+@@ -1270,6 +1424,8 @@ def main(argv: list[str] | None = None) -> int:
+         elif args.command == "rebuild-index":
+             with state_lock(workspace):
+                 result = {"ok": True, "index": str(rebuild_index(workspace))}
++        elif args.command == "approval-digest":
++            result = stamp_approval_digest(workspace, args.task_path, args.stamp)
+         elif args.command == "summary":
+             result = summarize_tasks(workspace)
+         else:
+diff --git a/skills/taskrail/tests/test_preflight_contract.py b/skills/taskrail/tests/test_preflight_contract.py
+index 0351aa1..f88f98e 100644
+--- a/skills/taskrail/tests/test_preflight_contract.py
++++ b/skills/taskrail/tests/test_preflight_contract.py
+@@ -87,6 +87,15 @@ class PreflightContractTest(unittest.TestCase):
+         self.assertIn("invalidated_verify_sha256", read("contract.md"))
+         self.assertIn("invalidated_verify_sha256", read("ledger.md"))
+         self.assertIn("修改非空 `criterion`", read("ledger.md"))
++        # Phase 0b: 批准指纹、ROADMAP 定稿不重写与 openspec/changes 边界声明
++        for name in ("approve.md", "contract.md", "handoff.md", "templates.md"):
++            self.assertIn("批准指纹", read(name), name)
++            self.assertIn("approval-digest", read(name), name)
++        self.assertIn("approval-unstamped", read("approve.md"))
++        self.assertIn("approval-unstamped", read("contract.md"))
++        self.assertIn("freshness-unverified", read("approve.md"))
++        self.assertIn("不重写", read("decompose.md"))
++        self.assertIn("不纳入批准指纹", read("contract.md"))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/skills/taskrail/tests/test_task_state.py b/skills/taskrail/tests/test_task_state.py
+index 213b83f..6eef1ec 100644
+--- a/skills/taskrail/tests/test_task_state.py
++++ b/skills/taskrail/tests/test_task_state.py
+@@ -284,6 +284,20 @@ class TaskStateTest(unittest.TestCase):
+             f"# plan\n\n{PREFLIGHT}\n## 实施确认\n- 状态：{status}\n", encoding="utf-8"
+         )
+ 
++    def write_stamped_approval(self, task_path: str, text: str = "- 结论：已批准\n") -> Path:
++        parts = task_path.split("/")
++        root = (
++            self.workspace / "tasks" / "ongoing" / parts[0] / "subtasks" / parts[2]
++            if len(parts) == 3
++            else self.workspace / "tasks" / "ongoing" / task_path
++        )
++        (root / "reviews").mkdir(exist_ok=True)
++        approved = root / "reviews" / "APPROVED.md"
++        approved.write_text(text, encoding="utf-8")
++        res = self.run_state("approval-digest", str(self.workspace), task_path, "--stamp")
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++        return approved
++
+     def test_execute_blocks_when_design_lacks_approval_or_plan_pending(self) -> None:
+         self.init("major")
+         root = self.workspace / "tasks" / "ongoing" / "major"
+@@ -299,6 +313,10 @@ class TaskStateTest(unittest.TestCase):
+         self.assertEqual(empty_approval.returncode, 1)
+         self.assertIn("APPROVED.md", empty_approval.stdout)
+         (root / "reviews" / "APPROVED.md").write_text("# approved\n", encoding="utf-8")
++        unstamped = self.run_state("update", str(self.workspace), "major", "--current-ref", "execute")
++        self.assertEqual(unstamped.returncode, 1)
++        self.assertIn("approval-unstamped", unstamped.stdout)
++        self.write_stamped_approval("major", "# approved\n")
+         plan_blocked = self.run_state("update", str(self.workspace), "major", "--current-ref", "execute")
+         self.assertEqual(plan_blocked.returncode, 1)
+         self.assertIn("pending", plan_blocked.stdout)
+@@ -316,8 +334,7 @@ class TaskStateTest(unittest.TestCase):
+         (child / "design" / "detail.md").write_text("# detail\n", encoding="utf-8")
+         blocked = self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "active", "--current-ref", "execute")
+         self.assertEqual(blocked.returncode, 1)
+-        (parent / "reviews").mkdir()
+-        (parent / "reviews" / "APPROVED.md").write_text("# parent approved\n", encoding="utf-8")
++        self.write_stamped_approval("parent", "# parent approved\n")
+         allowed = self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "active", "--current-ref", "execute")
+         self.assertEqual(allowed.returncode, 0, allowed.stdout)
+ 
+@@ -622,7 +639,7 @@ class TaskStateTest(unittest.TestCase):
+             "- 审批状态：已批准\n",
+         ):
+             with self.subTest(ok_text=ok_text):
+-                approved.write_text(ok_text, encoding="utf-8")
++                self.write_stamped_approval("rejected", ok_text)
+                 allowed = self.execute("rejected")
+                 self.assertEqual(allowed.returncode, 0, allowed.stdout)
+                 self.run_state("update", str(self.workspace), "rejected", "--current-ref", "plan")
+@@ -636,8 +653,7 @@ class TaskStateTest(unittest.TestCase):
+             encoding="utf-8",
+         )
+         self.assert_blocked(self.execute("money"), "出错后果", "APPROVED.md")
+-        (root / "reviews").mkdir()
+-        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.write_stamped_approval("money", "- 结论：已批准\n")
+         allowed = self.execute("money")
+         self.assertEqual(allowed.returncode, 0, allowed.stdout)
+ 
+@@ -677,8 +693,7 @@ class TaskStateTest(unittest.TestCase):
+         (parent / "design").mkdir()
+         (parent / "design" / "contract.md").write_text("# contract\n", encoding="utf-8")
+         self.assert_blocked(self.execute(child_path, "--status", "active"), "父任务", "APPROVED.md")
+-        (parent / "reviews").mkdir()
+-        (parent / "reviews" / "APPROVED.md").write_text("- 结论：approved\n", encoding="utf-8")
++        self.write_stamped_approval("tree", "- 结论：approved\n")
+         allowed = self.execute(child_path, "--status", "active")
+         self.assertEqual(allowed.returncode, 0, allowed.stdout)
+ 
+@@ -741,9 +756,8 @@ class TaskStateTest(unittest.TestCase):
+         )
+         # 即使无 design 且低后果，已有驳回批准文件不可被 not-required 覆盖
+         self.assert_blocked(self.execute("shadow"), "APPROVED.md")
+-        # 迁到 reviews/APPROVED.md 已批准后，新文件唯一生效
+-        (root / "reviews").mkdir()
+-        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        # 迁到 reviews/APPROVED.md 已批准并补指纹后，新文件唯一生效
++        self.write_stamped_approval("shadow", "- 结论：已批准\n")
+         self.assertEqual(self.execute("shadow").returncode, 0)
+         # 反过来：reviews/APPROVED.md 失效时不可回退读旧 approve/APPROVED.md
+         self.run_state("update", str(self.workspace), "shadow", "--current-ref", "plan")
+@@ -759,14 +773,13 @@ class TaskStateTest(unittest.TestCase):
+         self.confirm_plan(child)
+         (child / "design").mkdir()
+         (child / "design" / "detail.md").write_text("# detail\n", encoding="utf-8")
+-        (parent / "reviews").mkdir()
+-        (parent / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
+         (parent / "ROADMAP.md").write_text(
+             "| 项 | 类型 | 目标 | 子判据 | 涉及仓库 | 依赖 | 交付边界 |\n"
+             "|---|---|---|---|---|---|---|\n"
+             "| child | 子任务 | 子目标 | verified outcome | app | 无 | 分支 |\n",
+             encoding="utf-8",
+         )
++        self.write_stamped_approval("rm-parent", "- 结论：已批准\n")
+         self.assertEqual(self.execute(child_path, "--status", "active").returncode, 0)
+         # 子任务判据偏离父 ROADMAP 时不能继承父批准
+         self.run_state("update", str(self.workspace), child_path, "--criterion", "expanded outcome")
+@@ -783,8 +796,7 @@ class TaskStateTest(unittest.TestCase):
+         root = self.ready_root("stale-flow")
+         (root / "design").mkdir()
+         (root / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
+-        (root / "reviews").mkdir()
+-        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.write_stamped_approval("stale-flow", "- 结论：已批准\n")
+         self.assertEqual(self.execute("stale-flow").returncode, 0)
+         (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         # 同次修改 criterion 并标 done 或维持 verify/close 必须被拒
+@@ -870,8 +882,7 @@ class TaskStateTest(unittest.TestCase):
+         live = self.ready_root("stale-exec")
+         (live / "design").mkdir()
+         (live / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
+-        (live / "reviews").mkdir()
+-        (live / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.write_stamped_approval("stale-exec", "- 结论：已批准\n")
+         self.assertEqual(self.execute("stale-exec").returncode, 0)
+         (live / "reviews" / "APPROVED.md").write_text("- 结论：stale\n", encoding="utf-8")
+         rec = self.run_state("reconcile", str(self.workspace), "stale-exec")
+@@ -879,7 +890,7 @@ class TaskStateTest(unittest.TestCase):
+         payload = json.loads(rec.stdout)
+         self.assertEqual(payload["recommended_ref"], "approve")
+         # 软预算告警不阻断 ok
+-        (live / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.write_stamped_approval("stale-exec", "- 结论：已批准\n")
+         (live / "context" / "current.md").write_text(
+             "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n" + ("x" * 9000) + "\n",
+             encoding="utf-8",
+@@ -888,6 +899,55 @@ class TaskStateTest(unittest.TestCase):
+         self.assertEqual(rec_warn.returncode, 0, rec_warn.stdout)
+         self.assertTrue(any("软预算" in w for w in json.loads(rec_warn.stdout)["warnings"]))
+ 
++    def test_approval_fingerprint_scope_stamp_and_reconcile_rules(self) -> None:
++        # 1) design + ROADMAP 任务：改 design 或 ROADMAP 立即失配；改 PLAN 步骤/基线/勾选不影响指纹
++        root = self.ready_root("fp-design")
++        (root / "design").mkdir()
++        (root / "design" / "arch.md").write_text("# arch v1\n", encoding="utf-8")
++        (root / "ROADMAP.md").write_text("| 项 | 子判据 |\n|---|---|\n| a | ok |\n", encoding="utf-8")
++        (root / "reviews").mkdir()
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
++        # 驳回文件禁止 --stamp
++        self.assertEqual(self.run_state("approval-digest", str(self.workspace), "fp-design", "--stamp").returncode, 1)
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.assert_blocked(self.execute("fp-design"), "approval-unstamped", "--stamp")
++        stamped = self.run_state("approval-digest", str(self.workspace), "fp-design", "--stamp")
++        self.assertEqual(stamped.returncode, 0, stamped.stdout)
++        self.assertTrue(json.loads(stamped.stdout)["stamped"])
++        self.assertEqual(self.execute("fp-design").returncode, 0)
++        # 在 execute 态修改 design/arch.md → reconcile 必须判错并回 approve
++        (root / "design" / "arch.md").write_text("# arch v2 (unapproved)\n", encoding="utf-8")
++        rec_mismatch = self.run_state("reconcile", str(self.workspace), "fp-design")
++        self.assertEqual(rec_mismatch.returncode, 1)
++        self.assertEqual(json.loads(rec_mismatch.stdout)["recommended_ref"], "approve")
++        # 存量在途 execute 缺指纹仅报 approval-unstamped warning，不阻断恢复
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        rec_unstamped = self.run_state("reconcile", str(self.workspace), "fp-design")
++        self.assertEqual(rec_unstamped.returncode, 0, rec_unstamped.stdout)
++        self.assertTrue(any("approval-unstamped" in w for w in json.loads(rec_unstamped.stdout)["warnings"]))
++
++        # 2) 无 design 高后果任务：改 PLAN 步骤/勾选/OpenSpec 指针不破指纹；改「出错后果」或「验收对照」必失配
++        hc = self.ready_root("fp-plan")
++        plan = hc / "PLAN.md"
++        plan.write_text(
++            plan.read_text(encoding="utf-8").replace("低，git 还原即可", "高：批量改账")
++            + "\n## 当前步骤\n- [ ] 步骤一\n",
++            encoding="utf-8",
++        )
++        self.write_stamped_approval("fp-plan", "- 结论：已批准\n")
++        # 模拟 OpenSpec handoff 把步骤改为 driver 指针 + 勾选 + 更新基线
++        plan.write_text(
++            plan.read_text(encoding="utf-8")
++            .replace("- [ ] 步骤一", "- [x] 指向 fp-plan-driver")
++            .replace("app@1a2b3c4", "app@9999999"),
++            encoding="utf-8",
++        )
++        self.assertEqual(self.execute("fp-plan").returncode, 0)
++        self.run_state("update", str(self.workspace), "fp-plan", "--current-ref", "plan")
++        # 改「出错后果」→ 指纹失配阻断
++        plan.write_text(plan.read_text(encoding="utf-8").replace("高：批量改账", "高：跨境结算批量改账"), encoding="utf-8")
++        self.assert_blocked(self.execute("fp-plan"), "批准指纹失配")
++
+     def test_unproven_and_carried_reason_precision(self) -> None:
+         root = self.ready_root("precision")
+         plan = root / "PLAN.md"

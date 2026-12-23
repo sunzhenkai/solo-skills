@@ -2,6 +2,8 @@
 
 新建与状态更新优先使用 `scripts/task_state.py`，不要手工复制整套文件。字段以 [contract.md](contract.md) 为准。
 
+**目录**：[TASK.md](#taskmd热状态) · [PLAN.md](#planmd) · [ROADMAP.md](#roadmapmd) · [context/current.md](#contextcurrentmd) · [decisions / history](#decisionsmd--historymd) · [SUMMARY.md](#summarymd) · [design](#designtopicmd) · [reviews 处置表](#reviewstopicmd处置记录表) · [APPROVED.md](#reviewsapprovedmd)
+
 以下是意图已确认后的 TASK 示例；新建根任务由脚本写 `current_ref: intent`（兼容旧值 `intake`），确认后才进入 plan。
 
 ## TASK.md（热状态）
@@ -59,10 +61,10 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
 - [ ] <动作> — 验证：<命令或检查>
 
 ## 验证策略
-<focused tests、回归、集成与证据落点>
+<focused tests、回归、集成与证据落点；非小改按真实故障面补 Review Focus → 定向测试>
 
 ## 约束 / 回滚
-<按需>
+<按需：项目级硬约束（父任务维护源头、子任务只记本项适用指针）与回滚办法>
 
 ## 实施确认
 - 状态：pending | confirmed | not-required
@@ -132,4 +134,24 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
 ## 兼容性、取舍与回滚
 ## 验证策略
 ## 未决
+```
+
+## reviews/<topic>.md（处置记录表）
+
+```markdown
+## 处置记录
+| ID | 级别 | 摘要 | 状态 | 依据 |
+|---|---|---|---|---|
+| RF-1 | Blocker | <问题摘要> | fixed | <commit / 复验命令与结果> |
+```
+
+## reviews/APPROVED.md
+
+```markdown
+# 批准
+
+- 结论：已批准
+- 批准指纹：sha256:<运行 task_state.py approval-digest --stamp 写入>
+- 依据：<用户确认原话与日期 / 异源审路径>
+- 备注：<可选：被放弃备选方案或适用范围>
 ```

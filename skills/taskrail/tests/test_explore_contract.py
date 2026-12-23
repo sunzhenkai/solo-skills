@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "references"
-ROUTED = ("plan", "explore", "diagnose", "grill", "design", "approve", "decompose", "verify", "close")
+ROUTED = ("intent", "plan", "explore", "diagnose", "grill", "design", "approve", "decompose", "review", "verify", "close")
 
 
 def read(*parts: str) -> str:

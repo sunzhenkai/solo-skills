@@ -17,6 +17,9 @@ PREFLIGHT = """## 开工前提
 """
 
 
+VALID_SUMMARY = "# 交付总结\n\n## 结果与验证\n- 运行 `unittest` 全过（exit 0）。\n"
+
+
 class TaskStateTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -75,13 +78,13 @@ class TaskStateTest(unittest.TestCase):
         self.init("parent")
         self.init("child", "parent")
         parent = self.workspace / "tasks" / "ongoing" / "parent"
-        (parent / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
+        (parent / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         result = self.run_state("update", str(self.workspace), "parent", "--status", "done")
         self.assertEqual(result.returncode, 1)
         child_path = "parent/subtasks/child"
         result = self.run_state("update", str(self.workspace), child_path, "--status", "done")
         self.assertEqual(result.returncode, 1)
-        (parent / "subtasks" / "child" / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
+        (parent / "subtasks" / "child" / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         result = self.run_state("update", str(self.workspace), child_path, "--status", "done")
         self.assertEqual(result.returncode, 0, result.stdout)
         result = self.run_state("update", str(self.workspace), "parent", "--status", "done")
@@ -103,12 +106,15 @@ class TaskStateTest(unittest.TestCase):
     def test_reconcile_routes_completed_children_to_parent_verify(self) -> None:
         self.init("parent")
         self.init("child", "parent")
+        self.run_state("update", str(self.workspace), "parent", "--current-ref", "decompose", "--next", "跟踪子任务进度")
         child = self.workspace / "tasks" / "ongoing" / "parent" / "subtasks" / "child"
-        (child / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
+        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "done")
         result = self.run_state("reconcile", str(self.workspace), "parent", "--repair")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(json.loads(result.stdout)["recommended_ref"], "verify")
+        parent_text = (self.workspace / "tasks" / "ongoing" / "parent" / "TASK.md").read_text(encoding="utf-8")
+        self.assertIn("跟踪子任务进度", parent_text)
 
     def test_update_preserves_unknown_legacy_metadata(self) -> None:
         self.init("parent")
@@ -278,6 +284,20 @@ class TaskStateTest(unittest.TestCase):
             f"# plan\n\n{PREFLIGHT}\n## 实施确认\n- 状态：{status}\n", encoding="utf-8"
         )
 
+    def write_stamped_approval(self, task_path: str, text: str = "- 结论：已批准\n") -> Path:
+        parts = task_path.split("/")
+        root = (
+            self.workspace / "tasks" / "ongoing" / parts[0] / "subtasks" / parts[2]
+            if len(parts) == 3
+            else self.workspace / "tasks" / "ongoing" / task_path
+        )
+        (root / "reviews").mkdir(exist_ok=True)
+        approved = root / "reviews" / "APPROVED.md"
+        approved.write_text(text, encoding="utf-8")
+        res = self.run_state("approval-digest", str(self.workspace), task_path, "--stamp")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        return approved
+
     def test_execute_blocks_when_design_lacks_approval_or_plan_pending(self) -> None:
         self.init("major")
         root = self.workspace / "tasks" / "ongoing" / "major"
@@ -293,6 +313,10 @@ class TaskStateTest(unittest.TestCase):
         self.assertEqual(empty_approval.returncode, 1)
         self.assertIn("APPROVED.md", empty_approval.stdout)
         (root / "reviews" / "APPROVED.md").write_text("# approved\n", encoding="utf-8")
+        unstamped = self.run_state("update", str(self.workspace), "major", "--current-ref", "execute")
+        self.assertEqual(unstamped.returncode, 1)
+        self.assertIn("approval-unstamped", unstamped.stdout)
+        self.write_stamped_approval("major", "# approved\n")
         plan_blocked = self.run_state("update", str(self.workspace), "major", "--current-ref", "execute")
         self.assertEqual(plan_blocked.returncode, 1)
         self.assertIn("pending", plan_blocked.stdout)
@@ -310,8 +334,7 @@ class TaskStateTest(unittest.TestCase):
         (child / "design" / "detail.md").write_text("# detail\n", encoding="utf-8")
         blocked = self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "active", "--current-ref", "execute")
         self.assertEqual(blocked.returncode, 1)
-        (parent / "reviews").mkdir()
-        (parent / "reviews" / "APPROVED.md").write_text("# parent approved\n", encoding="utf-8")
+        self.write_stamped_approval("parent", "# parent approved\n")
         allowed = self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "active", "--current-ref", "execute")
         self.assertEqual(allowed.returncode, 0, allowed.stdout)
 
@@ -353,13 +376,32 @@ class TaskStateTest(unittest.TestCase):
     def test_done_blocks_on_empty_or_headings_only_summary(self) -> None:
         self.init("sumcheck")
         root = self.workspace / "tasks" / "ongoing" / "sumcheck"
-        for bad in ("", "   \n", "# 交付总结\n\n## 结果与验证\n", "# 交付总结\n- TODO\n"):
+        for bad in (
+            "",
+            "   \n",
+            "# 交付总结\n\n## 结果与验证\n",
+            "# 交付总结\n- TODO\n",
+            "# 交付总结\n\n## 结果与验证\n- 已完成\n",
+            "# 交付总结\n\n## 结果与验证\n- 尚未运行测试\n",
+            "# 交付总结\n\n## 结果与验证\n- 测试全过。\n",
+            "# 交付总结\n\n## 结果与验证\n- 运行 `pytest` 失败\n",
+            "# 交付总结\n\n## 结果与验证\n- `pytest` 210/220 passed, 10 failures\n",
+        ):
             (root / "SUMMARY.md").write_text(bad, encoding="utf-8")
             blocked = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
             self.assertEqual(blocked.returncode, 1, f"should block summary={bad!r}")
-        (root / "SUMMARY.md").write_text("# 交付总结\n\n## 结果与验证\n- 测试全过。\n", encoding="utf-8")
-        ok = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
-        self.assertEqual(ok.returncode, 0, ok.stdout)
+        for good in (
+            "# 交付总结\n\n## 结果与验证\n- 运行 focused tests 全过（exit 0）。\n",
+            "# 交付总结\n\n## 结果与验证\n- 人工核对全部 3 项条目与原文一致。\n",
+            "# 交付总结\n\n## 结果与验证\n- 实跑 `make check-style` 0 告警。\n",
+            "# 交付总结\n\n## 结果与验证\n- `pytest` 220/220 passed, 0 failures\n",
+        ):
+            (root / "SUMMARY.md").write_text(good, encoding="utf-8")
+            ok = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
+            self.assertEqual(ok.returncode, 0, f"should allow summary={good!r}: {ok.stdout}")
+            # reset status back to active without triggering stale_reason for next sub-case
+            task_md = root / "TASK.md"
+            task_md.write_text(task_md.read_text(encoding="utf-8").replace("status: done", "status: active"), encoding="utf-8")
 
     def test_criterion_with_quotes_round_trips_cleanly(self) -> None:
         text = '按钮文案由 "提交" 改为 "保存"，且单测全过'
@@ -372,7 +414,7 @@ class TaskStateTest(unittest.TestCase):
         self.assertIn(f"criterion: {json.dumps(text, ensure_ascii=False)}", task_text)
 
 
-    def test_grill_design_doc_and_not_required_exempt_execute_gate(self) -> None:
+    def test_grill_design_doc_exempt_but_design_notes_cannot_use_not_required(self) -> None:
         self.init("grill-only")
         root = self.workspace / "tasks" / "ongoing" / "grill-only"
         self.confirm_intent(root)
@@ -391,8 +433,9 @@ class TaskStateTest(unittest.TestCase):
         )
         (root2 / "design").mkdir()
         (root2 / "design" / "notes.md").write_text("# local note\n", encoding="utf-8")
-        ok_exempt = self.run_state("update", str(self.workspace), "light-design", "--current-ref", "execute")
-        self.assertEqual(ok_exempt.returncode, 0, ok_exempt.stdout)
+        blocked = self.run_state("update", str(self.workspace), "light-design", "--current-ref", "execute")
+        self.assertEqual(blocked.returncode, 1, blocked.stdout)
+        self.assertIn("APPROVED.md", blocked.stdout)
 
     def test_archive_and_reopen_subcommands_and_index_archive_date(self) -> None:
         self.init("ship-it")
@@ -433,7 +476,7 @@ class TaskStateTest(unittest.TestCase):
         gamma = self.workspace / "tasks" / "ongoing" / "gamma"
         self.confirm_intent(gamma)
         self.confirm_plan(gamma)
-        (gamma / "SUMMARY.md").write_text("# 交付总结\n\n- 验证全过\n", encoding="utf-8")
+        (gamma / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         self.run_state("update", str(self.workspace), "gamma", "--current-ref", "close")
         wt_reg = self.workspace / "worktrees" / "gamma" / "registry.json"
         wt_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -576,13 +619,30 @@ class TaskStateTest(unittest.TestCase):
         for text in (
             "驳回,不同意\n", "# 批准\n\n- 结论：未批准，等用户回复\n", "## 结论\n\n待批准\n",
             "## 结论与依据\n\n驳回\n", "- **审批结论**：rejected\n", "# 方案被驳回\n", "- 日期：2026-12-01\n- 状态：pending\n",
+            "- 结论：暂缓\n", "- 结论：草稿\n", "- 结论：讨论中\n", "- 结论：有条件通过\n",
+            "- 结论：TBD\n", "- 结论：WIP\n", "- 结论：stale（criterion 已变更，须重新批准）\n",
+            "- 结论：已审批，结论为驳回\n", "- 结论：已批准（有条件：测试通过后生效）\n",
+            "- 结论：已批准（待联调后生效）\n", "- 结论：approved: false\n",
+            "- 结论：已批准\n- 结论：驳回\n", "- 结论：已批准\n- 状态：驳回\n",
+            "- 状态：用户已确认\n", "# APPROVED\n\n还没给用户看\n",
         ):
             with self.subTest(text=text):
                 approved.write_text(text, encoding="utf-8")
                 self.assert_blocked(self.execute("rejected"), "APPROVED.md")
-        approved.write_text("# 批准\n\n- 结论：已批准，备选方案 B 驳回\n", encoding="utf-8")
-        allowed = self.execute("rejected")
-        self.assertEqual(allowed.returncode, 0, allowed.stdout)
+        # 结论行只写精确状态，被放弃备选方案另起备注行（废除单行混写以堵住尾注绕过）
+        for ok_text in (
+            "# 批准\n\n- 结论：已批准\n- 备注：备选方案 B 驳回\n",
+            "- 结论：已批准\n- 评审结果：异源审无 P0/P1\n- 状态：用户已确认\n",
+            "- 结论：已批准\n- 评审结果：无未通过项\n",
+            "- 结论：已通过\n",
+            "- 结论：已批准（2026-12-23 用户确认）\n",
+            "- 审批状态：已批准\n",
+        ):
+            with self.subTest(ok_text=ok_text):
+                self.write_stamped_approval("rejected", ok_text)
+                allowed = self.execute("rejected")
+                self.assertEqual(allowed.returncode, 0, allowed.stdout)
+                self.run_state("update", str(self.workspace), "rejected", "--current-ref", "plan")
 
     def test_high_consequence_requires_real_approval(self) -> None:
         root = self.ready_root("money")
@@ -593,8 +653,7 @@ class TaskStateTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.assert_blocked(self.execute("money"), "出错后果", "APPROVED.md")
-        (root / "reviews").mkdir()
-        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
+        self.write_stamped_approval("money", "- 结论：已批准\n")
         allowed = self.execute("money")
         self.assertEqual(allowed.returncode, 0, allowed.stdout)
 
@@ -634,8 +693,7 @@ class TaskStateTest(unittest.TestCase):
         (parent / "design").mkdir()
         (parent / "design" / "contract.md").write_text("# contract\n", encoding="utf-8")
         self.assert_blocked(self.execute(child_path, "--status", "active"), "父任务", "APPROVED.md")
-        (parent / "reviews").mkdir()
-        (parent / "reviews" / "APPROVED.md").write_text("- 结论：approved\n", encoding="utf-8")
+        self.write_stamped_approval("tree", "- 结论：approved\n")
         allowed = self.execute(child_path, "--status", "active")
         self.assertEqual(allowed.returncode, 0, allowed.stdout)
 
@@ -651,20 +709,27 @@ class TaskStateTest(unittest.TestCase):
 
     def test_reopen_invalidates_old_confirmations(self) -> None:
         root = self.ready_root("again")
-        (root / "SUMMARY.md").write_text("# 交付总结\n- 测试全过\n", encoding="utf-8")
+        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         self.assertEqual(self.run_state("archive", str(self.workspace), "again").returncode, 0)
         reopened = self.run_state("reopen", str(self.workspace), "again", "--reason", "边界回归")
         self.assertEqual(reopened.returncode, 0, reopened.stdout)
         self.assertEqual(json.loads(reopened.stdout)["confirmations_reset"], ["context/current.md", "PLAN.md"])
         self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
+        self.assertIn("invalidated_verify_sha256:", (root / "TASK.md").read_text(encoding="utf-8"))
         self.assert_blocked(self.execute("again"), "意图确认状态")
+        # 重开后旧 SUMMARY 不能直接再次标 done，须追加新验证
+        self.assert_blocked(self.run_state("update", str(self.workspace), "again", "--status", "done"), "旧验证")
+        with (root / "SUMMARY.md").open("a", encoding="utf-8") as handle:
+            handle.write("\n## 变更后补充验证\n- 实跑边界回归 `unittest` 全部通过（exit 0）。\n")
+        self.assertEqual(self.run_state("update", str(self.workspace), "again", "--status", "done").returncode, 0)
+        self.assertNotIn("invalidated_verify_sha256:", (root / "TASK.md").read_text(encoding="utf-8"))
 
     def test_reactivated_child_needs_a_fresh_plan_confirmation(self) -> None:
         parent = self.ready_root("family")
         self.init("child", "family")
         child, child_path = parent / "subtasks" / "child", "family/subtasks/child"
         self.confirm_plan(child)
-        (child / "SUMMARY.md").write_text("- 测试全过\n", encoding="utf-8")
+        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
         self.assertEqual(self.run_state("update", str(self.workspace), child_path, "--status", "done").returncode, 0)
         self.assert_blocked(self.execute(child_path, "--status", "active"), "confirm")
         revived = self.run_state("update", str(self.workspace), child_path, "--status", "active", "--current-ref", "plan")
@@ -680,6 +745,313 @@ class TaskStateTest(unittest.TestCase):
         self.assertEqual(self.run_state("reconcile", str(self.workspace), "legacy").returncode, 0)
         updated = self.run_state("update", str(self.workspace), "legacy", "--next", "继续步骤 2")
         self.assertEqual(updated.returncode, 0, updated.stdout)
+
+    def test_reviews_approved_shadows_legacy_and_blocks_not_required_override(self) -> None:
+        root = self.ready_root("shadow")
+        (root / "approve").mkdir()
+        (root / "approve" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
+        (root / "PLAN.md").write_text(
+            (root / "PLAN.md").read_text(encoding="utf-8") + "- 批准：not-required: 内部改动\n",
+            encoding="utf-8",
+        )
+        # 即使无 design 且低后果，已有驳回批准文件不可被 not-required 覆盖
+        self.assert_blocked(self.execute("shadow"), "APPROVED.md")
+        # 迁到 reviews/APPROVED.md 已批准并补指纹后，新文件唯一生效
+        self.write_stamped_approval("shadow", "- 结论：已批准\n")
+        self.assertEqual(self.execute("shadow").returncode, 0)
+        # 反过来：reviews/APPROVED.md 失效时不可回退读旧 approve/APPROVED.md
+        self.run_state("update", str(self.workspace), "shadow", "--current-ref", "plan")
+        (root / "approve" / "APPROVED.md").write_text("# APPROVED\n\n- 采纳 D-1。\n", encoding="utf-8")
+        (root / "reviews" / "APPROVED.md").write_text("- 结论：stale\n", encoding="utf-8")
+        self.assert_blocked(self.execute("shadow"), "APPROVED.md")
+
+    def test_child_parent_approval_checks_roadmap_coverage_and_own_rejection(self) -> None:
+        parent = self.ready_root("rm-parent")
+        self.init("child", "rm-parent")
+        child = parent / "subtasks" / "child"
+        child_path = "rm-parent/subtasks/child"
+        self.confirm_plan(child)
+        (child / "design").mkdir()
+        (child / "design" / "detail.md").write_text("# detail\n", encoding="utf-8")
+        (parent / "ROADMAP.md").write_text(
+            "| 项 | 类型 | 目标 | 子判据 | 涉及仓库 | 依赖 | 交付边界 |\n"
+            "|---|---|---|---|---|---|---|\n"
+            "| child | 子任务 | 子目标 | verified outcome | app | 无 | 分支 |\n",
+            encoding="utf-8",
+        )
+        self.write_stamped_approval("rm-parent", "- 结论：已批准\n")
+        self.assertEqual(self.execute(child_path, "--status", "active").returncode, 0)
+        # 子任务判据偏离父 ROADMAP 时不能继承父批准
+        self.run_state("update", str(self.workspace), child_path, "--criterion", "expanded outcome")
+        self.confirm_plan(child)
+        self.assert_blocked(self.execute(child_path), "ROADMAP.md")
+        # 子任务自己的驳回批准也不能被父批准覆盖
+        self.run_state("update", str(self.workspace), child_path, "--criterion", "verified outcome")
+        self.confirm_plan(child)
+        (child / "reviews").mkdir()
+        (child / "reviews" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
+        self.assert_blocked(self.execute(child_path), "APPROVED.md")
+
+    def test_criterion_change_stales_approval_rolls_back_execute_and_blocks_done(self) -> None:
+        root = self.ready_root("stale-flow")
+        (root / "design").mkdir()
+        (root / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
+        self.write_stamped_approval("stale-flow", "- 结论：已批准\n")
+        self.assertEqual(self.execute("stale-flow").returncode, 0)
+        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+        # 同次修改 criterion 并标 done 或维持 verify/close 必须被拒
+        self.assert_blocked(
+            self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit", "--status", "done"),
+            "不能同次标 done",
+        )
+        self.assert_blocked(
+            self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit", "--current-ref", "verify"),
+            "criterion",
+        )
+        # 单改 criterion：自动将 execute 回退到 intent，APPROVED 标 stale，SUMMARY 不被改写
+        changed = self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit")
+        self.assertEqual(changed.returncode, 0, changed.stdout)
+        self.assertEqual(
+            json.loads(changed.stdout)["confirmations_reset"],
+            ["context/current.md", "PLAN.md", "reviews/APPROVED.md"],
+        )
+        self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
+        self.assertIn("stale", (root / "reviews" / "APPROVED.md").read_text(encoding="utf-8"))
+        self.assertEqual((root / "SUMMARY.md").read_text(encoding="utf-8"), VALID_SUMMARY)
+        self.confirm_intent(root)
+        self.confirm_plan(root)
+        self.assert_blocked(self.execute("stale-flow"), "APPROVED.md")
+
+    def test_done_blocks_open_questions_various_formats_and_review_findings(self) -> None:
+        root = self.ready_root("close-gate")
+        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+        # 1) 有序列表与反引号表格中的 U-n 均拦截 done
+        for block in (
+            "\n## 未决问题\n1. U-1：上游重试语义\n",
+            "\n## 未决问题\n| ID | 问题 |\n|---|---|\n| `U-2` | 字段名 |\n",
+            "\n## 未决问题\n散文提到 U-3 但没列清单\n",
+        ):
+            with self.subTest(block=block):
+                (root / "context" / "current.md").write_text(
+                    "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n" + block,
+                    encoding="utf-8",
+                )
+                self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "U-")
+        self.confirm_intent(root)
+
+        # 2) reviews/*.md 处置表按列校验（防 not fixed 整行绕过）
+        (root / "reviews").mkdir()
+        rf = root / "reviews" / "code.md"
+        for bad_rf in (
+            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-1 | Major | 仍然失败；not fixed | open | - |\n",
+            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-2 | Blocker | 已修待审 | fixed-pending-recheck | commit abc |\n",
+            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-3 | Major | 已修 | fixed | - |\n",
+            "正文提到 RF-4 (Blocker) 尚未修复，且没有处置表。\n",
+        ):
+            with self.subTest(bad_rf=bad_rf):
+                rf.write_text(bad_rf, encoding="utf-8")
+                self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "RF-")
+
+        # human 允许带依据的 accepted-recorded；goal 拒绝
+        rf.write_text(
+            "原始评审：RF-1 (Major) open\n\n"
+            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n"
+            "| RF-1 | Major | 边界延后 | accepted-recorded | 2026-12-23 用户明确接受延后 |\n"
+            "| RF-2 | Blocker | 空指针 | fixed | commit abc123 + unittest 全过 |\n",
+            encoding="utf-8",
+        )
+        self.run_state("update", str(self.workspace), "close-gate", "--confirm-mode", "goal")
+        self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "goal")
+        self.run_state("update", str(self.workspace), "close-gate", "--confirm-mode", "human")
+        self.assertEqual(self.run_state("update", str(self.workspace), "close-gate", "--status", "done").returncode, 0)
+
+    def test_reconcile_protects_close_blocked_replanning_and_flags_known_stale_execute(self) -> None:
+        parent = self.ready_root("rec-parent")
+        self.init("child", "rec-parent")
+        child = parent / "subtasks" / "child"
+        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+        self.run_state("update", str(self.workspace), "rec-parent/subtasks/child", "--status", "done")
+        for ref, status in (("close", "active"), ("verify", "active"), ("intent", "active"), ("design", "active"), ("decompose", "blocked")):
+            with self.subTest(ref=ref, status=status):
+                self.run_state("update", str(self.workspace), "rec-parent", "--status", status, "--current-ref", ref)
+                res = self.run_state("reconcile", str(self.workspace), "rec-parent")
+                self.assertEqual(res.returncode, 0, res.stdout)
+                self.assertIsNone(json.loads(res.stdout)["recommended_ref"])
+
+        # execute 态下已知 stale 批准或 pending PLAN 必须判错并回路由
+        live = self.ready_root("stale-exec")
+        (live / "design").mkdir()
+        (live / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
+        self.write_stamped_approval("stale-exec", "- 结论：已批准\n")
+        self.assertEqual(self.execute("stale-exec").returncode, 0)
+        (live / "reviews" / "APPROVED.md").write_text("- 结论：stale\n", encoding="utf-8")
+        rec = self.run_state("reconcile", str(self.workspace), "stale-exec")
+        self.assertEqual(rec.returncode, 1)
+        payload = json.loads(rec.stdout)
+        self.assertEqual(payload["recommended_ref"], "approve")
+        # 软预算告警不阻断 ok
+        self.write_stamped_approval("stale-exec", "- 结论：已批准\n")
+        (live / "context" / "current.md").write_text(
+            "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n" + ("x" * 9000) + "\n",
+            encoding="utf-8",
+        )
+        rec_warn = self.run_state("reconcile", str(self.workspace), "stale-exec")
+        self.assertEqual(rec_warn.returncode, 0, rec_warn.stdout)
+        self.assertTrue(any("软预算" in w for w in json.loads(rec_warn.stdout)["warnings"]))
+
+    def test_approval_fingerprint_scope_stamp_and_reconcile_rules(self) -> None:
+        # 1) design + ROADMAP 任务：改 design 或 ROADMAP 立即失配；改 PLAN 步骤/基线/勾选不影响指纹
+        root = self.ready_root("fp-design")
+        (root / "design").mkdir()
+        (root / "design" / "arch.md").write_text("# arch v1\n", encoding="utf-8")
+        (root / "ROADMAP.md").write_text("| 项 | 子判据 |\n|---|---|\n| a | ok |\n", encoding="utf-8")
+        (root / "reviews").mkdir()
+        (root / "reviews" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
+        # 驳回文件禁止 --stamp
+        self.assertEqual(self.run_state("approval-digest", str(self.workspace), "fp-design", "--stamp").returncode, 1)
+        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
+        self.assert_blocked(self.execute("fp-design"), "approval-unstamped", "--stamp")
+        stamped = self.run_state("approval-digest", str(self.workspace), "fp-design", "--stamp")
+        self.assertEqual(stamped.returncode, 0, stamped.stdout)
+        self.assertTrue(json.loads(stamped.stdout)["stamped"])
+        self.assertEqual(self.execute("fp-design").returncode, 0)
+        # 在 execute 态修改 design/arch.md → reconcile 必须判错并回 approve
+        (root / "design" / "arch.md").write_text("# arch v2 (unapproved)\n", encoding="utf-8")
+        rec_mismatch = self.run_state("reconcile", str(self.workspace), "fp-design")
+        self.assertEqual(rec_mismatch.returncode, 1)
+        self.assertEqual(json.loads(rec_mismatch.stdout)["recommended_ref"], "approve")
+        # 存量在途 execute 缺指纹仅报 approval-unstamped warning，不阻断恢复
+        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
+        rec_unstamped = self.run_state("reconcile", str(self.workspace), "fp-design")
+        self.assertEqual(rec_unstamped.returncode, 0, rec_unstamped.stdout)
+        self.assertTrue(any("approval-unstamped" in w for w in json.loads(rec_unstamped.stdout)["warnings"]))
+
+        # 2) 无 design 高后果任务：改 PLAN 步骤/勾选/OpenSpec 指针不破指纹；改「出错后果」或「验收对照」必失配
+        hc = self.ready_root("fp-plan")
+        plan = hc / "PLAN.md"
+        plan.write_text(
+            plan.read_text(encoding="utf-8").replace("低，git 还原即可", "高：批量改账")
+            + "\n## 当前步骤\n- [ ] 步骤一\n",
+            encoding="utf-8",
+        )
+        self.write_stamped_approval("fp-plan", "- 结论：已批准\n")
+        # 模拟 OpenSpec handoff 把步骤改为 driver 指针 + 勾选 + 更新基线
+        plan.write_text(
+            plan.read_text(encoding="utf-8")
+            .replace("- [ ] 步骤一", "- [x] 指向 fp-plan-driver")
+            .replace("app@1a2b3c4", "app@9999999"),
+            encoding="utf-8",
+        )
+        self.assertEqual(self.execute("fp-plan").returncode, 0)
+        self.run_state("update", str(self.workspace), "fp-plan", "--current-ref", "plan")
+        # 改「出错后果」→ 指纹失配阻断
+        plan.write_text(plan.read_text(encoding="utf-8").replace("高：批量改账", "高：跨境结算批量改账"), encoding="utf-8")
+        self.assert_blocked(self.execute("fp-plan"), "批准指纹失配")
+
+    def test_unproven_and_carried_reason_precision(self) -> None:
+        root = self.ready_root("precision")
+        plan = root / "PLAN.md"
+        base = plan.read_text(encoding="utf-8")
+        # 防误杀：已证描述里含「假设」「估计」应放行
+        for ok_prem in ("原假设已由实验推翻，见 evidence/exp.txt", "估计值字段由接口返回，见 curl 输出"):
+            plan.write_text(base.replace("无，只改本仓内部函数", ok_prem), encoding="utf-8")
+            self.assertEqual(self.execute("precision").returncode, 0, ok_prem)
+            self.run_state("update", str(self.workspace), "precision", "--current-ref", "plan")
+        for bad_prem in ("仅假设上游会重试", "接口幂等暂未确认", "timeout assumed", "schema TBD"):
+            plan.write_text(base.replace("无，只改本仓内部函数", bad_prem), encoding="utf-8")
+            self.assert_blocked(self.execute("precision"), "关键前提")
+
+        plan.write_text(base, encoding="utf-8")
+        (root / "context" / "current.md").write_text(
+            "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n\n## 未决问题\n- U-1：图标配色\n",
+            encoding="utf-8",
+        )
+        for bad_reason in ("U-1：ok", "U-1：后续", "U-1：这没有问题", "U-1：TBD"):
+            plan.write_text(base.replace("带入未决：无", f"带入未决：{bad_reason}"), encoding="utf-8")
+            self.assert_blocked(self.execute("precision"), "U-1")
+        for ok_reason in ("U-1：UI only", "U-1：文案可后补"):
+            plan.write_text(base.replace("带入未决：无", f"带入未决：{ok_reason}"), encoding="utf-8")
+            self.assertEqual(self.execute("precision").returncode, 0, ok_reason)
+            self.run_state("update", str(self.workspace), "precision", "--current-ref", "plan")
+
+    def test_cr_hardening_stamp_parent_approval_and_summary_ratio(self) -> None:
+        # 1) P0: approval-digest --stamp 拒绝覆盖已有失配指纹，仅允许首次补印或幂等无变更
+        root = self.ready_root("stamp-guard")
+        (root / "design").mkdir()
+        (root / "design" / "arch.md").write_text("# v1\n", encoding="utf-8")
+        (root / "reviews").mkdir()
+        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
+        first = self.run_state("approval-digest", str(self.workspace), "stamp-guard", "--stamp")
+        self.assertEqual(first.returncode, 0, first.stdout)
+        self.assertTrue(json.loads(first.stdout)["stamped"])
+        # 同指纹再次 --stamp 为幂等无变更
+        idem = self.run_state("approval-digest", str(self.workspace), "stamp-guard", "--stamp")
+        self.assertEqual(idem.returncode, 0, idem.stdout)
+        self.assertFalse(json.loads(idem.stdout)["stamped"])
+        # 修改 design 后已有旧指纹 → --stamp 必须拒绝覆盖
+        (root / "design" / "arch.md").write_text("# v2 tampered\n", encoding="utf-8")
+        overwrite = self.run_state("approval-digest", str(self.workspace), "stamp-guard", "--stamp")
+        self.assertEqual(overwrite.returncode, 1)
+        self.assertIn("失配指纹", overwrite.stdout)
+        self.assert_blocked(self.execute("stamp-guard"), "批准指纹失配")
+
+        # 2) P1: 根任务伪造 parent 不得借用其他任务批准；非法 parent ID 也阻断
+        blessed = self.ready_root("blessed-parent")
+        self.write_stamped_approval("blessed-parent", "- 结论：已批准\n")
+        forged = self.ready_root("forged-root")
+        (forged / "design").mkdir()
+        (forged / "design" / "d.md").write_text("# risky\n", encoding="utf-8")
+        tmd = forged / "TASK.md"
+        tmd.write_text(tmd.read_text(encoding="utf-8").replace("parent: null", "parent: blessed-parent"), encoding="utf-8")
+        self.assert_blocked(self.execute("forged-root"), "parent")
+        rec_forged = self.run_state("reconcile", str(self.workspace), "forged-root")
+        self.assertEqual(rec_forged.returncode, 1)
+        self.assertIn("parent", rec_forged.stdout)
+        tmd.write_text(tmd.read_text(encoding="utf-8").replace("parent: blessed-parent", "parent: ../escape"), encoding="utf-8")
+        self.assert_blocked(self.execute("forged-root"), "parent")
+
+        # 3) P1: approval_granted 拦阻附加条件/前置条件、实际结论驳回与独立驳回行，不误杀备注与范围
+        ap = self.ready_root("ap-edge")
+        (ap / "design").mkdir()
+        (ap / "design" / "d.md").write_text("# d\n", encoding="utf-8")
+        for bad_ap in (
+            "- 结论：已批准\n实际结论：驳回，暂缓执行\n",
+            "- 结论：已批准\n最终决定：暂缓\n",
+            "- 结论：已批准\n驳回，暂缓执行\n",
+            "- 结论：已批准（附加条件：联调通过后生效）\n",
+            "- 结论：已批准（前置条件：先迁移）\n",
+            "- 结论：已批准（须压测后再放行）\n",
+        ):
+            (ap / "reviews").mkdir(exist_ok=True)
+            (ap / "reviews" / "APPROVED.md").write_text(bad_ap, encoding="utf-8")
+            self.assert_blocked(self.execute("ap-edge"), "APPROVED.md")
+        for ok_ap in (
+            "- 结论：已批准\n- 备注：备选方案 B 驳回\n- 范围：修复 token 过期失效\n",
+            "- 结论：已批准（2026-12-23 用户确认）\n- 评审意见：无未通过项\n",
+        ):
+            self.write_stamped_approval("ap-edge", ok_ap)
+            self.assertEqual(self.execute("ap-edge").returncode, 0, ok_ap)
+            self.run_state("update", str(self.workspace), "ap-edge", "--current-ref", "plan")
+
+        # 4) P1: SUMMARY_OUTCOME 拒 0/10、1/10、9/10 通过、0/0，放行 10/10 与日期 2026/12/23
+        sr = self.ready_root("sum-ratio")
+        for bad_sum in (
+            "# 总结\n\n## 结果与验证\n- 运行 pytest：0/10\n",
+            "# 总结\n\n## 结果与验证\n- 运行 pytest：1/10\n",
+            "# 总结\n\n## 结果与验证\n- 运行 pytest：9/10 通过\n",
+            "# 总结\n\n## 结果与验证\n- 运行 pytest：0/0 通过\n",
+        ):
+            (sr / "SUMMARY.md").write_text(bad_sum, encoding="utf-8")
+            done_bad = self.run_state("update", str(self.workspace), "sum-ratio", "--status", "done")
+            self.assertEqual(done_bad.returncode, 1, bad_sum)
+        for ok_sum in (
+            "# 总结\n\n## 结果与验证\n- 运行 pytest：10/10\n",
+            "# 总结\n\n## 结果与验证\n- 2026/12/23 运行 pytest 通过（220/220）\n",
+        ):
+            (sr / "SUMMARY.md").write_text(ok_sum, encoding="utf-8")
+            done_ok = self.run_state("update", str(self.workspace), "sum-ratio", "--status", "done")
+            self.assertEqual(done_ok.returncode, 0, ok_sum + done_ok.stdout)
+            self.run_state("update", str(self.workspace), "sum-ratio", "--status", "active", "--current-ref", "plan")
 
 
 if __name__ == "__main__":

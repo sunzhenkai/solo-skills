@@ -5,7 +5,7 @@
 ## 前提
 
 - criterion 非空，当前 plan / design 指针可用，driver 为 `<task-id>-driver`。
-- 有 approve 要求时 `reviews/APPROVED.md` 或旧 `approve/APPROVED.md` 已存在；无需 approve 时记录理由。
+- 存在 `design/*.md`（`grill.md` 除外）、出错后果为高或已有批准文件时，须具备结论为精确批准且含匹配 `- 批准指纹：sha256:...` 的 `reviews/APPROVED.md`（可用 `task_state.py approval-digest <workspace> <task-path> --stamp` 补印；旧 `approve/APPROVED.md` 无指纹时保留只读兼容并报 `freshness-unverified`）；仅无上述条件且 router 判定无需 approve 时记录 `not-required: <理由>`。
 - 同名 driver 已存在时先核对属于当前任务，复用而非新建。
 
 ## 步骤
@@ -34,4 +34,4 @@
 4. 按 taskflow 脚手架在 workspace 建 driver，`.openspec.yaml` 写 `skip_specs: true`，proposal 含 Driver 协议；tasks.md 留给 propose。进入 OpenSpec 后详细设计与切片清单归 `openspec/changes/`，`tasks/ongoing/<id>/PLAN.md` 仅留指向 driver 的一行指针，以及开工前提、验证与实施确认。
 5. 建不成时保持 active，current_ref 回 plan / approve，driver 置 null，记录缺失依赖；不改成 done，不影响其他就绪子任务。
 
-用户原话明确要求绕过 taskrail 时仍可按 taskflow 的 gate_bypass 规则；理由只能照录原话。
+用户原话明确要求绕过 taskrail 时仍可按 taskflow 的 `gate_bypass` 规则（格式 `[YYYY-MM-DD ]user-confirmed: <不少于4字的用户原话>`，过门输出 `BYPASS` 以区别完整通过）；理由只能照录原话。

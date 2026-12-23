@@ -1488,8 +1488,8 @@ def run_openspec(root: Path, rep: Reporter, openspec_bin: str) -> None:
 
     (task_archive / "SUMMARY.md").write_text(
         "# SUMMARY：实现跨仓库存快照导出\n\n"
-        "## 结果\n"
-        f"完成判据达成。API commit `{api_commit}`（5 项测试），Web commit `{web_commit}`（4 项测试）；"
+        "## 结果与验证\n"
+        f"- 实跑 API 单测 5/5 通过（commit `{api_commit}`），Web 单测 4/4 通过（commit `{web_commit}`）；"
         "driver 与两个子 change 均已 CLI 归档。\n\n"
         "## 剩余风险\n- 临时本地验收仓，分支未 push、未合入 main。\n",
         encoding="utf-8")

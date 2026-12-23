@@ -2,6 +2,8 @@
 
 task 系列唯一真源。其他细则与本文冲突时以本文为准；用户表达见 [user-report.md](user-report.md)，停点见 [confirm-protocol.md](confirm-protocol.md)。
 
+**目录**：[1. 三根与正交维度](#1-三个根与三个正交维度) · [2. 主干与循环](#2-最小主干与动态循环) · [3. TASK 状态](#3-taskmd-状态) · [4. 目录结构](#4-任务目录) · [5. decompose 与原子性](#5-decompose-与交付原子性) · [6. 执行与 handoff](#6-执行与-handoff) · [7. 意图与认知变更](#7-意图与认知变更) · [8. 上下文与并发](#8-上下文与并发) · [9. 未决与待明确区](#9-未决问题与待明确区) · [10. 术语](#10-术语) · [11. Reference 统一契约](#11-reference-统一契约维护规范非运行时必读)
+
 ## 1. 三个根与三个正交维度
 
 ```text
@@ -47,9 +49,9 @@ updated: YYYY-MM-DD
 - 主会话在派发前用 `task_state.py claim` 锁内认领，同一 owner 重入幂等；回收用 `release`，确认原 worker 已停止后才用 `release --force`。`reconcile` 报告并保留认领，不按时间自动清理。
 - `current_ref` 只是当前动作，不是完成百分比。direct 任务的实施进度看 PLAN checkbox；OpenSpec 任务看 change checkbox；父子结构看 ROADMAP 与子 TASK。
 - `execution` 和 `driver` 不决定任务生命周期。driver 归档后若未验收，`current_ref: close` 或 `verify`，绝不能直接推导 done。
-- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和 design 批准（子任务另查父任务的 design 批准）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务可直接恢复。
+- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md「结果与验证」含具体验证方式与实测通过结果、未决 `U-n` 清零、`reviews/*.md`「处置记录」表无未闭合 Blocker / Major `RF-n`、所有直接子任务 done；`task_state.py` 机械检查上述 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和批准文件（`reviews/APPROVED.md` 须带与当前方案输入一致的 `- 批准指纹：sha256:...`，缺指纹报 `approval-unstamped` 并可用 `approval-digest --stamp` 补印；存在 `design/*.md`、出错后果为高或已有批准文件时不可用 `not-required` 跳过；子任务另查父任务批准及父 `ROADMAP.md` 子判据覆盖）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务不因缺少新增 PLAN 字段或存量缺指纹而被阻断恢复（缺指纹记告警），但若 `reconcile` 检测到已知失效（`APPROVED.md` 驳回 / `stale` / 指纹失配，或 `PLAN.md` 实施确认回 `pending`），判为错误并回路由至 `approve` / `plan`。
 - 子任务 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支。
-- 非空 criterion 被修改或任务重开时，脚本把旧意图与 PLAN 确认重置为 pending，并在输出的 `confirmations_reset` 列出被改文件。
+- 非空 criterion 被修改或任务重开时，脚本把旧意图、PLAN 确认重置为 pending、已有批准文件标为 `stale`，并在输出的 `confirmations_reset` 列出被改文件；若已存在 `SUMMARY.md`，在 `TASK.md` 记 `invalidated_verify_sha256` 要求补充新轮次验证（且禁止同次置 `done` 或维持 `execute` / `verify` / `close`）。
 - 状态写入与 INDEX 重建使用 `scripts/task_state.py`；INDEX 是派生物，不是第二状态源。
 
 ## 4. 任务目录
@@ -89,7 +91,7 @@ tasks/
 
 所有 git 代码任务默认调用 `<taskflow>/scripts/prepare_worktree.py`，direct 与 OpenSpec 共用 [../taskflow/references/worktree.md](../../taskflow/references/worktree.md)。
 
-OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；approve 可按 router 跳过，此时交接节记录 `批准：not-required: <理由>`。direct 路径不建 driver、不跑 handoff 门。
+OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；仅无 `design/*.md`（`grill.md` 除外）、出错后果为低且无已有批准文件的任务可按 router 跳过 approve，此时交接节记录 `批准：not-required: <理由>`。`openspec/changes/` 位于任务目录外、不随外部快照导出，不纳入批准指纹，实施超出批准范围须回 `approve`。direct 路径不建 driver、不跑 handoff 门。
 
 ## 7. 意图与认知变更
 

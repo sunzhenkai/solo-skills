@@ -74,6 +74,35 @@ class PreflightContractTest(unittest.TestCase):
         self.assertIn("按任务基线读代码", read("explore.md"))
         self.assertIn("remote_behind", read("verify.md"))
 
+    def test_hardening_0a_contracts_in_references(self) -> None:
+        design = read("design.md")
+        for needle in ("最小改动 / 复用现有实现", "最小可观测信号", "六维非功能边界", "Expand-Contract"):
+            self.assertIn(needle, design)
+        self.assertIn("Review Focus", read("plan.md"))
+        self.assertIn("项目级硬约束", read("templates.md"))
+        self.assertIn("## 处置记录", read("review.md"))
+        self.assertIn("## 处置记录", read("templates.md"))
+        self.assertIn("下游失效范围", read("router.md"))
+        self.assertIn("子任务推进期间父任务保持 `current_ref: decompose`", read("decompose.md"))
+        self.assertIn("invalidated_verify_sha256", read("contract.md"))
+        self.assertIn("invalidated_verify_sha256", read("ledger.md"))
+        self.assertIn("修改非空 `criterion`", read("ledger.md"))
+        # Phase 0b: 批准指纹、ROADMAP 定稿不重写与 openspec/changes 边界声明
+        for name in ("approve.md", "contract.md", "handoff.md", "templates.md"):
+            self.assertIn("批准指纹", read(name), name)
+            self.assertIn("approval-digest", read(name), name)
+        self.assertIn("approval-unstamped", read("approve.md"))
+        self.assertIn("approval-unstamped", read("contract.md"))
+        self.assertIn("freshness-unverified", read("approve.md"))
+        self.assertIn("不重写", read("decompose.md"))
+        self.assertIn("不纳入批准指纹", read("contract.md"))
+        # Phase 1: 跨子任务签名一致、逃逸借口表、record_evidence.py 与 TOC
+        self.assertIn("函数/路由签名", read("decompose.md"))
+        self.assertIn("常见逃逸借口与正确做法", read("verify.md"))
+        self.assertIn("record_evidence.py", read("verify.md"))
+        self.assertIn("**目录**", read("contract.md"))
+        self.assertIn("**目录**", read("templates.md"))
+
 
 if __name__ == "__main__":
     unittest.main()

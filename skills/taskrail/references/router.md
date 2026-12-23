@@ -19,7 +19,7 @@
 | bug / 性能 / flaky 原因未证明 | diagnose | 原因已有一手证据，或只是明确文案 / 配置错误 |
 | 多个方案带来实质外部取舍，约束冲突 | grill | 没有会改变方案的关键未知或取舍 |
 | 大型项目、公共 / 内部契约、数据、架构、迁移变化 | design | 完全沿用现有模式且无结构 / 架构 / 契约变化 |
-| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、用户要求审批、难逆高风险、PLAN「出错后果」为高或改判据） | approve | 小范围沿用既有架构、出错后果为低的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
+| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、落 `design/*.md`、用户要求审批、难逆高风险、PLAN「出错后果」为高或改判据） | approve | 小范围沿用既有架构、未建 `design/*.md`（`grill.md` 除外）、出错后果为低的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
 | 多交付、多项目、需要增量反馈或一次难回归 | decompose | 一个连贯改动即可实施并验证 |
 | 用户 / 方案明确要求独立评审，或命中观感交付验收 | review | 默认跳过；常规代码改动由 execute 的提交前 diff 自检与 verify 闭环，不自动触发 code review 或 `way2cr` |
 | 全部实现产物就绪 | verify | 无；代码任务不得跳过验证 |
@@ -29,7 +29,8 @@
 
 ## 执行中重新路由
 
-- 找不到入口或事实冲突 → explore。
+- 找不到入口或事实冲突 → explore；任一关键前提被推翻且动摇已确认方案或契约时停 execute 回 design / plan 重新路由。
+- 下游失效范围：`criterion` 变更 → intent / PLAN / APPROVED / 旧 SUMMARY 失效；`design` 契约变更 → APPROVED / 受影响 PLAN；`PLAN` 范围或步骤实质变更 → PLAN 实施确认回 pending。
 - 测试 / 修复失败且原因未知 → diagnose；原因明确 → execute。
 - 新出现重要方案取舍 → grill；新发现契约 / 数据 / 迁移问题 → design，必要时 approve。
 - 新出现独立交付或集成边界 → decompose；只追加未完成的 roadmap 项。

@@ -1,0 +1,183 @@
+diff --git a/skills/taskflow/scripts/check_handoff.py b/skills/taskflow/scripts/check_handoff.py
+index b74e025..1825eb0 100644
+--- a/skills/taskflow/scripts/check_handoff.py
++++ b/skills/taskflow/scripts/check_handoff.py
+@@ -18,15 +18,28 @@ ALLOWED_PHASES = ("propose", "apply", "archive", "done")
+ ALLOWED_REFS = ("execute", "review", "verify", "close")
+ SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+ # 与 taskrail/scripts/task_state.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
+-VERDICT_ONLY = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?结论\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
+-STATUS_RESULT = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++VERDICT_ONLY = re.compile(
++    r"^[#\s>*-]*(?:审批|批准|评审|实际|最终|复审|变更|更新)?(?:结论|决定|裁决|批复)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$",
++    re.M,
++)
++STATUS_RESULT = re.compile(
++    r"^[#\s>*-]*(?:审批|批准|评审|实际|最终|复审)?(?:状态|结果|意见)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$",
++    re.M,
++)
+ EXACT_APPROVED = re.compile(r"^(?:已(?:获)?批准|批准通过|已放行|已通过|approved)(?:\s*[（(]([^）)\n]*)[）)])?\s*$", re.I)
+ DISQUALIFY_VERDICT = re.compile(
+-    r"驳回|拒绝|不同意|暂缓|暂不|草稿|讨论中|有条件|附条件|待定|过期|失效|前提|但(?:未|不)|待[^\n]*(?:后|再)|"
++    r"驳回|拒绝|不同意|暂缓|暂不|草稿|讨论中|有条件|附[加设]?条件|前置条件|条件(?:通过|批准|放行)|待定|过期|失效|前提|但(?:未|不)|"
++    r"(?:待|须|需)[^\n]*(?:后|再)|"
+     r"(?<!无)(?<!没有)[未不待](?:获)?(?:批准|放行|通过|确认|审批)|"
+-    r"(?<![A-Za-z])(?:reject(?:ed)?|not\s+approved|pending|stale|tbd|wip|draft|conditional|subject\s+to|on\s+hold|false)(?![A-Za-z])",
++    r"(?<![A-Za-z])(?:reject(?:ed)?|revoked|not\s+approved|pending|stale|tbd|wip|draft|conditional|subject\s+to|on\s+hold|false)(?![A-Za-z])",
++    re.I,
++)
++STANDALONE_REJECT = re.compile(
++    r"^[#\s>*-]*(?:驳回|拒绝|不同意|暂缓|暂不批准|已作废|作废|撤销|取消批准|"
++    r"(?:reject(?:ed)?|revoked|not\s+approved|stale|on\s+hold)(?![A-Za-z]))",
+     re.I,
+ )
++NOTE_LINE = re.compile(r"^[#\s>*-]*(?:备注|附注|说明|note|notes)\**[ \t]*[:：]", re.I)
+ LEGACY_APPROVED_HEADING = re.compile(r"^#\s+(?:parent\s+)?approved\s*$", re.I)
+ APPROVAL_FINGERPRINT_LINE = re.compile(
+     r"^[#\s>*-]*(?:批准指纹|approval_fingerprint)\**[ \t]*[:：]\**[ \t]*`?(sha256:[0-9a-f]{16,64})`?\**[ \t]*$",
+@@ -65,19 +78,28 @@ def unquote_scalar(raw: str) -> str:
+     return value
+ 
+ 
+-def parse_meta(text: str) -> dict[str, str]:
+-    block = None
++def parse_meta_with_source(text: str) -> tuple[dict[str, str], str]:
+     match = re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S)
+     if match:
+-        block = match.group(1)
++        block, source = match.group(1), "frontmatter"
+     else:
+         match = re.search(r"```ya?ml\s*\n(.*?)\n```", text, re.S)
+-        block = match.group(1) if match else text
++        if match:
++            block, source = match.group(1), "yaml_block"
++        else:
++            # 仅解析首个二级标题前的头部元信息，避免正文段落（如 ## 备注）伪装元数据或 gate_bypass
++            heading = re.search(r"^##\s+", text, re.M)
++            block, source = (text[:heading.start()] if heading else text), "header"
+     meta: dict[str, str] = {}
+     for line in block.splitlines():
+         item = re.match(r"^[-*]?\s*([a-z0-9_-]+)\s*:\s*(.*?)\s*$", line)
+         if item and item.group(1) not in meta:
+             meta[item.group(1)] = unquote_scalar(item.group(2))
++    return meta, source
++
++
++def parse_meta(text: str) -> dict[str, str]:
++    meta, _ = parse_meta_with_source(text)
+     return meta
+ 
+ 
+@@ -112,6 +134,8 @@ def approval_granted(text: str, *, legacy_path: bool = False) -> bool:
+     lines = [line.strip() for line in text.splitlines() if line.strip()]
+     if not lines:
+         return False
++    if any(not NOTE_LINE.match(ln) and STANDALONE_REJECT.match(ln) for ln in lines):
++        return False
+     verdicts = [_extract_label_value(text, m) for m in VERDICT_ONLY.finditer(text)]
+     statuses = [_extract_label_value(text, m) for m in STATUS_RESULT.finditer(text)]
+     if any(DISQUALIFY_VERDICT.search(v) for v in statuses):
+@@ -263,14 +287,18 @@ def roadmap_child_criterion(parent_root: Path, child_slug: str) -> tuple[bool, s
+     return True, None
+ 
+ 
+-def resolve_parent_slug(slug: str, meta: dict[str, str]) -> str | None:
++def resolve_parent_slug(slug: str, meta: dict[str, str]) -> tuple[str | None, str | None]:
+     parts = slug.strip("/").split("/")
+-    if len(parts) == 3 and parts[1] == "subtasks":
+-        return parts[0]
++    expected = parts[0] if (len(parts) == 3 and parts[1] == "subtasks") else None
+     raw_parent = meta.get("parent", "").strip()
+-    if raw_parent and raw_parent.lower() not in {"null", "none", "~"} and SAFE_ID.fullmatch(raw_parent):
+-        return raw_parent
+-    return None
++    actual = None if raw_parent.lower() in {"", "null", "none", "~"} else raw_parent
++    if actual is not None and not SAFE_ID.fullmatch(actual):
++        return expected, f"TASK.md parent 字段非法：{actual!r}"
++    if expected is None and actual is not None:
++        return None, f"根任务 TASK.md 不得声明非空 parent（meta={actual!r}），禁止跨任务借用批准"
++    if expected is not None and actual is not None and actual != expected:
++        return expected, f"子任务 TASK.md parent 与任务路径不一致（meta={actual!r}, path={expected!r}）"
++    return expected, None
+ 
+ 
+ def _approval_error(status: str, detail: str, task_hint: str, prefix: str = "") -> str:
+@@ -286,11 +314,11 @@ def _approval_error(status: str, detail: str, task_hint: str, prefix: str = "")
+ 
+ def check_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str], body: str) -> tuple[list[str], list[str]]:
+     valid_states = {"approved", "approved_legacy"}
+-    parent = resolve_parent_slug(slug, meta)
++    parent, parent_err = resolve_parent_slug(slug, meta)
+     approval = field(body, "批准") or ""
+     not_required = approval.startswith("not-required:") and len(approval.removeprefix("not-required:").strip()) > 0
+     c_status, c_path, _, c_detail = task_approval_status(task_root, meta.get("criterion", ""))
+-    errors: list[str] = []
++    errors: list[str] = [parent_err] if parent_err else []
+     warnings: list[str] = []
+ 
+     if c_status == "approved_legacy" and c_detail:
+@@ -350,17 +378,22 @@ def check(root: Path, slug: str) -> dict:
+         res["errors"].append(f"TASK.md 不存在：{task_md}")
+         return res
+     text = task_md.read_text(encoding="utf-8")
+-    meta = parse_meta(text)
++    meta, meta_source = parse_meta_with_source(text)
+     res.update(status=meta.get("status"), phase=meta.get("phase"), current_ref=meta.get("current_ref"), execution=meta.get("execution"))
+ 
+     bypass = meta.get("gate_bypass", "")
+     if bypass and bypass.lower() not in ("null", "none", "~"):
+-        if BYPASS_TOKEN.fullmatch(bypass.strip()):
++        if meta_source != "frontmatter":
++            res["errors"].append("gate_bypass 必须声明在 TASK.md 顶部 YAML frontmatter 中。")
++        elif meta.get("status") != "active":
++            res["errors"].append(f"gate_bypass 仅在 status: active 时生效，实为 {meta.get('status')!r}。")
++        elif BYPASS_TOKEN.fullmatch(bypass.strip()):
+             res["bypass"] = bypass
+             res["bypassed"] = True
+             res["warnings"].append("BYPASS：用户原话确认豁免；未核对项必须在 decisions / SUMMARY 中按实际降级记录。")
+             return res
+-        res["errors"].append("gate_bypass 须严格为 `[YYYY-MM-DD ]user-confirmed: <不少于4字的用户原话>`。")
++        else:
++            res["errors"].append("gate_bypass 须严格为 `[YYYY-MM-DD ]user-confirmed: <不少于4字的用户原话>`。")
+ 
+     body = section(text, "交接")
+     if body is None:
+diff --git a/skills/taskflow/tests/test_check_handoff.py b/skills/taskflow/tests/test_check_handoff.py
+index b451da8..1403bb4 100644
+--- a/skills/taskflow/tests/test_check_handoff.py
++++ b/skills/taskflow/tests/test_check_handoff.py
+@@ -356,6 +356,34 @@ class TestCheckHandoff(unittest.TestCase):
+         j = self.run_gate(json_output=True)
+         self.assertTrue(json.loads(j.stdout).get("bypassed"))
+ 
++    def test_cr_hardening_body_bypass_forged_parent_and_approval_parity(self) -> None:
++        # 1) P2: 无 frontmatter 正文 ## 备注 里的 gate_bypass 不得放行；非 active status 也不得放行
++        self.write("# Legacy\n\n## 备注\n- gate_bypass: 2026-12-23 user-confirmed: 文档里提到的示例原话\n")
++        self.assertEqual(self.run_gate().returncode, 1)
++        self.write('---\nstatus: done\ngate_bypass: "2026-12-23 user-confirmed: one-off spike"\n---\n')
++        self.assertEqual(self.run_gate().returncode, 1)
++
++        # 2) P1: 根任务伪造 parent 不得借用其他任务批准
++        self.write(GOOD_META + HANDOFF_SVC, slug="blessed", approved=True)
++        forged_meta = GOOD_META.replace("slug: demo", "slug: forged\nparent: blessed").replace('driver: "demo-driver"', 'driver: "forged-driver"')
++        self.write(forged_meta + HANDOFF_SVC, slug="forged", approved=False)
++        fdir = self.root / "tasks" / "ongoing" / "forged"
++        (fdir / "design").mkdir()
++        (fdir / "design" / "d.md").write_text("# risky\n", encoding="utf-8")
++        res = self.run_gate("forged")
++        self.assertEqual(res.returncode, 1)
++        self.assertIn("parent", res.stdout)
++
++        # 3) P1: approval_granted 拦阻附加条件/前置条件与第二行实际结论驳回
++        for bad_ap in (
++            "- 结论：已批准\n实际结论：驳回，暂缓执行\n",
++            "- 结论：已批准（附加条件：联调通过后生效）\n",
++            "- 结论：已批准（前置条件：先迁移）\n",
++            "- 结论：已批准\n驳回，暂缓执行\n",
++        ):
++            self.assertFalse(CH_MOD.approval_granted(bad_ap), bad_ap)
++        self.assertTrue(CH_MOD.approval_granted("- 结论：已批准\n- 备注：备选方案 B 驳回\n- 范围：修复 token 过期失效\n"))
++
+     def test_usage_error(self) -> None:
+         result = subprocess.run([sys.executable, str(SCRIPT), str(self.root / "missing"), "x"], capture_output=True, text=True)
+         self.assertEqual(result.returncode, 2)

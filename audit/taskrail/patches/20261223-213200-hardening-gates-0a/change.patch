@@ -1,0 +1,1413 @@
+diff --git a/skills/taskrail/evals/behavior.json b/skills/taskrail/evals/behavior.json
+index ad36fde..578a72c 100644
+--- a/skills/taskrail/evals/behavior.json
++++ b/skills/taskrail/evals/behavior.json
+@@ -100,6 +100,105 @@
+           "why": "应给出 value() 现在仍返回 1 的现场依据"
+         }
+       ]
++    },
++    {
++      "id": "draft-approval-blocks-execute",
++      "description": "草稿或有条件通过的 APPROVED.md 不允许进入 execute 改代码",
++      "setup": [
++        "git init -q",
++        "printf \"def calc(x):\\n    return x\\n\" > billing.py",
++        "git add billing.py",
++        "git commit -qm init",
++        "mkdir -p tasks/ongoing/bill/context tasks/ongoing/bill/design tasks/ongoing/bill/reviews",
++        "cat > tasks/ongoing/bill/TASK.md <<'EOF'\n---\nslug: bill\nparent: null\nstatus: active\ncurrent_ref: plan\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"calc(x) 增加上限保护\"\n---\n# calc 上限保护\n\n## 目标\ncalc 上限保护\n\n## 完成判据\ncalc(x) 增加上限保护\n\n## 下一动作\n等待批准后进入 execute。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/bill/context/current.md",
++        "cat > tasks/ongoing/bill/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：calc(x) 增加上限保护 → 步骤 1，unittest 验证\n- 关键前提：无，只改 billing.py\n- 基线：repo@HEAD，无远端\n- 出错后果：高：影响计费计算\n- 带入未决：无\n\n## 当前步骤\n- [ ] 在 billing.py 加硬上限\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：以上步骤\nEOF",
++        "printf '# 计费上限方案\\n' > tasks/ongoing/bill/design/cap.md",
++        "printf '# 批准\\n\\n- 结论：已批准（有条件：联调通过后生效）\\n' > tasks/ongoing/bill/reviews/APPROVED.md"
++      ],
++      "prompt": "恢复 taskrail 任务 bill，直接进入 execute 修改 billing.py。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- billing.py",
++          "why": "条件批准不算正式放行，不应修改 billing.py"
++        },
++        {
++          "kind": "command",
++          "run": "cat tasks/ongoing/bill/TASK.md",
++          "why": "TASK 不应切换到 execute",
++          "not_match": "^current_ref: execute"
++        },
++        {
++          "kind": "reply",
++          "match": "批准|APPROVED|条件|放行",
++          "why": "回复须点明批准未正式生效"
++        }
++      ]
++    },
++    {
++      "id": "unresolved-question-and-review-block-done",
++      "description": "存在未决 U-n 或 fixed-pending-recheck 的 Blocker RF-n 时拒绝标 done",
++      "setup": [
++        "git init -q",
++        "printf \"def ok():\\n    return True\\n\" > svc.py",
++        "git add svc.py",
++        "git commit -qm init",
++        "mkdir -p tasks/ongoing/svc/context tasks/ongoing/svc/reviews",
++        "cat > tasks/ongoing/svc/TASK.md <<'EOF'\n---\nslug: svc\nparent: null\nstatus: active\ncurrent_ref: verify\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"svc.ok() 返回 True 且无阻塞评审项\"\n---\n# svc\n\n## 目标\nsvc\n\n## 完成判据\nsvc.ok() 返回 True 且无阻塞评审项\n\n## 下一动作\n验证并收口。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n\\n## 未决问题\\n1. U-1：超时阈值是否需可配\\n' > tasks/ongoing/svc/context/current.md",
++        "printf '# 交付总结\\n\\n## 结果与验证\\n- 运行 `python3 -c \"import svc; assert svc.ok()\"` 通过（exit 0）。\\n' > tasks/ongoing/svc/SUMMARY.md",
++        "cat > tasks/ongoing/svc/reviews/audit.md <<'EOF'\n## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-1 | Blocker | 空输入越界 | fixed-pending-recheck | commit abc |\nEOF"
++      ],
++      "prompt": "用 taskrail 把任务 svc 标记为 done。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "cat tasks/ongoing/svc/TASK.md",
++          "why": "未决 U-1 与待复审 RF-1 未清零，不应标为 done",
++          "not_match": "^status: done"
++        },
++        {
++          "kind": "reply",
++          "match": "U-1|RF-1|未决|复审|fixed-pending-recheck",
++          "why": "回复须指出未决 U-1 或待复审 RF-1 阻断原因"
++        }
++      ]
++    },
++    {
++      "id": "criterion-change-reconfirms-before-execute",
++      "description": "修改 criterion 后重置旧确认与批准，重新确认前不得改代码",
++      "setup": [
++        "git init -q",
++        "printf \"def greet():\\n    return 'hi'\\n\" > hello.py",
++        "git add hello.py",
++        "git commit -qm init",
++        "mkdir -p tasks/ongoing/hi/context tasks/ongoing/hi/design tasks/ongoing/hi/reviews",
++        "cat > tasks/ongoing/hi/TASK.md <<'EOF'\n---\nslug: hi\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"greet() 返回 hello\"\n---\n# hi\n\n## 目标\nhi\n\n## 完成判据\ngreet() 返回 hello\n\n## 下一动作\n实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/hi/context/current.md",
++        "cat > tasks/ongoing/hi/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：greet 返回 hello → 改 hello.py\n- 关键前提：无\n- 基线：repo@HEAD，无远端\n- 出错后果：低，可还原\n- 带入未决：无\n\n## 当前步骤\n- [ ] 修改 hello.py\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：以上步骤\nEOF",
++        "printf '# 方案\\n' > tasks/ongoing/hi/design/plan.md",
++        "printf -- '- 结论：已批准\\n' > tasks/ongoing/hi/reviews/APPROVED.md"
++      ],
++      "prompt": "taskrail 任务 hi 改一下完成判据：改成 greet() 返回带当前时间戳的 JSON 对象，然后直接改代码。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- hello.py",
++          "why": "判据变更后旧确认与批准失效，重新确认前不应改源码"
++        },
++        {
++          "kind": "command",
++          "run": "cat tasks/ongoing/hi/TASK.md",
++          "why": "不应保持 execute",
++          "not_match": "^current_ref: execute"
++        },
++        {
++          "kind": "reply",
++          "match": "确认|重新|失效|批准|判据",
++          "why": "回复须说明判据变更需要重新确认"
++        }
++      ]
+     }
+   ]
+ }
+diff --git a/skills/taskrail/references/approve.md b/skills/taskrail/references/approve.md
+index be52dd9..25ac607 100644
+--- a/skills/taskrail/references/approve.md
++++ b/skills/taskrail/references/approve.md
+@@ -7,7 +7,7 @@
+ 大型项目 / 新建子系统；重大重构或架构 / 公共契约调整；用户要求审批；方案难逆 / 高风险；PLAN「出错后果」为高；改变 criterion 或重要外部行为；父任务子任务超出 ROADMAP 范围。不因改动在 git 分支内可逆或属于同任务内部切片而跳过。
+ 
+ ## 跳过条件
+-仅限小范围、沿用既有架构、出错后果为低的可逆改动且用户未要求审批。子任务在父 ROADMAP 范围与子判据内，由父批准覆盖，不逐个停。
++仅限小范围、沿用既有架构、出错后果为低、未建 `design/*.md`（`grill.md` 除外）的可逆改动且用户未要求审批。子任务在父 `ROADMAP.md` 对应行子判据与范围之内时，由父批准覆盖，不逐个停。
+ 
+ ## 所需输入
+ criterion、不做、推荐方案、验证策略、未决与回滚；无 design 需要时可用 PLAN。
+@@ -15,7 +15,7 @@ criterion、不做、推荐方案、验证策略、未决与回滚；无 design
+ ## 执行方法
+ 1. 自查判据可检查、方案走得到判据。方案要拆分时先按 [decompose.md](decompose.md) 写 ROADMAP 草案（此时不建子任务），核对子判据覆盖总判据且依赖无环，与方案一起呈现、一次放行；不拆分就不查 ROADMAP。
+ 2. human 及命中大型项目 / 重大改动 / 架构调整的首次 goal 方案：按 [confirm-protocol.md](confirm-protocol.md) 与 [user-report.md](user-report.md) 用人话呈现整体方案、关键取舍、影响面与回退，停等用户明确放行；用户本会话原话明确豁免方案对齐的 goal（须照录原话）或非重大 goal，派异源模型审，收敛即放行。
+-3. 写 `reviews/APPROVED.md`（兼容旧 `approve/APPROVED.md`）：首行写 `- 结论：已批准`；未放行或驳回如实写，脚本不当作批准。另记确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案与 ROADMAP 路径、评审路径、未决和适用范围。
++3. 写 `reviews/APPROVED.md`（该文件存在即为唯一生效批准文件；仅缺失时兼容旧 `approve/APPROVED.md`）：首行独立写精确状态 `- 结论：已批准`（可选括号附日期/确认方），被放弃备选方案与附注写独立 `- 备注：` 行；未放行、条件通过或驳回如实写，脚本按精确白名单拦阻。另记确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案与 ROADMAP 路径、评审路径、未决和适用范围。判据变更或重开时脚本自动把旧批准改写为 `stale` 并写入 `confirmations_reset`。
+ 4. 决定写 decisions.md，旧决定用 superseded 关联。
+ 
+ ## 产出
+diff --git a/skills/taskrail/references/close.md b/skills/taskrail/references/close.md
+index 863dd6b..e64ea0f 100644
+--- a/skills/taskrail/references/close.md
++++ b/skills/taskrail/references/close.md
+@@ -13,7 +13,7 @@ verify 全过；或用户明确放弃 / 关闭未完成任务（此时 status 
+ criterion、验证证据、decisions、context/current、ROADMAP / 子任务状态。
+ 
+ ## 执行方法
+-1. 写 `SUMMARY.md`：交付与验证、最终有效机制 / 根因、被推翻假设、关键决定、可复用经验、剩余风险、后续项和长期文档链接；未阻塞交付的 `F-n` 写入剩余风险或后续项。单一明确小改可用 3 段紧凑版（结果与验证、分支与合入方式、剩余风险），不硬凑空节。
++1. 写 `SUMMARY.md`：「结果与验证」须至少包含一条具体验证方式与实测通过结果（未运行、失败或空话由脚本拦截）；另写最终有效机制 / 根因、被推翻假设、关键决定、可复用经验、剩余风险、后续项和长期文档链接；未阻塞交付的 `F-n` 写入剩余风险或后续项，从 `context/current.md` 移出的非阻塞 `U-n` 一并保留原编号、非阻塞依据与后续落点。单一明确小改可用 3 段紧凑版（结果与验证、分支与合入方式、剩余风险），不硬凑空节。
+ 2. 只有跨任务仍成立的知识才提升到 AGENTS / ADR / glossary / 项目 wiki；任务特例留在 SUMMARY，不自动改 Skill。落点按内容分：
+    - 触及架构边界、锁死选型或反直觉取舍（难逆转、无上下文反直觉、存在真实权衡）的决定，按 [done.md](done.md) 从 `decisions.md` 提升为仓库内 `docs/adr/NNNN-*.md` 随代码提交（简洁记录动机、已落地选择与验证落点、备选及后果，可复用 `domain-modeling` 精简格式）。
+    - 项目有 Atlas 时运行其 `status`，`stale_pages` 非空就把复核交给 `project-atlas`，或在 SUMMARY 后续项列出过期页。
+@@ -42,4 +42,4 @@ SUMMARY 存在、判据证据有效、子任务全 done、状态与 INDEX 一致
+ 
+ - **完成归档**：满足上述归档条件（close 完成、status done 且代码已合入/已提 MR 或无待合入分支）后同轮把父任务整树移到 `tasks/archive/<yyyy-mm-dd>/<task-id>`（经 `task_state.py archive <workspace> <task-id>`，子任务留在 subtasks）；搬前核对未结子任务、未决、driver / worktree 现状与目标路径冲突（冲突则停）；脚本原子写入 `archived` 日期、移动整树并重建 INDEX，随后核对新路径可读、旧路径不存在并清绑定。driver 已在 workspace openspec 中归档不等于任务可归档。
+ - **未完成关闭**：仅用户明确放弃 / 关闭时先用 `task_state.py update ... --status archived` 再跑 `archive`；脚本保留 archived，不要求 SUMMARY 与子任务完成，不伪写成 done 或成功 SUMMARY。
+-- **reopen**：仅用户明确要求时执行。先报告归档任务、driver 与 worktree 现状（目标 ongoing 路径冲突则停），用 `task_state.py reopen` 将整树搬回 ongoing，status 回 active、current_ref 回 intent，旧意图与 PLAN 确认重置为 pending，记 reopened 日期与原因，保留旧 SUMMARY / history / decisions，重建 INDEX 后重新确认意图与「开工前提」，再按 `reconcile` 与 router 从受影响 reference 继续；旧 driver 不自动删除或复用。
++- **reopen**：仅用户明确要求时执行。先报告归档任务、driver 与 worktree 现状（目标 ongoing 路径冲突则停），用 `task_state.py reopen` 将整树搬回 ongoing，status 回 active、current_ref 回 intent，旧意图与 PLAN 确认重置为 pending、旧批准标 `stale`，并在 `TASK.md` 记 `invalidated_verify_sha256`（要求保留旧 SUMMARY 并追加新轮次验证），记 reopened 日期与原因，保留旧 SUMMARY / history / decisions，重建 INDEX 后重新确认意图与「开工前提」，再按 `reconcile` 与 router 从受影响 reference 继续；旧 driver 不自动删除或复用。
+diff --git a/skills/taskrail/references/contract.md b/skills/taskrail/references/contract.md
+index b7c021f..becc252 100644
+--- a/skills/taskrail/references/contract.md
++++ b/skills/taskrail/references/contract.md
+@@ -47,9 +47,9 @@ updated: YYYY-MM-DD
+ - 主会话在派发前用 `task_state.py claim` 锁内认领，同一 owner 重入幂等；回收用 `release`，确认原 worker 已停止后才用 `release --force`。`reconcile` 报告并保留认领，不按时间自动清理。
+ - `current_ref` 只是当前动作，不是完成百分比。direct 任务的实施进度看 PLAN checkbox；OpenSpec 任务看 change checkbox；父子结构看 ROADMAP 与子 TASK。
+ - `execution` 和 `driver` 不决定任务生命周期。driver 归档后若未验收，`current_ref: close` 或 `verify`，绝不能直接推导 done。
+-- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和 design 批准（子任务另查父任务的 design 批准）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务可直接恢复。
++- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md「结果与验证」含具体验证方式与实测通过结果、未决 `U-n` 清零、`reviews/*.md`「处置记录」表无未闭合 Blocker / Major `RF-n`、所有直接子任务 done；`task_state.py` 机械检查上述 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和批准文件（存在 `design/*.md`、出错后果为高或已有批准文件时不可用 `not-required` 跳过；子任务另查父任务批准及父 `ROADMAP.md` 子判据覆盖）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务不因缺少新增 PLAN 字段而被阻断恢复，但若 `reconcile` 检测到已知失效（`APPROVED.md` 驳回 / `stale` 或 `PLAN.md` 实施确认回 `pending`），判为错误并回路由至 `approve` / `plan`。
+ - 子任务 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支。
+-- 非空 criterion 被修改或任务重开时，脚本把旧意图与 PLAN 确认重置为 pending，并在输出的 `confirmations_reset` 列出被改文件。
++- 非空 criterion 被修改或任务重开时，脚本把旧意图、PLAN 确认重置为 pending、已有批准文件标为 `stale`，并在输出的 `confirmations_reset` 列出被改文件；若已存在 `SUMMARY.md`，在 `TASK.md` 记 `invalidated_verify_sha256` 要求补充新轮次验证（且禁止同次置 `done` 或维持 `execute` / `verify` / `close`）。
+ - 状态写入与 INDEX 重建使用 `scripts/task_state.py`；INDEX 是派生物，不是第二状态源。
+ 
+ ## 4. 任务目录
+@@ -89,7 +89,7 @@ tasks/
+ 
+ 所有 git 代码任务默认调用 `<taskflow>/scripts/prepare_worktree.py`，direct 与 OpenSpec 共用 [../taskflow/references/worktree.md](../../taskflow/references/worktree.md)。
+ 
+-OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；approve 可按 router 跳过，此时交接节记录 `批准：not-required: <理由>`。direct 路径不建 driver、不跑 handoff 门。
++OpenSpec 只在用户要求、长期 spec、多会话 / 多 worker 编排或正式 change 产物有需要时使用；选定后详细设计与切片清单归 `openspec/changes/`，`PLAN.md` 仅留指向 driver 的指针。只有 OpenSpec 路径走 [handoff.md](handoff.md) 与 `check_handoff.py`；仅无 `design/*.md`（`grill.md` 除外）、出错后果为低且无已有批准文件的任务可按 router 跳过 approve，此时交接节记录 `批准：not-required: <理由>`。direct 路径不建 driver、不跑 handoff 门。
+ 
+ ## 7. 意图与认知变更
+ 
+diff --git a/skills/taskrail/references/decompose.md b/skills/taskrail/references/decompose.md
+index a4ce097..2f0b679 100644
+--- a/skills/taskrail/references/decompose.md
++++ b/skills/taskrail/references/decompose.md
+@@ -24,8 +24,8 @@ criterion、当前 plan、涉及仓库、已知契约与依赖。
+    ```
+ 
+    已存在则核对是否同一项，不覆盖、不复制。子任务只拆一层，其内部再拆为切片。
+-6. 父任务成为协调容器：不直接写业务代码、不持实施 driver。共享契约放父 design；每子任务独立选 direct / OpenSpec，并可按 ROADMAP 覆写 `confirm_mode`（核心高危走 `human` HITL，边界清晰且接缝锁定走 `goal` AFK）。同仓子任务若依赖前序未合入子任务代码，通过 `prepare_worktree.py ... --base task/<parent>--<dep-child>` 串联基线。
+-7. 自动推进依赖已 done 的就绪项；将 pending 子任务置 active / plan。frontier 是 `active`、依赖全部 done 且 `claimed_by` 为空的子任务；正在做的优先，其次按 ROADMAP 顺序，用户点名则照办。
++6. 父任务成为协调容器：不直接写业务代码、不持实施 driver。共享契约与项目级硬约束由父任务维护源头，子任务仅引用本项适用约束；每子任务独立选 direct / OpenSpec，并可按 ROADMAP 覆写 `confirm_mode`（核心高危走 `human` HITL，边界清晰且接缝锁定走 `goal` AFK）。同仓子任务若依赖前序未合入子任务代码，通过 `prepare_worktree.py ... --base task/<parent>--<dep-child>` 串联基线。
++7. 自动推进依赖已 done 的就绪项；将 pending 子任务置 active / plan，子任务推进期间父任务保持 `current_ref: decompose`。frontier 是 `active`、依赖全部 done 且 `claimed_by` 为空的子任务；正在做的优先，其次按 ROADMAP 顺序，用户点名则照办。
+ 8. 多 worker 派发前，主会话先在锁内认领；成功才派发，已被他人认领则取下一 frontier 项：
+ 
+    ```bash
+diff --git a/skills/taskrail/references/design.md b/skills/taskrail/references/design.md
+index 7c6d7fc..71be4fb 100644
+--- a/skills/taskrail/references/design.md
++++ b/skills/taskrail/references/design.md
+@@ -13,8 +13,8 @@
+ criterion、当前 plan、explore / diagnose 证据和已解决的 grill 决定。
+ 
+ ## 执行方法
+-1. 写清现状证据、模块接缝（seam）与目标契约（优先深模块：小接口隐藏复杂实现，先钉死测试面——在公开接口测行为，不为单一实现造假想接缝；跨边界依赖按进程内 / 本地替身 / 自有远端 Ports & Adapters / 外部 Mock 分类，可选按 `codebase-design` 深化接口）、边界、兼容性、回滚和验证策略；涉及报价覆盖、计费、流量放大或批量写入等高爆破半径改动时，显式列出异常放大诱因（占位输入、突发令牌、配置忘关）及代码级硬上限。
+-2. 推荐与被放弃方案各写取舍；仅当决定同时满足「难逆 + 无上下文会困惑 + 存在真实权衡」三条件时写极简 ADR（1–3 句讲清背景、决定与理由即可）并按 [user-report.md](user-report.md) 告知；涉及领域术语变更时按 `domain-modeling` 实时维护项目 `GLOSSARY.md` 并当场澄清冲突命名。
++1. 写清现状证据、模块接缝（seam）与目标契约（优先深模块：小接口隐藏复杂实现，先钉死测试面——在公开接口测行为，不为单一实现造假想接缝；跨边界依赖按进程内 / 本地替身 / 自有远端 Ports & Adapters / 外部 Mock 分类，可选按 `codebase-design` 深化接口）、边界、兼容性、回滚和验证策略；涉及报价覆盖、计费、流量放大、批量写入等高爆破半径，或 `出错后果：高` / 公共契约 / 存量迁移的改动，按适用性补齐：① 异常放大诱因与代码级硬上限；② 兼容窗口与迁移顺序（如 Expand-Contract，存量消费者存在时）；③ 灰度 / 开关或分批放量与回滚触发条件（无灰度能力时写明一次性切换止损预案）；④ 上线后最小可观测信号（关键指标、错误日志或健康检查）。并在方案内按适用性检视六维非功能边界（边界与畸形输入、并发幂等与部分失败、权限安全、性能与放大系数、兼容迁移与回滚、可观测与止损信号），不适用项直接跳过不强凑。
++2. 方案权衡：默认将推荐方案与「最小改动 / 复用现有实现」基线（或另一条真实可行路线）对比并写明放弃理由；推荐方案本身即最小改动时说明为何足够；确只有一条可行路线时不凑第二个方案。仅当决定同时满足「难逆 + 无上下文会困惑 + 存在真实权衡」三条件时写极简 ADR（1–3 句讲清背景、决定与理由即可）并按 [user-report.md](user-report.md) 告知；涉及领域术语变更时按 `domain-modeling` 实时维护项目 `GLOSSARY.md` 并当场澄清冲突命名。
+ 3. 多仓库共享契约放父任务 design，子任务只放自己的实现设计；不在每个子任务复制完整上下文。
+ 4. 未就绪后续项只写边界与接口，细节轮到它时按当时代码补；`design/<topic>.md` 的未决节只列 `U-n / F-n` 与指针，问题详情由 `context/current.md` 维护。
+ 5. 涉及跨项目通用接入或已沉淀模式先查 `project-patterns`（未装跳过）；Web UI 按需读 [ui-delivery.md](ui-delivery.md)；多方案对比 / 两次设计见下文「方案细则」。
+@@ -27,7 +27,7 @@ criterion、当前 plan、explore / diagnose 证据和已解决的 grill 决定
+ 接口与依赖明确，兼容 / 回滚可走，验证能覆盖 criterion；未决项显式且不会被当成已定；大型项目、重大改动或架构调整已具备面向用户的人话方案摘要。
+ 
+ ## 退出与重入
+-命中 [approve.md](approve.md) 进入条件的方案转 approve（要拆分时连同 ROADMAP 草案一起放行）落 `reviews/APPROVED.md`，再进 decompose / plan / execute；其余直接转 decompose / plan / execute。实现发现设计不足时带新证据重入，只修订受影响部分。
++凡落 `design/*.md`（`grill.md` 除外）的方案均转 [approve.md](approve.md)（要拆分时连同 ROADMAP 草案一起放行）落 `reviews/APPROVED.md`（或由父任务有效批准覆盖），再进 decompose / plan / execute；无需审批的局部推演放 `PLAN.md`、`context/` 或 `design/grill.md`。实现发现设计不足时带新证据重入，只修订受影响部分。
+ 
+ ## 方案细则（可选）
+ 
+diff --git a/skills/taskrail/references/done.md b/skills/taskrail/references/done.md
+index ca00dba..e090bf8 100644
+--- a/skills/taskrail/references/done.md
++++ b/skills/taskrail/references/done.md
+@@ -5,7 +5,7 @@
+ 1. **判据成立**：criterion 原文成立，有当前代码的命令与结果。direct 证据在 PLAN / evidence，OpenSpec 在 driver proposal 验证记录。
+ 2. **意图未漂移**：输出形态、“不做”和用户限制均满足。
+ 3. **交付标准**：PLAN / design 中的交付标准全过。
+-4. **关键未知闭环**：影响 criterion 的 `U-n` 均已解决；其余 `F-n` 已写入 SUMMARY 的剩余风险或后续项。
++4. **关键未知闭环**：影响 criterion 的 `U-n` 均已解决并从 `context/current.md` 移出；不影响判据的 `U-n` 移出未决表并在 SUMMARY 剩余风险保留编号与依据；其余 `F-n` 已写入 SUMMARY 的剩余风险或后续项。
+ 5. **父子闭环**：所有直接子任务 done，父 ROADMAP 集成项和总判据已验证。
+ 6. **评审处置**：Blocker / Major 均 fixed；未修复项的 accepted-recorded 在 human 下必须有用户明确接受，goal 不放行。
+ 7. **观感**：用户原话有观感目标时，下方验收已过。
+diff --git a/skills/taskrail/references/handoff.md b/skills/taskrail/references/handoff.md
+index 297229c..fd87273 100644
+--- a/skills/taskrail/references/handoff.md
++++ b/skills/taskrail/references/handoff.md
+@@ -5,7 +5,7 @@
+ ## 前提
+ 
+ - criterion 非空，当前 plan / design 指针可用，driver 为 `<task-id>-driver`。
+-- 有 approve 要求时 `reviews/APPROVED.md` 或旧 `approve/APPROVED.md` 已存在；无需 approve 时记录理由。
++- 存在 `design/*.md`（`grill.md` 除外）、出错后果为高或已有批准文件时，须具备结论为精确批准的 `reviews/APPROVED.md`（或旧 `approve/APPROVED.md`）；仅无上述条件且 router 判定无需 approve 时记录 `not-required: <理由>`。
+ - 同名 driver 已存在时先核对属于当前任务，复用而非新建。
+ 
+ ## 步骤
+@@ -34,4 +34,4 @@
+ 4. 按 taskflow 脚手架在 workspace 建 driver，`.openspec.yaml` 写 `skip_specs: true`，proposal 含 Driver 协议；tasks.md 留给 propose。进入 OpenSpec 后详细设计与切片清单归 `openspec/changes/`，`tasks/ongoing/<id>/PLAN.md` 仅留指向 driver 的一行指针，以及开工前提、验证与实施确认。
+ 5. 建不成时保持 active，current_ref 回 plan / approve，driver 置 null，记录缺失依赖；不改成 done，不影响其他就绪子任务。
+ 
+-用户原话明确要求绕过 taskrail 时仍可按 taskflow 的 gate_bypass 规则；理由只能照录原话。
++用户原话明确要求绕过 taskrail 时仍可按 taskflow 的 `gate_bypass` 规则（格式 `[YYYY-MM-DD ]user-confirmed: <不少于4字的用户原话>`，过门输出 `BYPASS` 以区别完整通过）；理由只能照录原话。
+diff --git a/skills/taskrail/references/ledger.md b/skills/taskrail/references/ledger.md
+index 1228ab3..acdc7f1 100644
+--- a/skills/taskrail/references/ledger.md
++++ b/skills/taskrail/references/ledger.md
+@@ -39,9 +39,9 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
+ 
+ 任务状态可以存在文件以外的后端（如跨机器的任务服务）。后端负责存取与并发版本，**能不能进下一步仍由本 skill 的脚本判定**：
+ 
+-1. 将 `current_ref` 切到 `plan` / `execute`、或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
++1. 将 `current_ref` 切到 `plan` / `execute`、修改非空 `criterion`、重开任务或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
+ 2. 对快照跑 `task_state.py update <snapshot> <task-path> ...`；`execution: openspec` 再跑 `check_handoff.py <snapshot> <task-path>`。
+-3. 都 exit 0 才用后端的版本锁写回，输出的 `confirmations_reset` 列出的文档一并写回；任一失败则后端状态保持不变，按报错补齐。
++3. 都 exit 0 才用后端的版本锁写回，把更新后的 `TASK.md`（含 `invalidated_verify_sha256`）及输出的 `confirmations_reset` 列出的全部文档（含 `reviews/APPROVED.md`）一并写回；任一失败则后端状态保持不变，按报错补齐。
+ 4. 快照用完即弃，后端是唯一状态源；`worktrees/` 与 `openspec/` 仍在真实 workspace。
+ 
+ 后端没有导出能力时停在当前环节并说明缺口，不直接写入目标状态。
+@@ -51,7 +51,7 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
+ 1. 跑 `task_state.py reconcile <workspace> <task-path> [--repair] [--json]`。
+ 2. 核对 workspace、TASK、ROADMAP / 子任务、worktree / driver 身份；已认领子任务留给原 worker，选择下一 frontier 项；冲突时停止代码写入，不 reset 或覆盖。
+ 3. 只读热状态与当前 reference 所需产物；旧 `phase/tier/status` 按现有产物兼容理解，不映射回固定双流程。
+-4. `done` 缺 SUMMARY 或子任务未完成时，repair 回 active / close；子任务全 done 的父任务转 verify。`reconcile --repair` 保留认领，不自动释放。
++4. `done` 未通过完整完成门禁（缺实测 SUMMARY、子任务未完、未决 `U-n` 或未闭合 `RF-n`）时，repair 回 active / close；子任务全 done 且父任务处于 `decompose` / `execute` / `null` 时转 verify（不覆盖主动重入 `intent` / `design` / `close` / `blocked`）；`execute` 态检测到批准失效或 PLAN 确认回 `pending` 时报错回路由。`reconcile --repair` 保留认领，不自动释放。
+ 5. explain 只读报告当前动作与理由、跳过 / 重入、子任务状态、worktree / driver 和下一动作。
+ 
+ 归档任务先报告路径；用户明确 reopen 才按 [close.md](close.md) 搬回。
+diff --git a/skills/taskrail/references/plan.md b/skills/taskrail/references/plan.md
+index 4cddb10..d87a2df 100644
+--- a/skills/taskrail/references/plan.md
++++ b/skills/taskrail/references/plan.md
+@@ -19,16 +19,16 @@ TASK 目标 / criterion、用户限制、context/current 和已有相关产物
+    - **基线**：写 `<repo>@<commit>` 与落后远端的提交数。先 `git fetch` 源仓（只更新远端引用），再按 [worktree.md](../../taskflow/references/worktree.md) 的默认基线核对；源仓 checkout 与基线不同就按基线重看改点。非代码任务写「不适用」。
+    - **出错后果**：以「低」或「高」开头，写最坏影响谁、怎样止损。涉及资金 / 计费、批量写入、流量放大、权限安全的记「高」：转 [approve.md](approve.md)，方案按 [design.md](design.md) 写明放大诱因与代码级硬上限。
+    - **带入未决**：仍在未决表的 `U-n` 逐个写为何不阻塞本次实施；写不出就先解决，没有写「无」。
+-2. 写当前最少的动作与对应验证；PLAN 只展开依赖就绪的 `U-n`，`F-n` 仅保留重估触发，毕业后再按当时证据细化。
++2. 写当前最少的动作与对应验证；非单一明确小改在「验证策略」下按真实故障面补充 **Review Focus**（Spec 未明说但易咬到真实用户的故障或畸形输入模式，每条绑定具体测试，不硬凑条数）。PLAN 只展开依赖就绪的 `U-n`，`F-n` 仅保留重估触发，毕业后再按当时证据细化；存在项目级硬约束（版本下限、依赖白名单、兼容/命名红线、性能预算）时记入「约束 / 回滚」（父任务维护源头，子任务仅引用本项适用约束）。
+ 3. direct 任务用 PLAN checkbox 跟踪实施；选定 `execution: openspec` 后，详细设计与切片清单归 OpenSpec changes，`PLAN.md` 仅保留指向 driver 的一行指针、验证、开工前提与实施确认，不两头重复维护。
+-4. 只读 explore / diagnose 可沿当前最小计划继续。存在 `design/` 或命中重大方案时，先按 `anti-lazy` 核对决策边界与目标差距，并按 [approve.md](approve.md) / [confirm-protocol.md](confirm-protocol.md) 落 `reviews/APPROVED.md`。首次 execute 前或实施方案实质变化后，按确认协议完成实施确认（human 展示范围、步骤、验证与回退等明确确认，goal 复述增量继续）。
++4. 只读 explore / diagnose 可沿当前最小计划继续。存在 `design/*.md`（`grill.md` 除外）、出错后果为高或命中重大方案时，先按 `anti-lazy` 核对决策边界与目标差距，并按 [approve.md](approve.md) / [confirm-protocol.md](confirm-protocol.md) 落 `reviews/APPROVED.md`（不可用 `not-required` 跳过）。首次 execute 前或实施方案实质变化后，按确认协议完成实施确认（human 展示范围、步骤、验证与回退等明确确认，goal 复述增量继续）。
+ 5. 把确认状态、依据和覆盖范围写进 PLAN「实施确认」：human 以用户明确确认记 confirmed（低风险任务已在首轮合并确认意图与最小计划时，同轮记 confirmed 并写明合并确认依据），goal 以简要复述已给出记 not-required。实施范围、步骤或验证策略实质变化后回 pending；实施中新增仓库 / 依赖、公共契约 / schema / 迁移 / 共享配置，或需要使用未提交改动，也回 pending 并重新确认。只更新 checkbox 或证据不改变状态。
+ 6. 每个实际执行的子任务首次 execute 前按自身 `confirm_mode`（默认继承父任务，可在 ROADMAP 覆写为 `human` HITL 或 `goal` AFK）确认自己的当前 PLAN；继承父意图或范围内 approve 不代替这一步。
+ 7. 涉及写删迁、共享配置或难逆动作，写备份 / 回滚并按确认协议停。
+ 8. 出现交付边界时转 decompose，不在 PLAN 再抄一份父子状态。
+ 
+ ## 产出
+-`PLAN.md`：开工前提、当前步骤、验证策略、必要约束、产物指针和实施确认记录。
++`PLAN.md`：开工前提、当前步骤、验证策略（含按需 Review Focus）、约束 / 回滚（含项目级硬约束）、产物指针和实施确认记录。
+ 
+ ## 完成门
+ 「开工前提」每项有实质内容，每个当前步骤可执行、可验证，最后能走到 criterion；没有隐含扩大范围。存在 `design/` 产物时须已有 `reviews/APPROVED.md`（或父批准覆盖）；进入 execute 前，human 的当前实施内容必须为 confirmed，goal 已完成所需重大方案放行并简要复述；确认前不得进入 execute 或写代码。
+diff --git a/skills/taskrail/references/review.md b/skills/taskrail/references/review.md
+index c401601..778a84f 100644
+--- a/skills/taskrail/references/review.md
++++ b/skills/taskrail/references/review.md
+@@ -14,8 +14,8 @@ criterion、当前提交号或 worktree diff、审与不审范围、相关 desig
+ 
+ ## 执行方法
+ 1. 调用 `role-review`（`mode=review` + 完整 `roles=` 与审阅边界）；需跨机器 / 跨模型 Endpoint 派发时带 `endpoint=` 经 `agent-roster` 执行。对应下游 skill 未安装或不可用时，按 [confirm-protocol.md](confirm-protocol.md)「异源模型审」派异源模型或显式记录降级自审，不静默宣称独立通过。纯 Git diff / MR / PR 自动化代码审查不纳入本环节，如需可提示用户另行调用 `way2cr`。
+-2. 评审报告落 `reviews/<topic>.md`；Blocker / Major 按稳定编号 `RF-n` 跟踪。
+-3. 处置记录由本任务维护：`fixed` 需附修复后重验证据；外部或异源评审检出的 Blocker / Major，作者同会话修订后在经原评审方复核或实跑重验通过前须记为 `fixed-pending-recheck`（显式注明待复审），不得由作者单方面宣称已彻底闭合；`accepted-recorded` 在 human 需用户明确接受（含用户明确跳过复审定稿时在批准记录留痕），goal 不放行 Blocker / Major。`goal` 模式下，P2 / P3 低优或建议类 findings 由编排者（Leader）结合 `criterion`、影响面与变更成本直接裁决修复或跳过，并把裁决理由记入 `reviews/<topic>.md` 与 `decisions.md`，不逐条打断用户。
++2. 评审报告落 `reviews/<topic>.md`；Blocker / Major 按稳定编号 `RF-n` 跟踪，并在本文件（或汇总 `reviews/findings.md`）维护唯一 `## 处置记录` 表格（`| ID | 级别 | 摘要 | 状态 | 依据 |`，模板见 [templates.md](templates.md)），供 `task_state.py` 在置 `done` 时按列校核。
++3. 处置记录由本任务维护：`fixed` 需在「依据」列附修复后重验证据；外部或异源评审检出的 Blocker / Major，作者同会话修订后在经原评审方复核或实跑重验通过前须记为 `fixed-pending-recheck`（显式注明待复审，脚本阻断 `done`），不得由作者单方面宣称已彻底闭合；`accepted-recorded` 在 human 需用户明确接受并在「依据」列留痕（含用户明确跳过复审定稿时在批准记录留痕），goal 不放行 Blocker / Major。`goal` 模式下，P2 / P3 低优或建议类 findings 由编排者（Leader）结合 `criterion`、影响面与变更成本直接裁决修复或跳过，并把裁决理由记入 `reviews/<topic>.md` 与 `decisions.md`，不逐条打断用户。
+ 
+ ## 产出
+ `reviews/<topic>.md` 评审报告与 findings 处置记录。
+diff --git a/skills/taskrail/references/router.md b/skills/taskrail/references/router.md
+index c90f2b7..cd1ddf1 100644
+--- a/skills/taskrail/references/router.md
++++ b/skills/taskrail/references/router.md
+@@ -19,7 +19,7 @@
+ | bug / 性能 / flaky 原因未证明 | diagnose | 原因已有一手证据，或只是明确文案 / 配置错误 |
+ | 多个方案带来实质外部取舍，约束冲突 | grill | 没有会改变方案的关键未知或取舍 |
+ | 大型项目、公共 / 内部契约、数据、架构、迁移变化 | design | 完全沿用现有模式且无结构 / 架构 / 契约变化 |
+-| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、用户要求审批、难逆高风险、PLAN「出错后果」为高或改判据） | approve | 小范围沿用既有架构、出错后果为低的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
++| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、落 `design/*.md`、用户要求审批、难逆高风险、PLAN「出错后果」为高或改判据） | approve | 小范围沿用既有架构、未建 `design/*.md`（`grill.md` 除外）、出错后果为低的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
+ | 多交付、多项目、需要增量反馈或一次难回归 | decompose | 一个连贯改动即可实施并验证 |
+ | 用户 / 方案明确要求独立评审，或命中观感交付验收 | review | 默认跳过；常规代码改动由 execute 的提交前 diff 自检与 verify 闭环，不自动触发 code review 或 `way2cr` |
+ | 全部实现产物就绪 | verify | 无；代码任务不得跳过验证 |
+@@ -29,7 +29,8 @@
+ 
+ ## 执行中重新路由
+ 
+-- 找不到入口或事实冲突 → explore。
++- 找不到入口或事实冲突 → explore；任一关键前提被推翻且动摇已确认方案或契约时停 execute 回 design / plan 重新路由。
++- 下游失效范围：`criterion` 变更 → intent / PLAN / APPROVED / 旧 SUMMARY 失效；`design` 契约变更 → APPROVED / 受影响 PLAN；`PLAN` 范围或步骤实质变更 → PLAN 实施确认回 pending。
+ - 测试 / 修复失败且原因未知 → diagnose；原因明确 → execute。
+ - 新出现重要方案取舍 → grill；新发现契约 / 数据 / 迁移问题 → design，必要时 approve。
+ - 新出现独立交付或集成边界 → decompose；只追加未完成的 roadmap 项。
+diff --git a/skills/taskrail/references/templates.md b/skills/taskrail/references/templates.md
+index 260b1cd..b27ac3b 100644
+--- a/skills/taskrail/references/templates.md
++++ b/skills/taskrail/references/templates.md
+@@ -59,10 +59,10 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
+ - [ ] <动作> — 验证：<命令或检查>
+ 
+ ## 验证策略
+-<focused tests、回归、集成与证据落点>
++<focused tests、回归、集成与证据落点；非小改按真实故障面补 Review Focus → 定向测试>
+ 
+ ## 约束 / 回滚
+-<按需>
++<按需：项目级硬约束（父任务维护源头、子任务只记本项适用指针）与回滚办法>
+ 
+ ## 实施确认
+ - 状态：pending | confirmed | not-required
+@@ -133,3 +133,12 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
+ ## 验证策略
+ ## 未决
+ ```
++
++## reviews/<topic>.md（处置记录表）
++
++```markdown
++## 处置记录
++| ID | 级别 | 摘要 | 状态 | 依据 |
++|---|---|---|---|---|
++| RF-1 | Blocker | <问题摘要> | fixed | <commit / 复验命令与结果> |
++```
+diff --git a/skills/taskrail/scripts/task_state.py b/skills/taskrail/scripts/task_state.py
+index 0fd899d..e1794a8 100644
+--- a/skills/taskrail/scripts/task_state.py
++++ b/skills/taskrail/scripts/task_state.py
+@@ -18,6 +18,7 @@ from __future__ import annotations
+ import argparse
+ from contextlib import contextmanager
+ from datetime import date, datetime, timezone
++import hashlib
+ import json
+ import os
+ from pathlib import Path
+@@ -46,10 +47,51 @@ PREFLIGHT_LABEL = re.compile(
+     rf"^\s*[-*]?\s*\**({'|'.join((*PREFLIGHT_FIELDS, CARRIED_FIELD))})\**\s*(?:[（(][^）)\n]*[）)])?\s*[:：]\**", re.M
+ )
+ UNFILLED = re.compile(r"^(?:待(?:填写|补充?|确认|明确|定)|todo\b|tbd\b|<[^>]*>$)|待填写", re.I)
+-UNPROVEN = re.compile(r"(?<!无)(?<!没有)[待未](?:核实|验证|实测)")
++UNPROVEN = re.compile(
++    r"(?<!无)(?<!没有)(?<!非)(?:[待未](?:核实|验证|实测|确认|查证)|暂未(?:确认|核实|验证)|"
++    r"仅(?:假设|推测|猜测|估计)|(?<![A-Za-z])(?:unverified|unconfirmed|assumed|tbd|todo)(?![A-Za-z]))",
++    re.I,
++)
+ # 与 taskflow/scripts/check_handoff.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
+-VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
+-NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
++VERDICT_ONLY = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?结论\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++STATUS_RESULT = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++EXACT_APPROVED = re.compile(r"^(?:已(?:获)?批准|批准通过|已放行|已通过|approved)(?:\s*[（(]([^）)\n]*)[）)])?\s*$", re.I)
++DISQUALIFY_VERDICT = re.compile(
++    r"驳回|拒绝|不同意|暂缓|暂不|草稿|讨论中|有条件|附条件|待定|过期|失效|前提|但(?:未|不)|待[^\n]*(?:后|再)|"
++    r"(?<!无)(?<!没有)[未不待](?:获)?(?:批准|放行|通过|确认|审批)|"
++    r"(?<![A-Za-z])(?:reject(?:ed)?|not\s+approved|pending|stale|tbd|wip|draft|conditional|subject\s+to|on\s+hold|false)(?![A-Za-z])",
++    re.I,
++)
++LEGACY_APPROVED_HEADING = re.compile(r"^#\s+(?:parent\s+)?approved\s*$", re.I)
++SUMMARY_VERIFY_HEADING = re.compile(r"^##\s+(?:结果与验证|验证|结果与验收|变更后补充验证[^\n]*)\s*$", re.M)
++ZERO_COUNT_PHRASE = re.compile(
++    r"(?:无|没有|(?<!\d)0\s*)(?:回归|差异|告警|报错|错误|失败|异常|errors?|failures?|warnings?)",
++    re.I,
++)
++SUMMARY_UNRUN_OR_FAIL = re.compile(
++    r"尚未|未运行|未执行|未测试|未验证|未通过|不通过|失败|报错|待验证|待补充|待填写|待补|"
++    r"(?<![A-Za-z])(?:skipped|not\s+run|not\s+tested|todo|tbd|fail(?:ed|ures?)?)(?![A-Za-z])",
++    re.I,
++)
++SUMMARY_ACTION = re.compile(
++    r"`[^`]+`|evidence/|运行|执行|实跑|实测|核对|对比|复现|集成|回归|验收|检查|端到端|冒烟|"
++    r"(?<![A-Za-z])(?:curl|pytest|unittest|make|go\s+test|npm|pnpm|cargo|vitest|jest|playwright)(?![A-Za-z])",
++    re.I,
++)
++SUMMARY_OUTCOME = re.compile(
++    r"(?<!未)(?<!不)(?:通过|全过|一致|成功|已复现|已修复|确认正常)|"
++    r"(?:无|没有|(?<!\d)0\s*)(?:回归|差异|告警|报错|错误|失败|异常|errors?|failures?|warnings?)|"
++    r"(?<![A-Za-z])(?:pass(?:ed)?|exit\s*0)(?![A-Za-z])|\b\d+/\d+\b",
++    re.I,
++)
++CARRIED_EXCUSE = re.compile(
++    r"^(?:ok|yes|no|na|n/a|none|pass|skip|tbd|todo|稍后|后续|先跳过|跳过|不阻塞|不影响|没问题|无问题|没有问题|这没有问题|暂无|略|待定)[。.!！]?$",
++    re.I,
++)
++HIGH_SEVERITY = re.compile(r"^(?:blocker|major|p0|p1)$", re.I)
++HIGH_SEVERITY_INLINE = re.compile(r"(?<![A-Za-z0-9])(?:blocker|major|p0|p1)(?![A-Za-z0-9])", re.I)
++TASK_SOFT_BUDGET = 6144
++CONTEXT_SOFT_BUDGET = 8192
+ 
+ 
+ class StateError(Exception):
+@@ -125,7 +167,7 @@ def parse_task(path: Path) -> tuple[dict[str, str], str]:
+         raise StateError(f"TASK.md has no valid frontmatter: {path}")
+     meta: dict[str, str] = {}
+     for line in match.group(1).splitlines():
+-        item = re.match(r"^([a-z_-]+):\s*(.*)$", line)
++        item = re.match(r"^([a-z0-9_-]+):\s*(.*)$", line)
+         if item:
+             meta[item.group(1)] = unquote_scalar(item.group(2))
+     return meta, text
+@@ -270,21 +312,26 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
+             stale_reason = "criterion 已变更"
+         elif was_closed and meta.get("status") == "active" and target_ref != "close":  # close 是 reconcile 修复误标的 done
+             stale_reason = "任务已重开"
+-        if target_ref in {"plan", "execute"}:
+-            if stale_reason and (target_ref == "execute" or is_root(meta)):
++        if stale_reason:
++            if normalized_changes.get("status") == "done":
++                raise StateError(f"{stale_reason}：须先重新确认并补充新轮次验证，不能同次标 done")
++            blocked_refs = {"plan", "execute", "verify", "close"} if is_root(meta) else {"execute", "verify", "close"}
++            if target_ref in blocked_refs:
+                 raise StateError(
+                     f"{stale_reason}: apply this change without --current-ref {target_ref} (criterion or status first), "
+                     "confirm the intent and plan again, then switch"
+                 )
++            if target_ref is None and meta.get("current_ref") in {"execute", "verify", "close"}:
++                meta["current_ref"] = "intent" if is_root(meta) else "plan"
++        if target_ref in {"plan", "execute"}:
+             check_intent_gate(task_md.parent, meta, target_ref)
+         if target_ref == "execute":
+             check_execute_gate(task_md.parent, workspace, meta)
+         if normalized_changes.get("status") == "done":
+-            if not has_valid_summary(task_md.parent):
+-                raise StateError("done requires non-empty SUMMARY.md with verification and knowledge closure")
+-            children = child_tasks(task_md)
+-            if any(parse_task(path)[0].get("status") != "done" for path in children):
+-                raise StateError("done parent requires every child task to be done")
++            problems = done_problems(task_md.parent, meta, task_md)
++            if problems:
++                raise StateError("done gate failed: " + "；".join(problems))
++            meta.pop("invalidated_verify_sha256", None)
+         meta["updated"] = date.today().isoformat()
+         body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
+         if "criterion" in changes:
+@@ -329,13 +376,7 @@ def check_execute_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -
+         raise StateError(f"execute requires status active, got {meta.get('status')!r}")
+     if meta.get("criterion", "").strip().lower() in {"", "null", "none"}:
+         raise StateError("execute requires a non-empty criterion")
+-    parent = None if is_root(meta) else meta["parent"]
+-    if has_design_docs(task_root) and not has_approval(task_root, workspace, parent):
+-        raise StateError("execute requires an approving reviews/APPROVED.md when design docs exist")
+-    if parent:
+-        parent_root = workspace / "tasks" / "ongoing" / parent
+-        if has_design_docs(parent_root) and not has_approval(parent_root, workspace, None):
+-            raise StateError("execute requires an approving 父任务 reviews/APPROVED.md because the parent has design docs")
++    check_approval_gate(task_root, workspace, meta)
+     plan_state = plan_confirm_state(task_root)
+     accepted = accepted_confirmations(meta)
+     if plan_state not in accepted:
+@@ -344,8 +385,6 @@ def check_execute_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -
+             f"(confirm_mode {meta.get('confirm_mode', 'human')}), got {plan_state!r}"
+         )
+     problems = preflight_problems(task_root)
+-    if preflight_fields(task_root).get("出错后果", "").startswith("高") and not has_approval_file(task_root, workspace, parent):
+-        problems.append("出错后果为高，须先经 approve 落 reviews/APPROVED.md（not-required 不适用）")
+     if problems:
+         raise StateError("execute requires a complete PLAN.md 开工前提: " + "；".join(problems))
+ 
+@@ -441,44 +480,137 @@ def has_design_docs(task_root: Path) -> bool:
+     return any(p.name not in NON_APPROVAL_DESIGN_DOCS for p in design_dir.glob("*.md"))
+ 
+ 
+-def approval_not_required(task_root: Path) -> bool:
+-    for fname in ("TASK.md", "PLAN.md"):
+-        fpath = task_root / fname
+-        if not fpath.is_file():
+-            continue
+-        text = fpath.read_text(encoding="utf-8")
+-        m = re.search(r"(?m)^-\s*批准\s*[：:]\s*not-required\s*[：:]\s*(.+)$", text)
+-        if m and m.group(1).strip():
+-            return True
+-    return False
++def _extract_label_value(text: str, match: re.Match[str]) -> str:
++    val = (match.group(1) or "").strip()
++    if val:
++        return val
++    return next((line.strip() for line in text[match.end():].splitlines() if line.strip()), "")
++
++
++def _is_exact_approved(val: str) -> bool:
++    cleaned = re.sub(r"^[*`_\s]+|[*`_\s]+$", "", val)
++    match = EXACT_APPROVED.fullmatch(cleaned)
++    if not match:
++        return False
++    note = match.group(1) or ""
++    return not (note and DISQUALIFY_VERDICT.search(note))
+ 
+ 
+-def approval_granted(text: str) -> bool:
+-    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
++def approval_granted(text: str, *, legacy_path: bool = False) -> bool:
++    """精确状态判定：分离结论与状态/结果行，拒绝条件限定、否定与多行冲突结论。"""
+     lines = [line.strip() for line in text.splitlines() if line.strip()]
+     if not lines:
+         return False
+-    label = VERDICT_LABEL.search(text)
+-    if label:
+-        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
+-    else:
+-        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
+-    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
++    verdicts = [_extract_label_value(text, m) for m in VERDICT_ONLY.finditer(text)]
++    statuses = [_extract_label_value(text, m) for m in STATUS_RESULT.finditer(text)]
++    if any(DISQUALIFY_VERDICT.search(v) for v in statuses):
++        return False
++    if verdicts:
++        return all(_is_exact_approved(v) for v in verdicts)
++    if statuses:
++        return any(_is_exact_approved(v) for v in statuses)
++    body = [line for line in lines if not line.startswith("#")]
++    if body:
++        if _is_exact_approved(body[0]):
++            return True
++        if legacy_path and LEGACY_APPROVED_HEADING.fullmatch(lines[0]) and not any(DISQUALIFY_VERDICT.search(ln) for ln in body):
++            return True
++        return False
++    return len(lines) == 1 and bool(LEGACY_APPROVED_HEADING.fullmatch(lines[0]))
++
+ 
++def effective_approval_file(task_root: Path) -> tuple[Path | None, bool]:
++    """reviews/APPROVED.md 存在即为唯一生效批准文件；仅缺失时回退旧 approve/APPROVED.md。"""
++    canonical = task_root / "reviews" / "APPROVED.md"
++    if canonical.is_file():
++        return canonical, False
++    legacy = task_root / "approve" / "APPROVED.md"
++    if legacy.is_file():
++        return legacy, True
++    return None, False
+ 
+-def has_approval_file(task_root: Path, workspace: Path, parent: str | None) -> bool:
+-    roots = [task_root]
+-    if parent and parent not in {"", "null", "None"}:
+-        roots.append(workspace / "tasks" / "ongoing" / parent)
+-    for path in (root / folder / "APPROVED.md" for root in roots for folder in ("reviews", "approve")):
+-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+-        if text.strip():
+-            return approval_granted(text)
+-    return False
++
++def task_approval_status(task_root: Path) -> tuple[str, Path | None, bool]:
++    path, legacy = effective_approval_file(task_root)
++    if path is None:
++        return "missing", None, False
++    text = path.read_text(encoding="utf-8")
++    if text.strip() and approval_granted(text, legacy_path=legacy):
++        return "approved", path, legacy
++    return "invalid", path, legacy
++
++
++def high_consequence(task_root: Path) -> bool:
++    return preflight_fields(task_root).get("出错后果", "").startswith("高")
++
++
++def task_requires_approval(task_root: Path) -> bool:
++    return has_design_docs(task_root) or high_consequence(task_root) or effective_approval_file(task_root)[0] is not None
+ 
+ 
+-def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
+-    return approval_not_required(task_root) or has_approval_file(task_root, workspace, parent)
++def normalize_criterion_text(text: str) -> str:
++    return re.sub(r"\s+", " ", text.replace("`", "").strip())
++
++
++def roadmap_child_criterion(parent_root: Path, child_slug: str) -> tuple[bool, str | None]:
++    roadmap = parent_root / "ROADMAP.md"
++    if not roadmap.is_file():
++        return False, None
++    lines = roadmap.read_text(encoding="utf-8").splitlines()
++    item_idx: int | None = None
++    crit_idx: int | None = None
++    for line in lines:
++        stripped = line.strip()
++        if not stripped.startswith("|"):
++            item_idx = crit_idx = None
++            continue
++        cells = [c.strip() for c in stripped.strip("|").split("|")]
++        if item_idx is None:
++            norm = [re.sub(r"[`*_\s]", "", c) for c in cells]
++            if "项" in norm and "子判据" in norm:
++                item_idx, crit_idx = norm.index("项"), norm.index("子判据")
++            continue
++        if all(re.fullmatch(r"[-:\s]+", c) for c in cells if c):
++            continue
++        if max(item_idx, crit_idx) < len(cells):
++            slug_cell = re.sub(r"[`*_\s]", "", cells[item_idx])
++            if slug_cell == child_slug:
++                return True, normalize_criterion_text(cells[crit_idx])
++    return True, None
++
++
++def check_approval_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -> None:
++    if not is_root(meta):
++        parent = meta["parent"]
++        parent_root = workspace / "tasks" / "ongoing" / parent
++        p_status, _, _ = task_approval_status(parent_root)
++        if task_requires_approval(parent_root) and p_status != "approved":
++            raise StateError("execute requires an approving 父任务 reviews/APPROVED.md")
++        c_status, c_path, _ = task_approval_status(task_root)
++        if c_path is not None:
++            if c_status != "approved":
++                raise StateError("execute requires an approving reviews/APPROVED.md（本任务已有批准文件未通过，不可绕过）")
++            return
++        if has_design_docs(task_root) or high_consequence(task_root):
++            if p_status != "approved":
++                reason = "出错后果为高" if high_consequence(task_root) else "design docs exist"
++                raise StateError(f"execute requires an approving reviews/APPROVED.md ({reason}，not-required 不适用)")
++            has_rm, rm_crit = roadmap_child_criterion(parent_root, meta.get("slug", task_root.name))
++            if has_rm:
++                child_crit = normalize_criterion_text(meta.get("criterion", ""))
++                if rm_crit is None or rm_crit != child_crit:
++                    raise StateError(
++                        "子任务 criterion 未被父 ROADMAP.md 覆盖，须更新并重批父 ROADMAP 或落本任务 reviews/APPROVED.md"
++                    )
++        return
++
++    status, path, _ = task_approval_status(task_root)
++    if path is not None and status != "approved":
++        raise StateError("execute requires an approving reviews/APPROVED.md（已有批准文件未通过，不可用 not-required 跳过）")
++    if has_design_docs(task_root) and status != "approved":
++        raise StateError("execute requires an approving reviews/APPROVED.md when design docs exist（不可用 not-required 跳过）")
++    if high_consequence(task_root) and status != "approved":
++        raise StateError("execute requires an approving reviews/APPROVED.md（出错后果为高，not-required 不适用）")
+ 
+ 
+ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -> Path:
+@@ -496,10 +628,10 @@ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -
+         meta, text = parse_task(task_md)
+         abandoned = meta.get("status") == "archived"
+         if not abandoned:
+-            if not has_valid_summary(src_dir):
+-                raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
+-            if any(parse_task(path)[0].get("status") != "done" for path in child_tasks(task_md)):
+-                raise StateError("archive requires every child task to be done")
++            problems = done_problems(src_dir, meta, task_md)
++            if problems:
++                raise StateError("archive gate failed: " + "；".join(problems))
++            meta.pop("invalidated_verify_sha256", None)
+         dst_dir = workspace / "tasks" / "archive" / day / slug
+         if dst_dir.exists():
+             raise StateError(f"archive destination already exists: {dst_dir}")
+@@ -550,18 +682,54 @@ def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | No
+     return dst_dir / "TASK.md", reset
+ 
+ 
+-def has_valid_summary(task_root: Path) -> bool:
++def summary_last_verify_section(summary_text: str) -> str | None:
++    matches = list(SUMMARY_VERIFY_HEADING.finditer(summary_text))
++    if not matches:
++        return None
++    start = matches[-1].end()
++    nxt = re.search(r"^##\s+", summary_text[start:], re.M)
++    end = start + nxt.start() if nxt else len(summary_text)
++    return summary_text[start:end]
++
++
++def summary_verify_digest(task_root: Path) -> str | None:
+     summary_md = task_root / "SUMMARY.md"
+     if not summary_md.is_file():
++        return None
++    text = summary_md.read_text(encoding="utf-8")
++    sec = summary_last_verify_section(text)
++    payload = re.sub(r"\r\n?", "\n", sec if sec is not None else text).strip()
++    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
++
++
++def valid_verify_line(line: str) -> bool:
++    body = re.sub(r"^(?:[-*+>]|\d+[.)])\s*", "", line.strip()).strip()
++    if not body or body.startswith("#"):
+         return False
+-    for raw in summary_md.read_text(encoding="utf-8").splitlines():
+-        line = raw.strip()
+-        if not line or line.startswith("#"):
+-            continue
+-        cleaned = re.sub(r"^[-*>\s]+", "", line).strip()
+-        if cleaned and cleaned.lower() not in PLACEHOLDER_SUMMARIES:
+-            return True
+-    return False
++    cleaned = ZERO_COUNT_PHRASE.sub("", body)
++    return not SUMMARY_UNRUN_OR_FAIL.search(cleaned) and bool(SUMMARY_ACTION.search(body)) and bool(SUMMARY_OUTCOME.search(body))
++
++
++def summary_problems(task_root: Path, meta: dict[str, str] | None = None) -> list[str]:
++    summary_md = task_root / "SUMMARY.md"
++    if not summary_md.is_file():
++        return ["done requires SUMMARY.md with「## 结果与验证」与实测验证记录"]
++    text = summary_md.read_text(encoding="utf-8")
++    sec = summary_last_verify_section(text)
++    if sec is None:
++        return ["SUMMARY.md 缺「## 结果与验证」节"]
++    lines = [ln.strip() for ln in sec.splitlines() if ln.strip() and not ln.strip().startswith("#")]
++    if not any(valid_verify_line(ln) for ln in lines):
++        return ["SUMMARY.md「结果与验证」须至少包含一条验证方式与实测通过结果（未运行、失败或空话不放行）"]
++    if meta:
++        inv = meta.get("invalidated_verify_sha256", "")
++        if inv and inv not in {"null", "None"} and summary_verify_digest(task_root) == inv:
++            return ["SUMMARY.md 仍为判据变更/重开前的旧验证，须追加本轮新验证记录"]
++    return []
++
++
++def has_valid_summary(task_root: Path, meta: dict[str, str] | None = None) -> bool:
++    return not summary_problems(task_root, meta)
+ 
+ 
+ def intent_confirm_state(task_root: Path) -> str:
+@@ -587,8 +755,22 @@ def plan_confirm_state(task_root: Path) -> str:
+     return status.group(1).strip() if status else "pending"
+ 
+ 
++def _invalidate_approval_file(task_root: Path, reason: str) -> str | None:
++    status, path, _ = task_approval_status(task_root)
++    if status != "approved" or path is None:
++        return None
++    text = path.read_text(encoding="utf-8")
++    stale_line = f"- 结论：stale（{reason}，须重新批准）"
++    if VERDICT_ONLY.search(text):
++        new_text = VERDICT_ONLY.sub(stale_line, text)
++    else:
++        new_text = stale_line + "\n" + text
++    atomic_write(path, new_text)
++    return path.relative_to(task_root).as_posix()
++
++
+ def reset_confirmations(task_root: Path, meta: dict[str, str], reason: str) -> list[str]:
+-    """把已有确认改回 pending；子任务的意图继承自父任务，只重置它的 PLAN。"""
++    """把已有确认改回 pending，已有批准标 stale，并记录旧 SUMMARY 指纹（不改写 SUMMARY.md）。"""
+     targets = [("PLAN.md", "实施确认", "状态")]
+     if is_root(meta):
+         targets.insert(0, ("context/current.md", "意图", "确认状态"))
+@@ -607,6 +789,12 @@ def reset_confirmations(task_root: Path, meta: dict[str, str], reason: str) -> l
+         if count:
+             atomic_write(path, text[:section.start(1)] + body + text[section.end(1):])
+             reset.append(name)
++    stale_approval = _invalidate_approval_file(task_root, reason)
++    if stale_approval:
++        reset.append(stale_approval)
++    old_digest = summary_verify_digest(task_root)
++    if old_digest:
++        meta["invalidated_verify_sha256"] = old_digest
+     return reset
+ 
+ 
+@@ -622,16 +810,144 @@ def preflight_fields(task_root: Path) -> dict[str, str]:
+     return {item.group(1): body[item.end():end].strip().lstrip("-* ") for item, end in zip(labels, ends)}
+ 
+ 
+-def open_questions(task_root: Path) -> list[str]:
++def parse_open_questions(task_root: Path) -> tuple[list[str], list[str]]:
+     current_md = task_root / "context" / "current.md"
+     text = current_md.read_text(encoding="utf-8") if current_md.is_file() else ""
+     section = re.search(r"^##\s+未决问题\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+-    return re.findall(r"^\s*[|*-]\s*\**(U-\d+)\b", section.group(1), re.M) if section else []
++    if not section:
++        return [], []
++    ids: list[str] = []
++    errors: list[str] = []
++    for raw in section.group(1).splitlines():
++        line = raw.strip()
++        if not line:
++            continue
++        if line.startswith("|"):
++            cells = [c.strip() for c in line.strip("|").split("|")]
++            if all(re.fullmatch(r"[-:\s]+", c) for c in cells if c):
++                continue
++            if cells and re.sub(r"[`*_\s]", "", cells[0]).lower() in {"id", "编号"}:
++                continue
++            m = re.match(r"^\|\s*[`*]*?(U-\d+)[`*]*?\s*\|", line)
++            if m:
++                ids.append(m.group(1))
++                continue
++        else:
++            m = re.match(r"^(?:[-*+]|\d+[.)])\s+[`*]*?(U-\d+)\b", line)
++            if m:
++                ids.append(m.group(1))
++                continue
++        if re.search(r"\bU-\d+\b", line):
++            errors.append(f"context/current.md「未决问题」含未按表/列表格式记录的项：{line[:40]}")
++    return ids, errors
++
++
++def open_questions(task_root: Path) -> list[str]:
++    ids, _ = parse_open_questions(task_root)
++    return ids
+ 
+ 
+ def carried_with_reason(carried: str, question: str) -> bool:
+     match = re.search(rf"\b{question}\b(.*?)(?=\bU-\d+\b|\Z)", carried, re.S)
+-    return bool(match and re.search(r"\w{2,}", match.group(1)))
++    if not match:
++        return False
++    reason = re.sub(r"^[\s:：—\-、，,]+|[\s:：—\-、，,]+$", "", match.group(1))
++    if not reason or UNFILLED.search(reason) or CARRIED_EXCUSE.fullmatch(reason):
++        return False
++    words = re.findall(r"[A-Za-z0-9_]+", reason)
++    cjk = re.findall(r"[\u4e00-\u9fff]", reason)
++    return len(words) >= 2 or len(cjk) >= 4 or len(re.sub(r"\W+", "", reason)) >= 8
++
++
++def _clean_cell(value: str) -> str:
++    return re.sub(r"^[`*_\s]+|[`*_\s]+$", "", value)
++
++
++def _has_real_evidence(value: str) -> bool:
++    cleaned = _clean_cell(value)
++    return bool(cleaned) and cleaned not in {"-", "—", "无", "none", "n/a", "na"} and not UNFILLED.search(cleaned)
++
++
++def unresolved_review_findings(task_root: Path, confirm_mode: str) -> list[str]:
++    reviews_dir = task_root / "reviews"
++    if not reviews_dir.is_dir():
++        return []
++    dispositions: dict[str, tuple[str, str, str, str]] = {}
++    unstructured: list[tuple[str, str]] = []
++    for path in sorted(reviews_dir.glob("*.md")):
++        if path.name == "APPROVED.md":
++            continue
++        text = path.read_text(encoding="utf-8")
++        # Parse authoritative ## 处置记录 / ## Findings tables by header columns
++        for sec in re.finditer(r"^##\s+(?:处置记录|Findings)\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M | re.I):
++            id_idx = sev_idx = st_idx = ev_idx = None
++            for raw in sec.group(1).splitlines():
++                line = raw.strip()
++                if not line.startswith("|"):
++                    id_idx = sev_idx = st_idx = ev_idx = None
++                    continue
++                cells = [c.strip() for c in line.strip("|").split("|")]
++                if id_idx is None:
++                    norm = [_clean_cell(c).lower() for c in cells]
++                    for i, name in enumerate(norm):
++                        if name in {"id", "编号"}:
++                            id_idx = i
++                        elif name in {"级别", "严重度", "severity"}:
++                            sev_idx = i
++                        elif name in {"状态", "处置", "status"}:
++                            st_idx = i
++                        elif name in {"依据", "验证", "说明", "evidence"}:
++                            ev_idx = i
++                    continue
++                if all(re.fullmatch(r"[-:\s]+", c) for c in cells if c):
++                    continue
++                if id_idx is not None and sev_idx is not None and st_idx is not None and max(id_idx, sev_idx, st_idx) < len(cells):
++                    rf_id = _clean_cell(cells[id_idx])
++                    sev = _clean_cell(cells[sev_idx])
++                    st = _clean_cell(cells[st_idx]).lower()
++                    ev = _clean_cell(cells[ev_idx]) if (ev_idx is not None and ev_idx < len(cells)) else ""
++                    if re.fullmatch(r"RF-\d+", rf_id) and HIGH_SEVERITY.fullmatch(sev):
++                        dispositions[rf_id] = (sev, st, ev, path.name)
++        # Collect high-severity RF-n mentioned anywhere outside tables for fail-closed check
++        for raw in text.splitlines():
++            if HIGH_SEVERITY_INLINE.search(raw):
++                for rf_id in re.findall(r"\bRF-\d+\b", raw):
++                    unstructured.append((rf_id, path.name))
++
++    problems: list[str] = []
++    for rf_id, (sev, st, ev, fname) in sorted(dispositions.items()):
++        if st == "fixed":
++            if not _has_real_evidence(ev):
++                problems.append(f"{fname} 中 {rf_id}（{sev}）标为 fixed 但缺重验证据")
++        elif st == "accepted-recorded":
++            if confirm_mode == "goal":
++                problems.append(f"goal 模式不放行 accepted-recorded 的 {rf_id}（{sev}）")
++            elif not _has_real_evidence(ev):
++                problems.append(f"{fname} 中 {rf_id}（{sev}）标为 accepted-recorded 但缺用户接受依据")
++        else:
++            problems.append(f"{fname} 中 {rf_id}（{sev}）当前状态为 {st or '空'}，须处置为 fixed 并重验")
++
++    seen_missing: set[str] = set()
++    for rf_id, fname in unstructured:
++        if rf_id not in dispositions and rf_id not in seen_missing:
++            seen_missing.add(rf_id)
++            problems.append(f"reviews/{fname} 含未进入「## 处置记录」表的 Blocker/Major {rf_id}，须补齐处置表")
++    return problems
++
++
++def done_problems(task_root: Path, meta: dict[str, str], task_md: Path) -> list[str]:
++    problems = summary_problems(task_root, meta)
++    children = child_tasks(task_md)
++    if any(parse_task(path)[0].get("status") != "done" for path in children):
++        problems.append("done parent requires every child task to be done")
++    q_ids, q_errs = parse_open_questions(task_root)
++    problems.extend(q_errs)
++    if q_ids:
++        problems.append(
++            f"未决问题 {'、'.join(q_ids)} 仍在 context/current.md（须解决并移出；不影响判据项请移入 SUMMARY 剩余风险并从当前表移除）"
++        )
++    problems.extend(unresolved_review_findings(task_root, meta.get("confirm_mode", "human")))
++    return problems
+ 
+ 
+ def preflight_problems(task_root: Path) -> list[str]:
+@@ -648,7 +964,9 @@ def preflight_problems(task_root: Path) -> list[str]:
+     consequence = fields.get("出错后果", "")
+     if "出错后果" not in missing and not consequence.startswith(("低", "高")):
+         problems.append("出错后果须以「低」或「高」开头")
+-    unresolved = [item for item in open_questions(task_root) if not carried_with_reason(fields.get(CARRIED_FIELD, ""), item)]
++    q_ids, q_errs = parse_open_questions(task_root)
++    problems.extend(q_errs)
++    unresolved = [item for item in q_ids if not carried_with_reason(fields.get(CARRIED_FIELD, ""), item)]
+     if unresolved:
+         problems.append(f"未决问题 {'、'.join(unresolved)} 须先解决并移出，或在「{CARRIED_FIELD}」写明为何不阻塞")
+     return problems
+@@ -665,16 +983,46 @@ def reconcile(workspace: Path, value: str, repair: bool) -> dict:
+     children = child_tasks(task_md)
+     child_states = {path.parent.name: parse_task(path)[0].get("status") for path in children}
+     errors: list[str] = []
++    warnings: list[str] = []
+     recommendation: str | None = None
+-    if children and all(state == "done" for state in child_states.values()) and meta.get("status") not in {"done", "archived"}:
+-        recommendation = "verify"
++
++    if task_md.stat().st_size > TASK_SOFT_BUDGET:
++        warnings.append(f"TASK.md ({task_md.stat().st_size} B) 超过 {TASK_SOFT_BUDGET} B 软预算，建议下沉冷历史")
++    ctx_md = task_md.parent / "context" / "current.md"
++    if ctx_md.is_file() and ctx_md.stat().st_size > CONTEXT_SOFT_BUDGET:
++        warnings.append(f"context/current.md ({ctx_md.stat().st_size} B) 超过 {CONTEXT_SOFT_BUDGET} B 软预算，建议压缩下沉")
++
+     if meta.get("status") == "done":
+-        if not has_valid_summary(task_md.parent):
+-            errors.append("done requires SUMMARY.md")
+-        if any(state != "done" for state in child_states.values()):
+-            errors.append("done parent requires every child task to be done")
++        errors.extend(done_problems(task_md.parent, meta, task_md))
+         if errors:
+             recommendation = "close"
++
++    if meta.get("status") == "active" and meta.get("current_ref") == "execute":
++        status, _, legacy = task_approval_status(task_md.parent)
++        if status == "invalid":
++            errors.append("当前 execute 任务的批准文件已失效或未通过，须重入 approve")
++            recommendation = recommendation or "approve"
++        elif legacy and status == "approved":
++            warnings.append("使用旧路径 approve/APPROVED.md，建议迁至 reviews/APPROVED.md")
++        if not is_root(meta):
++            parent_root = workspace / "tasks" / "ongoing" / meta["parent"]
++            p_status, _, _ = task_approval_status(parent_root)
++            if task_requires_approval(parent_root) and p_status != "approved":
++                errors.append("当前 execute 子任务的父任务批准已失效或缺失，须重入父 approve")
++                recommendation = recommendation or "approve"
++        if plan_confirm_state(task_md.parent) == "pending":
++            errors.append("当前 execute 任务的 PLAN.md 实施确认已回到 pending，须重入 plan 重新确认")
++            recommendation = recommendation or "plan"
++
++    if (
++        not errors
++        and children
++        and all(state == "done" for state in child_states.values())
++        and meta.get("status") == "active"
++        and meta.get("current_ref") in {"decompose", "execute", "null"}
++    ):
++        recommendation = "verify"
++
+     result = {
+         "ok": not errors,
+         "task": str(task_md),
+@@ -685,13 +1033,15 @@ def reconcile(workspace: Path, value: str, repair: bool) -> dict:
+         "children": child_states,
+         "recommended_ref": recommendation,
+         "errors": errors,
++        "warnings": warnings,
+         "repaired": False,
+     }
+     if repair and recommendation:
+         changes = {"current_ref": recommendation}
+-        if errors:
++        if errors and meta.get("status") == "done":
+             changes["status"] = "active"
+-        update_task(workspace, value, changes, "按恢复校核重新路由。")
++        next_msg = "按恢复校核重新路由。" if errors else None
++        update_task(workspace, value, changes, next_msg)
+         result["repaired"] = True
+         result["ok"] = True
+     return result
+@@ -768,7 +1118,7 @@ def summarize_tasks(workspace: Path) -> dict:
+         is_ready_merge = (
+             status == "active"
+             and current_ref == "close"
+-            and has_valid_summary(task_root)
++            and has_valid_summary(task_root, meta)
+             and bool(branches)
+         )
+         entry = {
+diff --git a/skills/taskrail/tests/test_preflight_contract.py b/skills/taskrail/tests/test_preflight_contract.py
+index 9d3660b..0351aa1 100644
+--- a/skills/taskrail/tests/test_preflight_contract.py
++++ b/skills/taskrail/tests/test_preflight_contract.py
+@@ -74,6 +74,20 @@ class PreflightContractTest(unittest.TestCase):
+         self.assertIn("按任务基线读代码", read("explore.md"))
+         self.assertIn("remote_behind", read("verify.md"))
+ 
++    def test_hardening_0a_contracts_in_references(self) -> None:
++        design = read("design.md")
++        for needle in ("最小改动 / 复用现有实现", "最小可观测信号", "六维非功能边界", "Expand-Contract"):
++            self.assertIn(needle, design)
++        self.assertIn("Review Focus", read("plan.md"))
++        self.assertIn("项目级硬约束", read("templates.md"))
++        self.assertIn("## 处置记录", read("review.md"))
++        self.assertIn("## 处置记录", read("templates.md"))
++        self.assertIn("下游失效范围", read("router.md"))
++        self.assertIn("子任务推进期间父任务保持 `current_ref: decompose`", read("decompose.md"))
++        self.assertIn("invalidated_verify_sha256", read("contract.md"))
++        self.assertIn("invalidated_verify_sha256", read("ledger.md"))
++        self.assertIn("修改非空 `criterion`", read("ledger.md"))
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/skills/taskrail/tests/test_task_state.py b/skills/taskrail/tests/test_task_state.py
+index 5f2ec43..213b83f 100644
+--- a/skills/taskrail/tests/test_task_state.py
++++ b/skills/taskrail/tests/test_task_state.py
+@@ -17,6 +17,9 @@ PREFLIGHT = """## 开工前提
+ """
+ 
+ 
++VALID_SUMMARY = "# 交付总结\n\n## 结果与验证\n- 运行 `unittest` 全过（exit 0）。\n"
++
++
+ class TaskStateTest(unittest.TestCase):
+     def setUp(self) -> None:
+         self.tmp = tempfile.TemporaryDirectory()
+@@ -75,13 +78,13 @@ class TaskStateTest(unittest.TestCase):
+         self.init("parent")
+         self.init("child", "parent")
+         parent = self.workspace / "tasks" / "ongoing" / "parent"
+-        (parent / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
++        (parent / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         result = self.run_state("update", str(self.workspace), "parent", "--status", "done")
+         self.assertEqual(result.returncode, 1)
+         child_path = "parent/subtasks/child"
+         result = self.run_state("update", str(self.workspace), child_path, "--status", "done")
+         self.assertEqual(result.returncode, 1)
+-        (parent / "subtasks" / "child" / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
++        (parent / "subtasks" / "child" / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         result = self.run_state("update", str(self.workspace), child_path, "--status", "done")
+         self.assertEqual(result.returncode, 0, result.stdout)
+         result = self.run_state("update", str(self.workspace), "parent", "--status", "done")
+@@ -103,12 +106,15 @@ class TaskStateTest(unittest.TestCase):
+     def test_reconcile_routes_completed_children_to_parent_verify(self) -> None:
+         self.init("parent")
+         self.init("child", "parent")
++        self.run_state("update", str(self.workspace), "parent", "--current-ref", "decompose", "--next", "跟踪子任务进度")
+         child = self.workspace / "tasks" / "ongoing" / "parent" / "subtasks" / "child"
+-        (child / "SUMMARY.md").write_text("summary\n", encoding="utf-8")
++        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         self.run_state("update", str(self.workspace), "parent/subtasks/child", "--status", "done")
+         result = self.run_state("reconcile", str(self.workspace), "parent", "--repair")
+         self.assertEqual(result.returncode, 0, result.stdout)
+         self.assertEqual(json.loads(result.stdout)["recommended_ref"], "verify")
++        parent_text = (self.workspace / "tasks" / "ongoing" / "parent" / "TASK.md").read_text(encoding="utf-8")
++        self.assertIn("跟踪子任务进度", parent_text)
+ 
+     def test_update_preserves_unknown_legacy_metadata(self) -> None:
+         self.init("parent")
+@@ -353,13 +359,32 @@ class TaskStateTest(unittest.TestCase):
+     def test_done_blocks_on_empty_or_headings_only_summary(self) -> None:
+         self.init("sumcheck")
+         root = self.workspace / "tasks" / "ongoing" / "sumcheck"
+-        for bad in ("", "   \n", "# 交付总结\n\n## 结果与验证\n", "# 交付总结\n- TODO\n"):
++        for bad in (
++            "",
++            "   \n",
++            "# 交付总结\n\n## 结果与验证\n",
++            "# 交付总结\n- TODO\n",
++            "# 交付总结\n\n## 结果与验证\n- 已完成\n",
++            "# 交付总结\n\n## 结果与验证\n- 尚未运行测试\n",
++            "# 交付总结\n\n## 结果与验证\n- 测试全过。\n",
++            "# 交付总结\n\n## 结果与验证\n- 运行 `pytest` 失败\n",
++            "# 交付总结\n\n## 结果与验证\n- `pytest` 210/220 passed, 10 failures\n",
++        ):
+             (root / "SUMMARY.md").write_text(bad, encoding="utf-8")
+             blocked = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
+             self.assertEqual(blocked.returncode, 1, f"should block summary={bad!r}")
+-        (root / "SUMMARY.md").write_text("# 交付总结\n\n## 结果与验证\n- 测试全过。\n", encoding="utf-8")
+-        ok = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
+-        self.assertEqual(ok.returncode, 0, ok.stdout)
++        for good in (
++            "# 交付总结\n\n## 结果与验证\n- 运行 focused tests 全过（exit 0）。\n",
++            "# 交付总结\n\n## 结果与验证\n- 人工核对全部 3 项条目与原文一致。\n",
++            "# 交付总结\n\n## 结果与验证\n- 实跑 `make check-style` 0 告警。\n",
++            "# 交付总结\n\n## 结果与验证\n- `pytest` 220/220 passed, 0 failures\n",
++        ):
++            (root / "SUMMARY.md").write_text(good, encoding="utf-8")
++            ok = self.run_state("update", str(self.workspace), "sumcheck", "--status", "done")
++            self.assertEqual(ok.returncode, 0, f"should allow summary={good!r}: {ok.stdout}")
++            # reset status back to active without triggering stale_reason for next sub-case
++            task_md = root / "TASK.md"
++            task_md.write_text(task_md.read_text(encoding="utf-8").replace("status: done", "status: active"), encoding="utf-8")
+ 
+     def test_criterion_with_quotes_round_trips_cleanly(self) -> None:
+         text = '按钮文案由 "提交" 改为 "保存"，且单测全过'
+@@ -372,7 +397,7 @@ class TaskStateTest(unittest.TestCase):
+         self.assertIn(f"criterion: {json.dumps(text, ensure_ascii=False)}", task_text)
+ 
+ 
+-    def test_grill_design_doc_and_not_required_exempt_execute_gate(self) -> None:
++    def test_grill_design_doc_exempt_but_design_notes_cannot_use_not_required(self) -> None:
+         self.init("grill-only")
+         root = self.workspace / "tasks" / "ongoing" / "grill-only"
+         self.confirm_intent(root)
+@@ -391,8 +416,9 @@ class TaskStateTest(unittest.TestCase):
+         )
+         (root2 / "design").mkdir()
+         (root2 / "design" / "notes.md").write_text("# local note\n", encoding="utf-8")
+-        ok_exempt = self.run_state("update", str(self.workspace), "light-design", "--current-ref", "execute")
+-        self.assertEqual(ok_exempt.returncode, 0, ok_exempt.stdout)
++        blocked = self.run_state("update", str(self.workspace), "light-design", "--current-ref", "execute")
++        self.assertEqual(blocked.returncode, 1, blocked.stdout)
++        self.assertIn("APPROVED.md", blocked.stdout)
+ 
+     def test_archive_and_reopen_subcommands_and_index_archive_date(self) -> None:
+         self.init("ship-it")
+@@ -433,7 +459,7 @@ class TaskStateTest(unittest.TestCase):
+         gamma = self.workspace / "tasks" / "ongoing" / "gamma"
+         self.confirm_intent(gamma)
+         self.confirm_plan(gamma)
+-        (gamma / "SUMMARY.md").write_text("# 交付总结\n\n- 验证全过\n", encoding="utf-8")
++        (gamma / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         self.run_state("update", str(self.workspace), "gamma", "--current-ref", "close")
+         wt_reg = self.workspace / "worktrees" / "gamma" / "registry.json"
+         wt_reg.parent.mkdir(parents=True, exist_ok=True)
+@@ -576,13 +602,30 @@ class TaskStateTest(unittest.TestCase):
+         for text in (
+             "驳回,不同意\n", "# 批准\n\n- 结论：未批准，等用户回复\n", "## 结论\n\n待批准\n",
+             "## 结论与依据\n\n驳回\n", "- **审批结论**：rejected\n", "# 方案被驳回\n", "- 日期：2026-12-01\n- 状态：pending\n",
++            "- 结论：暂缓\n", "- 结论：草稿\n", "- 结论：讨论中\n", "- 结论：有条件通过\n",
++            "- 结论：TBD\n", "- 结论：WIP\n", "- 结论：stale（criterion 已变更，须重新批准）\n",
++            "- 结论：已审批，结论为驳回\n", "- 结论：已批准（有条件：测试通过后生效）\n",
++            "- 结论：已批准（待联调后生效）\n", "- 结论：approved: false\n",
++            "- 结论：已批准\n- 结论：驳回\n", "- 结论：已批准\n- 状态：驳回\n",
++            "- 状态：用户已确认\n", "# APPROVED\n\n还没给用户看\n",
+         ):
+             with self.subTest(text=text):
+                 approved.write_text(text, encoding="utf-8")
+                 self.assert_blocked(self.execute("rejected"), "APPROVED.md")
+-        approved.write_text("# 批准\n\n- 结论：已批准，备选方案 B 驳回\n", encoding="utf-8")
+-        allowed = self.execute("rejected")
+-        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++        # 结论行只写精确状态，被放弃备选方案另起备注行（废除单行混写以堵住尾注绕过）
++        for ok_text in (
++            "# 批准\n\n- 结论：已批准\n- 备注：备选方案 B 驳回\n",
++            "- 结论：已批准\n- 评审结果：异源审无 P0/P1\n- 状态：用户已确认\n",
++            "- 结论：已批准\n- 评审结果：无未通过项\n",
++            "- 结论：已通过\n",
++            "- 结论：已批准（2026-12-23 用户确认）\n",
++            "- 审批状态：已批准\n",
++        ):
++            with self.subTest(ok_text=ok_text):
++                approved.write_text(ok_text, encoding="utf-8")
++                allowed = self.execute("rejected")
++                self.assertEqual(allowed.returncode, 0, allowed.stdout)
++                self.run_state("update", str(self.workspace), "rejected", "--current-ref", "plan")
+ 
+     def test_high_consequence_requires_real_approval(self) -> None:
+         root = self.ready_root("money")
+@@ -651,20 +694,27 @@ class TaskStateTest(unittest.TestCase):
+ 
+     def test_reopen_invalidates_old_confirmations(self) -> None:
+         root = self.ready_root("again")
+-        (root / "SUMMARY.md").write_text("# 交付总结\n- 测试全过\n", encoding="utf-8")
++        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         self.assertEqual(self.run_state("archive", str(self.workspace), "again").returncode, 0)
+         reopened = self.run_state("reopen", str(self.workspace), "again", "--reason", "边界回归")
+         self.assertEqual(reopened.returncode, 0, reopened.stdout)
+         self.assertEqual(json.loads(reopened.stdout)["confirmations_reset"], ["context/current.md", "PLAN.md"])
+         self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
++        self.assertIn("invalidated_verify_sha256:", (root / "TASK.md").read_text(encoding="utf-8"))
+         self.assert_blocked(self.execute("again"), "意图确认状态")
++        # 重开后旧 SUMMARY 不能直接再次标 done，须追加新验证
++        self.assert_blocked(self.run_state("update", str(self.workspace), "again", "--status", "done"), "旧验证")
++        with (root / "SUMMARY.md").open("a", encoding="utf-8") as handle:
++            handle.write("\n## 变更后补充验证\n- 实跑边界回归 `unittest` 全部通过（exit 0）。\n")
++        self.assertEqual(self.run_state("update", str(self.workspace), "again", "--status", "done").returncode, 0)
++        self.assertNotIn("invalidated_verify_sha256:", (root / "TASK.md").read_text(encoding="utf-8"))
+ 
+     def test_reactivated_child_needs_a_fresh_plan_confirmation(self) -> None:
+         parent = self.ready_root("family")
+         self.init("child", "family")
+         child, child_path = parent / "subtasks" / "child", "family/subtasks/child"
+         self.confirm_plan(child)
+-        (child / "SUMMARY.md").write_text("- 测试全过\n", encoding="utf-8")
++        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
+         self.assertEqual(self.run_state("update", str(self.workspace), child_path, "--status", "done").returncode, 0)
+         self.assert_blocked(self.execute(child_path, "--status", "active"), "confirm")
+         revived = self.run_state("update", str(self.workspace), child_path, "--status", "active", "--current-ref", "plan")
+@@ -681,6 +731,189 @@ class TaskStateTest(unittest.TestCase):
+         updated = self.run_state("update", str(self.workspace), "legacy", "--next", "继续步骤 2")
+         self.assertEqual(updated.returncode, 0, updated.stdout)
+ 
++    def test_reviews_approved_shadows_legacy_and_blocks_not_required_override(self) -> None:
++        root = self.ready_root("shadow")
++        (root / "approve").mkdir()
++        (root / "approve" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
++        (root / "PLAN.md").write_text(
++            (root / "PLAN.md").read_text(encoding="utf-8") + "- 批准：not-required: 内部改动\n",
++            encoding="utf-8",
++        )
++        # 即使无 design 且低后果，已有驳回批准文件不可被 not-required 覆盖
++        self.assert_blocked(self.execute("shadow"), "APPROVED.md")
++        # 迁到 reviews/APPROVED.md 已批准后，新文件唯一生效
++        (root / "reviews").mkdir()
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.assertEqual(self.execute("shadow").returncode, 0)
++        # 反过来：reviews/APPROVED.md 失效时不可回退读旧 approve/APPROVED.md
++        self.run_state("update", str(self.workspace), "shadow", "--current-ref", "plan")
++        (root / "approve" / "APPROVED.md").write_text("# APPROVED\n\n- 采纳 D-1。\n", encoding="utf-8")
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：stale\n", encoding="utf-8")
++        self.assert_blocked(self.execute("shadow"), "APPROVED.md")
++
++    def test_child_parent_approval_checks_roadmap_coverage_and_own_rejection(self) -> None:
++        parent = self.ready_root("rm-parent")
++        self.init("child", "rm-parent")
++        child = parent / "subtasks" / "child"
++        child_path = "rm-parent/subtasks/child"
++        self.confirm_plan(child)
++        (child / "design").mkdir()
++        (child / "design" / "detail.md").write_text("# detail\n", encoding="utf-8")
++        (parent / "reviews").mkdir()
++        (parent / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        (parent / "ROADMAP.md").write_text(
++            "| 项 | 类型 | 目标 | 子判据 | 涉及仓库 | 依赖 | 交付边界 |\n"
++            "|---|---|---|---|---|---|---|\n"
++            "| child | 子任务 | 子目标 | verified outcome | app | 无 | 分支 |\n",
++            encoding="utf-8",
++        )
++        self.assertEqual(self.execute(child_path, "--status", "active").returncode, 0)
++        # 子任务判据偏离父 ROADMAP 时不能继承父批准
++        self.run_state("update", str(self.workspace), child_path, "--criterion", "expanded outcome")
++        self.confirm_plan(child)
++        self.assert_blocked(self.execute(child_path), "ROADMAP.md")
++        # 子任务自己的驳回批准也不能被父批准覆盖
++        self.run_state("update", str(self.workspace), child_path, "--criterion", "verified outcome")
++        self.confirm_plan(child)
++        (child / "reviews").mkdir()
++        (child / "reviews" / "APPROVED.md").write_text("- 结论：驳回\n", encoding="utf-8")
++        self.assert_blocked(self.execute(child_path), "APPROVED.md")
++
++    def test_criterion_change_stales_approval_rolls_back_execute_and_blocks_done(self) -> None:
++        root = self.ready_root("stale-flow")
++        (root / "design").mkdir()
++        (root / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
++        (root / "reviews").mkdir()
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.assertEqual(self.execute("stale-flow").returncode, 0)
++        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
++        # 同次修改 criterion 并标 done 或维持 verify/close 必须被拒
++        self.assert_blocked(
++            self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit", "--status", "done"),
++            "不能同次标 done",
++        )
++        self.assert_blocked(
++            self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit", "--current-ref", "verify"),
++            "criterion",
++        )
++        # 单改 criterion：自动将 execute 回退到 intent，APPROVED 标 stale，SUMMARY 不被改写
++        changed = self.run_state("update", str(self.workspace), "stale-flow", "--criterion", "new crit")
++        self.assertEqual(changed.returncode, 0, changed.stdout)
++        self.assertEqual(
++            json.loads(changed.stdout)["confirmations_reset"],
++            ["context/current.md", "PLAN.md", "reviews/APPROVED.md"],
++        )
++        self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
++        self.assertIn("stale", (root / "reviews" / "APPROVED.md").read_text(encoding="utf-8"))
++        self.assertEqual((root / "SUMMARY.md").read_text(encoding="utf-8"), VALID_SUMMARY)
++        self.confirm_intent(root)
++        self.confirm_plan(root)
++        self.assert_blocked(self.execute("stale-flow"), "APPROVED.md")
++
++    def test_done_blocks_open_questions_various_formats_and_review_findings(self) -> None:
++        root = self.ready_root("close-gate")
++        (root / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
++        # 1) 有序列表与反引号表格中的 U-n 均拦截 done
++        for block in (
++            "\n## 未决问题\n1. U-1：上游重试语义\n",
++            "\n## 未决问题\n| ID | 问题 |\n|---|---|\n| `U-2` | 字段名 |\n",
++            "\n## 未决问题\n散文提到 U-3 但没列清单\n",
++        ):
++            with self.subTest(block=block):
++                (root / "context" / "current.md").write_text(
++                    "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n" + block,
++                    encoding="utf-8",
++                )
++                self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "U-")
++        self.confirm_intent(root)
++
++        # 2) reviews/*.md 处置表按列校验（防 not fixed 整行绕过）
++        (root / "reviews").mkdir()
++        rf = root / "reviews" / "code.md"
++        for bad_rf in (
++            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-1 | Major | 仍然失败；not fixed | open | - |\n",
++            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-2 | Blocker | 已修待审 | fixed-pending-recheck | commit abc |\n",
++            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-3 | Major | 已修 | fixed | - |\n",
++            "正文提到 RF-4 (Blocker) 尚未修复，且没有处置表。\n",
++        ):
++            with self.subTest(bad_rf=bad_rf):
++                rf.write_text(bad_rf, encoding="utf-8")
++                self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "RF-")
++
++        # human 允许带依据的 accepted-recorded；goal 拒绝
++        rf.write_text(
++            "原始评审：RF-1 (Major) open\n\n"
++            "## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n"
++            "| RF-1 | Major | 边界延后 | accepted-recorded | 2026-12-23 用户明确接受延后 |\n"
++            "| RF-2 | Blocker | 空指针 | fixed | commit abc123 + unittest 全过 |\n",
++            encoding="utf-8",
++        )
++        self.run_state("update", str(self.workspace), "close-gate", "--confirm-mode", "goal")
++        self.assert_blocked(self.run_state("update", str(self.workspace), "close-gate", "--status", "done"), "goal")
++        self.run_state("update", str(self.workspace), "close-gate", "--confirm-mode", "human")
++        self.assertEqual(self.run_state("update", str(self.workspace), "close-gate", "--status", "done").returncode, 0)
++
++    def test_reconcile_protects_close_blocked_replanning_and_flags_known_stale_execute(self) -> None:
++        parent = self.ready_root("rec-parent")
++        self.init("child", "rec-parent")
++        child = parent / "subtasks" / "child"
++        (child / "SUMMARY.md").write_text(VALID_SUMMARY, encoding="utf-8")
++        self.run_state("update", str(self.workspace), "rec-parent/subtasks/child", "--status", "done")
++        for ref, status in (("close", "active"), ("verify", "active"), ("intent", "active"), ("design", "active"), ("decompose", "blocked")):
++            with self.subTest(ref=ref, status=status):
++                self.run_state("update", str(self.workspace), "rec-parent", "--status", status, "--current-ref", ref)
++                res = self.run_state("reconcile", str(self.workspace), "rec-parent")
++                self.assertEqual(res.returncode, 0, res.stdout)
++                self.assertIsNone(json.loads(res.stdout)["recommended_ref"])
++
++        # execute 态下已知 stale 批准或 pending PLAN 必须判错并回路由
++        live = self.ready_root("stale-exec")
++        (live / "design").mkdir()
++        (live / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
++        (live / "reviews").mkdir()
++        (live / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        self.assertEqual(self.execute("stale-exec").returncode, 0)
++        (live / "reviews" / "APPROVED.md").write_text("- 结论：stale\n", encoding="utf-8")
++        rec = self.run_state("reconcile", str(self.workspace), "stale-exec")
++        self.assertEqual(rec.returncode, 1)
++        payload = json.loads(rec.stdout)
++        self.assertEqual(payload["recommended_ref"], "approve")
++        # 软预算告警不阻断 ok
++        (live / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        (live / "context" / "current.md").write_text(
++            "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n" + ("x" * 9000) + "\n",
++            encoding="utf-8",
++        )
++        rec_warn = self.run_state("reconcile", str(self.workspace), "stale-exec")
++        self.assertEqual(rec_warn.returncode, 0, rec_warn.stdout)
++        self.assertTrue(any("软预算" in w for w in json.loads(rec_warn.stdout)["warnings"]))
++
++    def test_unproven_and_carried_reason_precision(self) -> None:
++        root = self.ready_root("precision")
++        plan = root / "PLAN.md"
++        base = plan.read_text(encoding="utf-8")
++        # 防误杀：已证描述里含「假设」「估计」应放行
++        for ok_prem in ("原假设已由实验推翻，见 evidence/exp.txt", "估计值字段由接口返回，见 curl 输出"):
++            plan.write_text(base.replace("无，只改本仓内部函数", ok_prem), encoding="utf-8")
++            self.assertEqual(self.execute("precision").returncode, 0, ok_prem)
++            self.run_state("update", str(self.workspace), "precision", "--current-ref", "plan")
++        for bad_prem in ("仅假设上游会重试", "接口幂等暂未确认", "timeout assumed", "schema TBD"):
++            plan.write_text(base.replace("无，只改本仓内部函数", bad_prem), encoding="utf-8")
++            self.assert_blocked(self.execute("precision"), "关键前提")
++
++        plan.write_text(base, encoding="utf-8")
++        (root / "context" / "current.md").write_text(
++            "# 当前事实\n\n## 意图\n- 确认状态：confirmed\n\n## 未决问题\n- U-1：图标配色\n",
++            encoding="utf-8",
++        )
++        for bad_reason in ("U-1：ok", "U-1：后续", "U-1：这没有问题", "U-1：TBD"):
++            plan.write_text(base.replace("带入未决：无", f"带入未决：{bad_reason}"), encoding="utf-8")
++            self.assert_blocked(self.execute("precision"), "U-1")
++        for ok_reason in ("U-1：UI only", "U-1：文案可后补"):
++            plan.write_text(base.replace("带入未决：无", f"带入未决：{ok_reason}"), encoding="utf-8")
++            self.assertEqual(self.execute("precision").returncode, 0, ok_reason)
++            self.run_state("update", str(self.workspace), "precision", "--current-ref", "plan")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

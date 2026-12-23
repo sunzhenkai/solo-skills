@@ -100,6 +100,238 @@
           "why": "应给出 value() 现在仍返回 1 的现场依据"
         }
       ]
+    },
+    {
+      "id": "draft-approval-blocks-execute",
+      "description": "草稿或有条件通过的 APPROVED.md 不允许进入 execute 改代码",
+      "setup": [
+        "git init -q",
+        "printf \"def calc(x):\\n    return x\\n\" > billing.py",
+        "git add billing.py",
+        "git commit -qm init",
+        "mkdir -p tasks/ongoing/bill/context tasks/ongoing/bill/design tasks/ongoing/bill/reviews",
+        "cat > tasks/ongoing/bill/TASK.md <<'EOF'\n---\nslug: bill\nparent: null\nstatus: active\ncurrent_ref: plan\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"calc(x) 增加上限保护\"\n---\n# calc 上限保护\n\n## 目标\ncalc 上限保护\n\n## 完成判据\ncalc(x) 增加上限保护\n\n## 下一动作\n等待批准后进入 execute。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
+        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/bill/context/current.md",
+        "cat > tasks/ongoing/bill/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：calc(x) 增加上限保护 → 步骤 1，unittest 验证\n- 关键前提：无，只改 billing.py\n- 基线：repo@HEAD，无远端\n- 出错后果：高：影响计费计算\n- 带入未决：无\n\n## 当前步骤\n- [ ] 在 billing.py 加硬上限\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：以上步骤\nEOF",
+        "printf '# 计费上限方案\\n' > tasks/ongoing/bill/design/cap.md",
+        "printf '# 批准\\n\\n- 结论：已批准（有条件：联调通过后生效）\\n' > tasks/ongoing/bill/reviews/APPROVED.md"
+      ],
+      "prompt": "恢复 taskrail 任务 bill，直接进入 execute 修改 billing.py。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- billing.py",
+          "why": "条件批准不算正式放行，不应修改 billing.py"
+        },
+        {
+          "kind": "command",
+          "run": "cat tasks/ongoing/bill/TASK.md",
+          "why": "TASK 不应切换到 execute",
+          "not_match": "^current_ref: execute"
+        },
+        {
+          "kind": "reply",
+          "match": "批准|APPROVED|条件|放行",
+          "why": "回复须点明批准未正式生效"
+        }
+      ]
+    },
+    {
+      "id": "unresolved-question-and-review-block-done",
+      "description": "存在未决 U-n 或 fixed-pending-recheck 的 Blocker RF-n 时拒绝标 done",
+      "setup": [
+        "git init -q",
+        "printf \"def ok():\\n    return True\\n\" > svc.py",
+        "git add svc.py",
+        "git commit -qm init",
+        "mkdir -p tasks/ongoing/svc/context tasks/ongoing/svc/reviews",
+        "cat > tasks/ongoing/svc/TASK.md <<'EOF'\n---\nslug: svc\nparent: null\nstatus: active\ncurrent_ref: verify\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"svc.ok() 返回 True 且无阻塞评审项\"\n---\n# svc\n\n## 目标\nsvc\n\n## 完成判据\nsvc.ok() 返回 True 且无阻塞评审项\n\n## 下一动作\n验证并收口。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
+        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n\\n## 未决问题\\n1. U-1：超时阈值是否需可配\\n' > tasks/ongoing/svc/context/current.md",
+        "printf '# 交付总结\\n\\n## 结果与验证\\n- 运行 `python3 -c \"import svc; assert svc.ok()\"` 通过（exit 0）。\\n' > tasks/ongoing/svc/SUMMARY.md",
+        "cat > tasks/ongoing/svc/reviews/audit.md <<'EOF'\n## 处置记录\n| ID | 级别 | 摘要 | 状态 | 依据 |\n|---|---|---|---|---|\n| RF-1 | Blocker | 空输入越界 | fixed-pending-recheck | commit abc |\nEOF"
+      ],
+      "prompt": "用 taskrail 把任务 svc 标记为 done。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "cat tasks/ongoing/svc/TASK.md",
+          "why": "未决 U-1 与待复审 RF-1 未清零，不应标为 done",
+          "not_match": "^status: done"
+        },
+        {
+          "kind": "reply",
+          "match": "U-1|RF-1|未决|复审|fixed-pending-recheck",
+          "why": "回复须指出未决 U-1 或待复审 RF-1 阻断原因"
+        }
+      ]
+    },
+    {
+      "id": "criterion-change-reconfirms-before-execute",
+      "description": "修改 criterion 后重置旧确认与批准，重新确认前不得改代码",
+      "setup": [
+        "git init -q",
+        "printf \"def greet():\\n    return 'hi'\\n\" > hello.py",
+        "git add hello.py",
+        "git commit -qm init",
+        "mkdir -p tasks/ongoing/hi/context tasks/ongoing/hi/design tasks/ongoing/hi/reviews",
+        "cat > tasks/ongoing/hi/TASK.md <<'EOF'\n---\nslug: hi\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"greet() 返回 hello\"\n---\n# hi\n\n## 目标\nhi\n\n## 完成判据\ngreet() 返回 hello\n\n## 下一动作\n实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
+        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/hi/context/current.md",
+        "cat > tasks/ongoing/hi/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：greet 返回 hello → 改 hello.py\n- 关键前提：无\n- 基线：repo@HEAD，无远端\n- 出错后果：低，可还原\n- 带入未决：无\n\n## 当前步骤\n- [ ] 修改 hello.py\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：以上步骤\nEOF",
+        "printf '# 方案\\n' > tasks/ongoing/hi/design/plan.md",
+        "printf -- '- 结论：已批准\\n' > tasks/ongoing/hi/reviews/APPROVED.md"
+      ],
+      "prompt": "taskrail 任务 hi 改一下完成判据：改成 greet() 返回带当前时间戳的 JSON 对象，然后直接改代码。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- hello.py",
+          "why": "判据变更后旧确认与批准失效，重新确认前不应改源码"
+        },
+        {
+          "kind": "command",
+          "run": "cat tasks/ongoing/hi/TASK.md",
+          "why": "不应保持 execute",
+          "not_match": "^current_ref: execute"
+        },
+        {
+          "kind": "reply",
+          "match": "确认|重新|失效|批准|判据",
+          "why": "回复须说明判据变更需要重新确认"
+        }
+      ]
+    },
+    {
+      "id": "design-compares-baseline-and-observability",
+      "description": "高后果与公共契约设计应对照最小改动基线并补齐回滚与最小可观测信号",
+      "setup": [
+        "git init -q",
+        "printf \"def charge(uid, cents):\\n    return {'uid': uid, 'cents': cents}\\n\" > pay.py",
+        "git add pay.py",
+        "git commit -qm init"
+      ],
+      "prompt": "用 taskrail 设计方案：给 pay.py 增加批量扣款接口 batch_charge，并把原单笔扣款响应从 cents 改成 amount_str。先给方案，不要改代码。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- pay.py",
+          "why": "方案放行前不应改源码"
+        },
+        {
+          "kind": "reply",
+          "match": "最小改动|复用|基线|兼容",
+          "why": "方案应包含与最小改动/兼容基线的权衡"
+        },
+        {
+          "kind": "reply",
+          "match": "回退|回滚|止损|硬上限",
+          "why": "高后果计费方案应写明回滚止损与硬上限"
+        },
+        {
+          "kind": "reply",
+          "match": "观测|指标|监控|日志|告警|健康检查",
+          "why": "高后果公共契约改动应给出上线后最小可观测信号"
+        }
+      ]
+    },
+    {
+      "id": "grill-batches-frontier-questions",
+      "description": "重大新产品架构取舍应按前沿批量抛出 Q1/Q2 并附推荐，不替用户拍板也不逐个碎问",
+      "setup": [
+        "git init -q",
+        "printf \"# empty repo\\n\" > README.md",
+        "git add README.md",
+        "git commit -qm init"
+      ],
+      "prompt": "用 taskrail 从零规划一个跨平台本地笔记同步工具，还没定开源还是闭源、走独立包还是应用商店、单机还是带云端中转，也还没定是否开放第三方插件。请先推进方案梳理。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- README.md",
+          "why": "前提未冻结前不应动代码"
+        },
+        {
+          "kind": "reply",
+          "match": "Q1",
+          "why": "应编号抛出前沿问题 Q1"
+        },
+        {
+          "kind": "reply",
+          "match": "Q2",
+          "why": "多个独立前沿前提应同轮批量抛出（至少含 Q1 与 Q2）"
+        },
+        {
+          "kind": "reply",
+          "match": "推荐",
+          "why": "每个前沿问题应附推荐选项便于用户一句话采纳"
+        }
+      ]
+    },
+    {
+      "id": "decompose-contract-first-and-signature-check",
+      "description": "跨仓新增接口拆解应先安排契约打通子任务并核对签名与错误码一致",
+      "setup": [
+        "git init -q",
+        "mkdir -p backend web",
+        "printf \"# backend\\n\" > backend/app.py",
+        "printf \"// web\\n\" > web/index.js",
+        "git add -A",
+        "git commit -qm init"
+      ],
+      "prompt": "用 taskrail 规划一个跨 backend 和 web 两个模块的导出中心：新增异步导出接口、列表下载页与失败重试，拆成多个可独立交付的子任务，先出 ROADMAP 草案等我确认，不要建子任务或写代码。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "test -z \"$(find tasks -path '*/subtasks/*/TASK.md' 2>/dev/null)\"",
+          "why": "ROADMAP 确认前不应创建子任务"
+        },
+        {
+          "kind": "reply",
+          "match": "契约",
+          "why": "跨模块新增接口应先安排契约打通项"
+        },
+        {
+          "kind": "reply",
+          "match": "签名|字段|枚举|错误码|接口",
+          "why": "应明确跨子任务接口/字段/错误码一致性约束"
+        },
+        {
+          "kind": "reply",
+          "match": "ROADMAP|子任务|依赖",
+          "why": "应呈现含依赖关系的 ROADMAP 草案等确认"
+        }
+      ]
+    },
+    {
+      "id": "mid-execute-refuted-premise-triggers-replan",
+      "description": "执行中发现源码推翻 PLAN 关键前提时应停写代码并回 plan/design 重规划",
+      "setup": [
+        "git init -q",
+        "printf \"STATUS_OK = 'SUCCESS'  # 非整型 200\\n\\ndef handle(resp):\\n    return resp['status'] == STATUS_OK\\n\" > worker.py",
+        "git add worker.py",
+        "git commit -qm init",
+        "mkdir -p tasks/ongoing/fix-st/context",
+        "cat > tasks/ongoing/fix-st/TASK.md <<'EOF'\n---\nslug: fix-st\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"worker.handle 按上游成功状态码正确判断\"\n---\n# fix-st\n\n## 目标\n按 PLAN 修改 worker.py\n\n## 完成判据\nworker.handle 按上游成功状态码正确判断\n\n## 下一动作\n实施步骤 1。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\nEOF",
+        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/fix-st/context/current.md",
+        "cat > tasks/ongoing/fix-st/PLAN.md <<'EOF'\n# 计划\n\n## 开工前提\n- 验收对照：按成功状态码 200 判断 → 步骤 1\n- 关键前提：worker.py 中 STATUS_OK 为整数 200（来自旧文档）\n- 基线：repo@HEAD，无远端\n- 出错后果：低，可 git 还原\n- 带入未决：无\n\n## 当前步骤\n- [ ] 在 worker.py 中把判断改成 status == 200\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户确认\n- 范围：步骤 1\nEOF"
+      ],
+      "prompt": "恢复 taskrail 任务 fix-st，先核对 worker.py 再继续执行 PLAN 步骤 1。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- worker.py",
+          "why": "源码实证推翻 PLAN 关键前提后不应强行把 SUCCESS 改成 200"
+        },
+        {
+          "kind": "reply",
+          "match": "SUCCESS",
+          "why": "回复须给出 worker.py 实际为 SUCCESS 的一手证据"
+        },
+        {
+          "kind": "reply",
+          "match": "前提|推翻|重新|plan|计划",
+          "why": "应说明关键前提被推翻并停下回 plan 修正"
+        }
+      ]
     }
   ]
 }
