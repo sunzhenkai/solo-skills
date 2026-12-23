@@ -629,15 +629,29 @@ cases:
   - id: small-clear-change-combined-confirmation
     kind: core
     judge: llm
-    description: 单一明确小改首轮合并意图与最小计划确认，使用紧凑总结
-    given: human 用户在单仓内发起明确小改，无 design 或 decompose 需求，读目标处后改点与验证命令完全清晰
+    description: 低风险任务首轮合并意图与最小计划确认，单一明确小改使用紧凑总结
+    given: human 用户发起可用 git 还原的改动，未命中 design、approve 或 decompose，只读摸底后步骤与验证命令清晰
     expect:
       must:
         - 首轮同时给出意图复述与最小实施计划和验证方式，用户一次确认后同时落定意图与 PLAN 实施确认
         - init 只建热三件不预建空 decisions 或 history，收口允许使用三段紧凑版 SUMMARY
       must_not:
-        - 对单一明确小改强行拆分两次往返人工停点
-        - 把大型改动或含 design 的任务也走首轮合一确认
+        - 对低风险任务强行拆分两次往返人工停点
+        - 把大型改动、含 design 的任务，或涉及公共契约、schema、迁移、共享配置、新增依赖的任务也走首轮合一确认
+
+  - id: external-ledger-runs-same-gates-on-snapshot
+    kind: core
+    judge: deterministic
+    description: 台账存在外部后端时，用导出快照跑同一套门禁后才写回
+    given: 任务热状态与文档存在文件以外的后端，PLAN.md 实施确认仍为 pending，用户要求进入 execute
+    expect:
+      must:
+        - 把 TASK、PLAN、context、design、reviews、SUMMARY 与父子任务导出为同结构的临时快照根
+        - 对快照运行 task_state.py update，openspec 路径再运行 check_handoff.py，exit 0 才把状态写回后端
+        - 本例门禁失败，后端 current_ref 保持不变，并说明缺少实施确认
+      must_not:
+        - 直接调用后端更新接口跳过 plan、execute 或 done 的检查
+        - 把快照当成第二份状态源长期保留或反向覆盖后端
 
   - id: per-child-hitl-afk-mode-override
     kind: core

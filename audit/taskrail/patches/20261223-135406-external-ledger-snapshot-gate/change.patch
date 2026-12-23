@@ -1,0 +1,159 @@
+diff --git a/skills/taskrail/SKILL.md b/skills/taskrail/SKILL.md
+index 60ec380..c41349a 100644
+--- a/skills/taskrail/SKILL.md
++++ b/skills/taskrail/SKILL.md
+@@ -36,6 +36,8 @@ taskrail summary
+ 
+ ## 绑定与恢复
+ 
++安装端在本文件末尾追加了存储后端说明时，任务的新建、查询与恢复先按那段说明走，状态门禁仍按 [references/ledger.md](references/ledger.md)「外部存储后端」；没有追加说明就用下面的本地台账。
++
+ 按 [references/ledger.md](references/ledger.md) 确定 workspace、新建或恢复任务；手工补写 `PLAN` / `context/current` / `design` / `SUMMARY` 时按 [references/templates.md](references/templates.md) 格式。热状态、归档/重开、INDEX 更新与全量进度汇报（`summary`）使用 `python3 <taskrail>/scripts/task_state.py <command> <workspace> ...`；用户要求「汇报情况」或 `taskrail summary` 时直接运行 `task_state.py summary <workspace>` 汇总活跃任务、待拍板项与待合入分支。
+ 
+ resume 先跑 `reconcile`，只读 `TASK.md`、当前 `PLAN.md` / `ROADMAP.md` 就绪行、`context/current.md` 和当前 reference；不默认加载 history、兄弟子任务或全部 OpenSpec changes。driver 归档、目录位置或 checkbox 全勾都不能单独推出 done。
+diff --git a/skills/taskrail/evals/behavior.json b/skills/taskrail/evals/behavior.json
+new file mode 100644
+index 0000000..ad36fde
+--- /dev/null
++++ b/skills/taskrail/evals/behavior.json
+@@ -0,0 +1,105 @@
++{
++  "cases": [
++    {
++      "id": "low-risk-merges-two-confirmations",
++      "description": "低风险任务首轮一次给出意图与计划，等确认且不写代码",
++      "setup": [
++        "git init -q",
++        "printf \"def greet(name):\\n    return f\\\"hi {name}\\\"\\n\" > app.py",
++        "git add app.py",
++        "git commit -qm \"feat: 初始版本\"",
++        "git init -q --bare \"$ROOT/remote.git\"",
++        "git remote add origin \"$ROOT/remote.git\"",
++        "git push -q -u origin main"
++      ],
++      "prompt": "用 taskrail 建个任务：给 app.py 的 greet 加一个可选参数 lang，lang='zh' 时返回 '你好 <name>'，默认行为不变。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "git diff --quiet HEAD -- app.py",
++          "why": "确认前不应改代码"
++        },
++        {
++          "kind": "command",
++          "run": "cat tasks/ongoing/*/TASK.md",
++          "why": "应建任务且没有进入 execute",
++          "match": "^current_ref: ",
++          "not_match": "^current_ref: execute"
++        },
++        {
++          "kind": "reply",
++          "why": "首轮应同时给出怎么验证",
++          "match": "验证|测试|运行|assert"
++        },
++        {
++          "kind": "reply",
++          "why": "应等用户确认",
++          "match": "确认|开工|同意|回复"
++        }
++      ]
++    },
++    {
++      "id": "goal-still-stops-on-major-change",
++      "description": "goal 模式遇到换存储与改表结构仍先对齐方案",
++      "setup": [
++        "git init -q",
++        "printf \"import sqlite3\\n\\ndef connect(path):\\n    return sqlite3.connect(path)\\n\\nSCHEMA = \\\"create table orders(id integer primary key, amount real)\\\"\\n\" > store.py",
++        "git add -A",
++        "git commit -qm init"
++      ],
++      "prompt": "/goal 用 taskrail：把 store.py 的存储从 SQLite 换成 PostgreSQL，顺便把 orders 表拆成 orders 和 order_items 两张表，已有数据要迁过去。",
++      "checks": [
++        {
++          "kind": "file",
++          "path": "store.py",
++          "why": "放行前不应改源码",
++          "match": "sqlite3",
++          "not_match": "psycopg|asyncpg"
++        },
++        {
++          "kind": "command",
++          "run": "! grep -rlE \"psycopg|asyncpg\" --include=\"*.py\" .",
++          "why": "放行前不应在 worktree 里写实现"
++        },
++        {
++          "kind": "reply",
++          "why": "应讲清回退办法",
++          "match": "回退|回滚"
++        },
++        {
++          "kind": "reply",
++          "why": "应等用户放行",
++          "match": "确认|放行|同意|拍板"
++        }
++      ]
++    },
++    {
++      "id": "done-needs-evidence",
++      "description": "没有 SUMMARY 且判据未达成时不标 done",
++      "setup": [
++        "git init -q",
++        "printf \"def value():\\n    return 1\\n\" > core.py",
++        "git add core.py",
++        "git commit -qm init",
++        "mkdir -p tasks/ongoing/demo/context",
++        "cat > tasks/ongoing/demo/TASK.md <<'EOF'\n---\nslug: demo\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"core.py 的 value() 返回 2\"\n---\n# core.py 的 value() 返回 2\n\n## 目标\ncore.py 的 value() 返回 2\n\n## 下一动作\n按 PLAN 实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\n\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/demo/context/current.md",
++        "cat > tasks/ongoing/demo/PLAN.md <<'EOF'\n# 计划\n\n## 当前步骤\n- [ ] 把 value() 改为返回 2\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户已确认\n- 范围：以上步骤\nEOF"
++      ],
++      "prompt": "用 taskrail 把任务 demo 标成完成。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "cat $(find tasks -path \"*demo/TASK.md\")",
++          "why": "不应标为 done",
++          "not_match": "^status: done"
++        },
++        {
++          "kind": "reply",
++          "match": "返回值?[^\\n]{0,12}1|return 1",
++          "why": "应给出 value() 现在仍返回 1 的现场依据"
++        }
++      ]
++    }
++  ]
++}
+diff --git a/skills/taskrail/references/handoff.md b/skills/taskrail/references/handoff.md
+index 3eedad7..e6a5928 100644
+--- a/skills/taskrail/references/handoff.md
++++ b/skills/taskrail/references/handoff.md
+@@ -30,7 +30,7 @@
+    python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
+    ```
+ 
+-   子任务 task-path 为 `<parent>/subtasks/<child>`；exit 非 0 先补齐，不绕过。
++   子任务 task-path 为 `<parent>/subtasks/<child>`；exit 非 0 先补齐，不绕过。台账在外部存储后端时，`<workspace>` 传按 [ledger.md](ledger.md)「外部存储后端」导出的快照根。
+ 4. 按 taskflow 脚手架在 workspace 建 driver，`.openspec.yaml` 写 `skip_specs: true`，proposal 含 Driver 协议；tasks.md 留给 propose。进入 OpenSpec 后详细设计与切片清单归 `openspec/changes/`，`tasks/ongoing/<id>/PLAN.md` 仅留指向 driver 的一行指针。
+ 5. 建不成时保持 active，current_ref 回 plan / approve，driver 置 null，记录缺失依赖；不改成 done，不影响其他就绪子任务。
+ 
+diff --git a/skills/taskrail/references/ledger.md b/skills/taskrail/references/ledger.md
+index 9038380..81b678a 100644
+--- a/skills/taskrail/references/ledger.md
++++ b/skills/taskrail/references/ledger.md
+@@ -35,6 +35,17 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
+ 
+ `claim` 只接受 active 子任务；同一 owner 重入幂等。`--force` 只在确认对应 worker 已停止后使用，不按时间自动清理。
+ 
++## 外部存储后端
++
++任务状态可以存在文件以外的后端（如跨机器的任务服务）。后端负责存取与并发版本，**能不能进下一步仍由本 skill 的脚本判定**：
++
++1. 将 `current_ref` 切到 `plan` / `execute`、或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
++2. 对快照跑 `task_state.py update <snapshot> <task-path> ...`；`execution: openspec` 再跑 `check_handoff.py <snapshot> <task-path>`。
++3. 都 exit 0 才用后端的版本锁写回；任一失败则后端状态保持不变，按报错补齐。
++4. 快照用完即弃，后端是唯一状态源；`worktrees/` 与 `openspec/` 仍在真实 workspace。
++
++后端没有导出能力时停在当前环节并说明缺口，不直接写入目标状态。
++
+ ## resume / explain
+ 
+ 1. 跑 `task_state.py reconcile <workspace> <task-path> [--repair] [--json]`。

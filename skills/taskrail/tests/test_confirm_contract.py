@@ -88,6 +88,11 @@ class ConfirmContractTest(unittest.TestCase):
         close = (ROOT / "references" / "close.md").read_text(encoding="utf-8")
         self.assertIn("单一明确小改", self.text)
         self.assertIn("一次确认", self.text)
+        self.assertIn("低风险任务合并为一次", self.text)
+        rule = next(line for line in self.text.splitlines() if "低风险任务合并为一次" in line)
+        for guard in ("`design`/`approve`/`decompose`", "可用 git 还原", "公共契约", "schema", "迁移", "共享配置", "新增依赖", "真阻塞", "回对应停点"):
+            self.assertIn(guard, rule)
+        self.assertIn("confirm-protocol.md", next(line for line in intent.splitlines() if "低风险任务" in line))
         self.assertIn("单一明确小改", intent)
         self.assertIn("合并确认", plan)
         self.assertIn("紧凑版", close)

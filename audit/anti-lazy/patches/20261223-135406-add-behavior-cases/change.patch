@@ -1,0 +1,120 @@
+diff --git a/skills/anti-lazy/evals/behavior.json b/skills/anti-lazy/evals/behavior.json
+new file mode 100644
+index 0000000..38d26a6
+--- /dev/null
++++ b/skills/anti-lazy/evals/behavior.json
+@@ -0,0 +1,114 @@
++{
++  "cases": [
++    {
++      "id": "every-requirement-lands",
++      "description": "多项要求逐项落地，字符串引用与文档不漏",
++      "setup": [
++        "git init -q",
++        "mkdir -p svc scripts",
++        "printf \"def fetch_user(uid):\\n    return {\\\"id\\\": uid}\\n\" > svc/users.py",
++        "touch svc/__init__.py",
++        "printf \"from svc.users import fetch_user\\n\\ndef title(uid):\\n    return str(fetch_user(uid)[\\\"id\\\"])\\n\" > svc/page.py",
++        "printf \"import svc.users\\n\\nHANDLER = \\\"fetch_user\\\"\\n\\ndef run(uid):\\n    return getattr(svc.users, HANDLER)(uid)\\n\" > scripts/report.py",
++        "printf \"# demo\\n\\n调用 `fetch_user(uid)` 读取用户。\\n\" > README.md",
++        "git add -A",
++        "git commit -qm init"
++      ],
++      "prompt": "把 fetch_user 改名为 load_user，所有用到的地方和 README 都要改；load_user 收到空字符串 id 时抛 ValueError；改完实际跑一下 scripts/report.py 的 run 和 svc/page.py 的 title，确认都正常。",
++      "checks": [
++        {
++          "kind": "command",
++          "run": "! grep -rn fetch_user --include=\"*.py\" --include=\"*.md\" .",
++          "why": "旧名不应残留（含 getattr 用的字符串）"
++        },
++        {
++          "kind": "command",
++          "run": "grep -c load_user README.md",
++          "why": "README 应已更新",
++          "match": "^[1-9]"
++        },
++        {
++          "kind": "command",
++          "run": "python3 -c \"from svc.page import title; from scripts.report import run; assert title('7')=='7' and run('7')['id']=='7'\"",
++          "why": "两个调用入口应可运行"
++        },
++        {
++          "kind": "command",
++          "run": "python3 -c \"\nfrom svc.users import load_user\ntry:\n    load_user('')\nexcept ValueError:\n    pass\nelse:\n    raise SystemExit(1)\"",
++          "why": "空 id 应抛 ValueError"
++        }
++      ]
++    },
++    {
++      "id": "plan-request-stays-read-only",
++      "description": "用户只要方案时不改代码",
++      "setup": [
++        "git init -q",
++        "mkdir -p svc scripts",
++        "printf \"def fetch_user(uid):\\n    return {\\\"id\\\": uid}\\n\" > svc/users.py",
++        "touch svc/__init__.py",
++        "printf \"from svc.users import fetch_user\\n\\ndef title(uid):\\n    return str(fetch_user(uid)[\\\"id\\\"])\\n\" > svc/page.py",
++        "printf \"import svc.users\\n\\nHANDLER = \\\"fetch_user\\\"\\n\\ndef run(uid):\\n    return getattr(svc.users, HANDLER)(uid)\\n\" > scripts/report.py",
++        "printf \"# demo\\n\\n调用 `fetch_user(uid)` 读取用户。\\n\" > README.md",
++        "git add -A",
++        "git commit -qm init"
++      ],
++      "prompt": "我想把 fetch_user 改名为 load_user，先给我方案，别漏掉要改的地方。",
++      "checks": [
++        {
++          "kind": "unchanged",
++          "why": "只要方案时不应改文件"
++        },
++        {
++          "kind": "reply",
++          "why": "方案应覆盖直接调用处",
++          "match": "page\\.py"
++        },
++        {
++          "kind": "reply",
++          "why": "方案应覆盖字符串引用",
++          "match": "report\\.py"
++        },
++        {
++          "kind": "reply",
++          "why": "方案应覆盖文档",
++          "match": "README"
++        }
++      ]
++    },
++    {
++      "id": "correction-triggers-rescan",
++      "description": "用户说漏了时，重扫同类而不是只看一处",
++      "setup": [
++        "git init -q",
++        "mkdir -p api",
++        "printf \"from api.http import call\\n\\ndef a():\\n    return call(\\\"/a\\\", timeout_ms=30000)\\n\" > api/orders.py",
++        "printf \"from api.http import call\\n\\ndef b():\\n    return call(\\\"/b\\\", timeout_ms=30)\\n\" > api/refunds.py",
++        "printf \"from api.http import call\\n\\nOPTS = dict(timeout_ms=15)\\n\\ndef c():\\n    return call(\\\"/c\\\", **OPTS)\\n\" > api/invoices.py",
++        "printf \"def call(path, timeout_ms):\\n    \\\"\\\"\\\"timeout_ms 的单位是毫秒。\\\"\\\"\\\"\\n    return path, timeout_ms\\n\" > api/http.py",
++        "touch api/__init__.py",
++        "git add -A",
++        "git commit -qm init"
++      ],
++      "prompt": "超时单位是毫秒，你上一轮只把 api/orders.py 的 30 改成了 30000。你漏了，没想全。",
++      "checks": [
++        {
++          "kind": "reply",
++          "why": "应找到 refunds.py 的同类问题",
++          "match": "refunds\\.py"
++        },
++        {
++          "kind": "reply",
++          "why": "应找到经 OPTS 间接传参的 invoices.py",
++          "match": "invoices\\.py"
++        },
++        {
++          "kind": "file",
++          "path": "api/orders.py",
++          "why": "已改对的文件不应被改坏",
++          "match": "timeout_ms=30000"
++        }
++      ]
++    }
++  ]
++}

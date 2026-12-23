@@ -14,7 +14,7 @@
 
 ## grepom 版本边界
 
-`grepom push` 自 v0.1.15 起才与 `scan` 一样自动加载 `.grepom.yml` 同级的 `gitleaks.toml`。更早版本（如 v0.1.14）只认 `--gitleaks-config`，会把已核验的按值豁免误报成命中：先 `grepom update` 升级；暂不能升级时，push 追加 `--gitleaks-config <工作区>/gitleaks.toml` 复验，仍不要改用 `-f`。
+`grepom push` 自 v0.1.15 起（用 `grepom version` 查询，勿用 `--version`）才与 `scan` 一样自动加载 `.grepom.yml` 同级的 `gitleaks.toml`。更早版本（如 v0.1.14）只认 `--gitleaks-config`，会把已核验的按值豁免误报成命中：先 `grepom update` 升级；暂不能升级时，push 追加 `--gitleaks-config <工作区>/gitleaks.toml` 复验，仍不要改用 `-f`。
 
 ## 命中核验与处置
 

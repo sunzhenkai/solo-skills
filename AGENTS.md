@@ -24,12 +24,14 @@ python3 -m unittest discover -s skills/<id>/tests -p 'test_*.py'
 make check-names    # 扫描具体项目名（.project-denylist；命中非零退出）
 make check-style    # 输出风格检查（SKILL.md >8KB、description 过长或含反向表述、引用链超一层、禁令词偏多为告警；意图复述模板与 user-report 结构缺失为错误）
 make check-deps     # 检查必选外部依赖 skill（openspec-*）是否就绪（缺项非零退出）
+make check-installed # 检查已安装 skill 的相对链接（装完或换来源后跑；断链非零退出）
+python3 scripts/run_behavior_evals.py --agent claude --skill <id> # 行为评测：调用真实模型，会产生费用，不进 CI
 make install-deps   # 安装必选外部依赖（openspec-*），结尾跑 check-deps
 make install-matt   # 可选：安装 grilling / grill-with-docs / domain-modeling / codebase-design / diagnosing-bugs
 make install-acpx   # acpx 缺失提示（二进制，需按上游方式手动装）
 ```
 
-`SKILLS_DIR=` 可覆盖 `install-openspec` 与 `check-deps` 的目录（默认 `~/.agents/skills`）；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。若外部依赖已由其他工具安装，可按需只跑 `make check-deps`。
+`SKILLS_DIR=` 可覆盖 `install-openspec`、`check-deps` 与 `check-installed` 的目录（默认 `~/.agents/skills`）；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。若外部依赖已由其他工具安装，可按需只跑 `make check-deps`。
 
 ## 结构约定
 
@@ -41,14 +43,15 @@ make install-acpx   # acpx 缺失提示（二进制，需按上游方式手动�
 - `references/`：按需加载的细则。`scripts/`：Python 脚本**只依赖 Python 3 标准库**，不引第三方包；Shell 脚本须声明外部二进制依赖并在缺失时显式报错退出（fail-closed）。
 - `agents/`：部分 skill 携带的第三方 agent 配置（如 `openai.yaml`），可选。
 - `tests/`：stdlib unittest 写的**文本契约测试**——校验 SKILL.md 与 references 里的阶段门禁、落点、硬闸等文本约束，不模拟执行；断言优先锚定正向行为句，而非「不要 / 禁止」字面。改正文后必须过测试。
-- `evals/`：声明式案例（`cases.yaml`），无自动 runner，供人工 / agent 评审。
-- `examples/` `experience/` `patches/` `evolutions/`：示例、经验、变更审计。
+- `evals/`：`cases.yaml` 是声明式案例，供人工 / agent 评审；`behavior.json`（可选）是可运行的行为案例，由 `scripts/run_behavior_evals.py` 在临时 git 仓里驱动真实 agent CLI 并做确定性检查，格式见脚本开头。改了 skill 的流程或停点后，跑一次对应 skill 的行为案例。
+- `examples/` `experience/`：示例、经验。
+- **审计根是仓库根的 `audit/<id>/`**：`patches/` 与 `evolutions/` 都放在这里，不放进 `skills/<id>/`，这样审计历史不随安装分发。
 
 ## 改 skill 正文的流程
 
 - 结构缺失（无 `examples/` / `evals/` / `experience/`）先走 **skill-upgrader** 一次性升级结构。
-- 基于真实执行经验改正文走 **skill-upgrader 的 `evolve` 模式**（原 skill-evolver）：仅显式触发，**禁止自动进化**（一次失败 / 一次用户纠正都不足以改 skill）；先展示 Evolution Proposal，用户确认后才写 `evolutions/<date-slug>/`（proposal.yaml + decision.md + eval.md + 候选稿）。
-- 变更留审计痕迹：每次改某个 skill 的正文或配套，就在该 skill 下新建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md + change.patch + result.md），或走 `evolutions/`；仓外受管快照型 skill 按 `skill-upgrader/references/vault-protocol.md` 执行。`patches/` 有变更即补：skill 第一次被改时随该次变更创建，不预建空目录。
+- 基于真实执行经验改正文走 **skill-upgrader 的 `evolve` 模式**（原 skill-evolver）：仅显式触发，**禁止自动进化**（一次失败 / 一次用户纠正都不足以改 skill）；先展示 Evolution Proposal，用户确认后才写 `audit/<id>/evolutions/<date-slug>/`（proposal.yaml + decision.md + eval.md + 候选稿）。
+- 变更留审计痕迹：每次改某个 skill 的正文或配套，就新建 `audit/<id>/patches/<YYYYMMDD-HHMMSS>-<slug>/`（proposal.md + change.patch + result.md），或走 `evolutions/`；仓外受管快照型 skill 按 `skill-upgrader/references/vault-protocol.md` 执行。`patches/` 有变更即补：skill 第一次被改时随该次变更创建，不预建空目录。
 - 跨 skill 引用要登记：skill 改名、合并或删除被其他 skill 引用的概念时，在 `archive/README.md`「改名、合并与删除的概念」加一行；新增指向其他 skill 文件的相对链接时，在 README「依赖组」登记。`tests/test_cross_skill_refs.py` 据此检查所有调用方。
 
 ## 外部依赖（不在本仓）
@@ -82,7 +85,7 @@ skill 之间的互引已在仓内解决；仍依赖下列仓外内容（详见 R
 
 - **通用性优先**：skill 面向一类问题而非一个具体场景。通过机制（协议、阶段门禁、契约）解决问题，避免为单一案例特例化；遇到具体需求时先问「这类问题的一般解是什么」。
 - **SKILL.md 体量**：单个 `SKILL.md` 宜控制在约 8KB 以内（`make check-style` 超限告警，不阻断）——正文只留触发、路由、不可跳过的门禁要点与指针，模板、逐条细则与例外下沉到 `references/`，按命令/阶段按需加载。
-- **可自进化**：skill 随真实执行经验改进，链路统一由 skill-upgrader 承担（`evolve` 正文演进、`update` / `self-upgrade` 修订与结构升级），经验沉淀在 `experience/`、变更留痕在 `patches/` / `evolutions/`。各 skill 正文不复制自进化样板，需要时只留一句指向 skill-upgrader 的指针。
+- **可自进化**：skill 随真实执行经验改进，链路统一由 skill-upgrader 承担（`evolve` 正文演进、`update` / `self-upgrade` 修订与结构升级），经验沉淀在 `experience/`、变更留痕在 `audit/<id>/`。各 skill 正文不复制自进化样板，需要时只留一句指向 skill-upgrader 的指针。
 - **正向表述**：正文写目标行为；确需硬闸（不可逆、安全）时保留，并配一句正向的安全默认。
 
 ## 公开仓纪律

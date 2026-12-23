@@ -67,6 +67,25 @@ class ScaleRoutingContract(unittest.TestCase):
         for token in ("git status -sb", "git log -3 --oneline", "git diff HEAD --stat", "command -v grepom"):
             self.assertIn(token, sec)
 
+    def test_first_round_collection_is_bounded_and_fast(self) -> None:
+        sec = self.text.split("## 收集（按规模分流）", 1)[1].split("\n## ", 1)[0]
+        for token in ("head -n 25", "--shortstat", "refs/remotes/origin/HEAD", "echo \"grepom: yes\""):
+            self.assertIn(token, sec)
+        self.assertNotIn("grepom version", sec)
+        self.assertNotIn("grepom --version", self.text)
+        sec_ref = (SKILL_ROOT / "references" / "secret-scan.md").read_text(encoding="utf-8")
+        self.assertIn("grepom version", sec_ref)
+
+    def test_commit_uses_multi_m_without_command_substitution_and_lazy_secret_ref(self) -> None:
+        sec = self.text.split("## 提交并推送", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("git commit -m '首行摘要' -m '变更原因。'", sec)
+        bash_block = sec.split("```bash", 1)[1].split("```", 1)[0]
+        self.assertNotIn("$(cat <<'EOF'", bash_block)
+        self.assertNotIn("git commit -m \"$(", sec)
+        scan_sec = self.text.split("## push 前扫密钥", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("grepom scan -p .", scan_sec)
+        self.assertIn("仅在命中或 `grepom version` 早于 `v0.1.15` 时读 [references/secret-scan.md]", scan_sec)
+
     def test_small_change_single_batch(self) -> None:
         self.assertIn("总变更 ≤200 行", self.text)
         self.assertIn("git diff HEAD", self.text)

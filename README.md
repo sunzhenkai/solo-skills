@@ -114,9 +114,10 @@ make install-deps   # 必选外部依赖（openspec-*）+ 结尾 check-deps
 make install-matt   # 可选：安装 grilling / grill-with-docs / domain-modeling / codebase-design / diagnosing-bugs
 make check-deps     # 检查必选外部依赖（~/.agents/skills），缺项非零退出
 make install-acpx   # acpx 缺失提示（需按上游方式手动装）
+make check-installed # 检查 ~/.agents/skills 下已安装 skill 的跨 skill 链接，断链非零退出
 ```
 
-细分 target：`install-openspec` / `install-matt`。`SKILLS_DIR=` 可覆盖 `install-openspec` 与 `check-deps` 的目录；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。
+细分 target：`install-openspec` / `install-matt`。`SKILLS_DIR=` 可覆盖 `install-openspec`、`check-deps` 与 `check-installed` 的目录；`install-matt` 经 `npx skills add -g` 装到其全局目录，不受它影响。
 
 若已通过其他环境管理工具生成或安装 `openspec-*` 等外部依赖，可按需只运行 `make check-deps` 核对。
 
@@ -124,7 +125,8 @@ make install-acpx   # acpx 缺失提示（需按上游方式手动装）
 
 - 源布局：`skills/<id>/`（git 真相）。仓库根 `.claude/skills/` 下的软链仅为本仓开发时在 Claude Code 里即时生效，不影响安装路径（安装走 `npx skills` 或 `senv skill` 等支持 GitHub 上游的分发工具）。
 - 已下线的 skill 移到 `archive/skills/<id>/`，内容与历史 `patches/` / `evolutions/` 原样保留，不再参与安装与测试；条目与下线原因见 [archive/README.md](archive/README.md)。
-- skill 结构按「最小 → 完整」分层：`SKILL.md` + `references/` 是底线，`tests/` `evals/` `examples/` `experience/` `patches/`/`evolutions/` 按各 skill 成熟度逐步补齐（现状多数 skill 尚无全套）；规范定义见 AGENTS.md「结构约定」。
+- skill 结构按「最小 → 完整」分层：`SKILL.md` + `references/` 是底线，`tests/` `evals/` `examples/` `experience/` 按各 skill 成熟度逐步补齐（现状多数 skill 尚无全套）；规范定义见 AGENTS.md「结构约定」。
+- 变更审计（`patches/` / `evolutions/`）在仓库根 `audit/<id>/`，不随 skill 安装。
 - task 系列流程与使用说明：[docs/task-flow/README.md](docs/task-flow/README.md)。
 - `agent-roster` 的仓级文档（ADR、CONTEXT、README）在 `docs/agent-roster/`，保留自其独立仓的完整 git 历史。
 - `lark-cli` 的官方 `lark-*` skill 嵌在 lark-cli 二进制里（`lark-cli skills read` 按需读取），不需要也不应该装进 `~/.agents/skills`。

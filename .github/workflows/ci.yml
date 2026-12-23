@@ -14,8 +14,10 @@ jobs:
           python-version: '3.11'
       - name: 安装 pytest（运行器，测试本身只用标准库）
         run: pip install pytest
-      - name: pytest 契约测试
-        run: python3 -m pytest skills -q
+      - name: pytest 契约测试与仓级测试
+        run: python3 -m pytest skills tests -q
+      - name: 项目名与输出风格检查
+        run: make check-names check-style
       - name: frontmatter lint（id/name/description 齐全且 id = 目录名）
         run: |
           python3 - <<'PY'

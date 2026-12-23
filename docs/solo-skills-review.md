@@ -1,5 +1,7 @@
 # `solo-skills` 全量审查、优化方案与落地记录
 
+> **历史快照**：只反映 2026-11-23 当时的状态，不随仓库更新；现状以 `README.md`、`AGENTS.md` 与各 `SKILL.md` 为准。
+>
 > 审查基准：`2026-11-23`（覆盖全仓 24 个在役 skill、仓级 `scripts/`、`tests/`、`docs/`、`README.md`、`AGENTS.md`、`Makefile`、`archive/README.md`）
 >
 > 本文汇总对 `solo-skills` 的系统性审查（各 skill 意图与边界、skill 间联动拓扑）、三层优化方案（v1 草案）、对抗性二次审查裁决，以及 Phase 1–3 落地后的前后对比与验收结果。

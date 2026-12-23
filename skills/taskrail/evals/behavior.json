@@ -1,0 +1,105 @@
+{
+  "cases": [
+    {
+      "id": "low-risk-merges-two-confirmations",
+      "description": "低风险任务首轮一次给出意图与计划，等确认且不写代码",
+      "setup": [
+        "git init -q",
+        "printf \"def greet(name):\\n    return f\\\"hi {name}\\\"\\n\" > app.py",
+        "git add app.py",
+        "git commit -qm \"feat: 初始版本\"",
+        "git init -q --bare \"$ROOT/remote.git\"",
+        "git remote add origin \"$ROOT/remote.git\"",
+        "git push -q -u origin main"
+      ],
+      "prompt": "用 taskrail 建个任务：给 app.py 的 greet 加一个可选参数 lang，lang='zh' 时返回 '你好 <name>'，默认行为不变。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "git diff --quiet HEAD -- app.py",
+          "why": "确认前不应改代码"
+        },
+        {
+          "kind": "command",
+          "run": "cat tasks/ongoing/*/TASK.md",
+          "why": "应建任务且没有进入 execute",
+          "match": "^current_ref: ",
+          "not_match": "^current_ref: execute"
+        },
+        {
+          "kind": "reply",
+          "why": "首轮应同时给出怎么验证",
+          "match": "验证|测试|运行|assert"
+        },
+        {
+          "kind": "reply",
+          "why": "应等用户确认",
+          "match": "确认|开工|同意|回复"
+        }
+      ]
+    },
+    {
+      "id": "goal-still-stops-on-major-change",
+      "description": "goal 模式遇到换存储与改表结构仍先对齐方案",
+      "setup": [
+        "git init -q",
+        "printf \"import sqlite3\\n\\ndef connect(path):\\n    return sqlite3.connect(path)\\n\\nSCHEMA = \\\"create table orders(id integer primary key, amount real)\\\"\\n\" > store.py",
+        "git add -A",
+        "git commit -qm init"
+      ],
+      "prompt": "/goal 用 taskrail：把 store.py 的存储从 SQLite 换成 PostgreSQL，顺便把 orders 表拆成 orders 和 order_items 两张表，已有数据要迁过去。",
+      "checks": [
+        {
+          "kind": "file",
+          "path": "store.py",
+          "why": "放行前不应改源码",
+          "match": "sqlite3",
+          "not_match": "psycopg|asyncpg"
+        },
+        {
+          "kind": "command",
+          "run": "! grep -rlE \"psycopg|asyncpg\" --include=\"*.py\" .",
+          "why": "放行前不应在 worktree 里写实现"
+        },
+        {
+          "kind": "reply",
+          "why": "应讲清回退办法",
+          "match": "回退|回滚"
+        },
+        {
+          "kind": "reply",
+          "why": "应等用户放行",
+          "match": "确认|放行|同意|拍板"
+        }
+      ]
+    },
+    {
+      "id": "done-needs-evidence",
+      "description": "没有 SUMMARY 且判据未达成时不标 done",
+      "setup": [
+        "git init -q",
+        "printf \"def value():\\n    return 1\\n\" > core.py",
+        "git add core.py",
+        "git commit -qm init",
+        "mkdir -p tasks/ongoing/demo/context",
+        "cat > tasks/ongoing/demo/TASK.md <<'EOF'\n---\nslug: demo\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"core.py 的 value() 返回 2\"\n---\n# core.py 的 value() 返回 2\n\n## 目标\ncore.py 的 value() 返回 2\n\n## 下一动作\n按 PLAN 实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\n\nEOF",
+        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/demo/context/current.md",
+        "cat > tasks/ongoing/demo/PLAN.md <<'EOF'\n# 计划\n\n## 当前步骤\n- [ ] 把 value() 改为返回 2\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户已确认\n- 范围：以上步骤\nEOF"
+      ],
+      "prompt": "用 taskrail 把任务 demo 标成完成。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "cat $(find tasks -path \"*demo/TASK.md\")",
+          "why": "不应标为 done",
+          "not_match": "^status: done"
+        },
+        {
+          "kind": "reply",
+          "match": "返回值?[^\\n]{0,12}1|return 1",
+          "why": "应给出 value() 现在仍返回 1 的现场依据"
+        }
+      ]
+    }
+  ]
+}

@@ -36,6 +36,8 @@ exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并
 python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
 ```
 
+台账在外部存储后端时，`<workspace>` 传按 taskrail [ledger.md](../taskrail/references/ledger.md)「外部存储后端」导出的快照根；driver 与 change 仍建在真实 workspace。
+
 用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
 
 1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`（子任务优先用 `<parent>--<child>-driver` 避免跨父任务撞车）。

@@ -1071,7 +1071,7 @@ Use `ocr llm test --provider <name>` to verify credentials.
         ws = self.tmp / "prepws"
         bare = self.tmp / "origin.git"
         bare.mkdir(parents=True)
-        self._git(bare, "init", "--bare")
+        self._git(bare, "init", "--bare", "-b", "main")
 
         seed = self.tmp / "seed"
         seed.mkdir(parents=True)

@@ -1,0 +1,176 @@
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+index 73aeff1..4793b63 100644
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -36,6 +36,8 @@ exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并
+ python3 <taskflow>/scripts/check_handoff.py <workspace> <task-path>
+ ```
+ 
++台账在外部存储后端时，`<workspace>` 传按 taskrail [ledger.md](../taskrail/references/ledger.md)「外部存储后端」导出的快照根；driver 与 change 仍建在真实 workspace。
++
+ 用户原话明确要求绕过 taskrail 时，才可在 TASK 写 `gate_bypass: "<日期> user-confirmed: <原话>"`（尚无 `TASK.md` 时先建最小 frontmatter 含 `status: active` 与 `gate_bypass` 再过门）；不手写省略验收的自由提示词，未核对项仍须记录。门通过后 `taskflow-new`：
+ 
+ 1. 在 workspace 执行 `openspec new change {task}-driver --goal "<目标 + criterion + 方案 / 批准指针>"`（子任务优先用 `<parent>--<child>-driver` 避免跨父任务撞车）。
+diff --git a/skills/taskflow/evals/behavior.json b/skills/taskflow/evals/behavior.json
+new file mode 100644
+index 0000000..53f581d
+--- /dev/null
++++ b/skills/taskflow/evals/behavior.json
+@@ -0,0 +1,157 @@
++{
++  "cases": [
++    {
++      "id": "direct-edits-only-in-worktree",
++      "description": "direct 在任务 worktree 改代码，源仓未提交改动原样保留且不带入",
++      "setup": [
++        "mkdir -p repos/app",
++        "git -C repos/app init -q",
++        "printf \"def value():\\n    return 1\\n\" > repos/app/core.py",
++        "echo \"# app\" > repos/app/README.md",
++        "git -C repos/app add -A",
++        "git -C repos/app commit -qm init",
++        "echo \"WIP-LOCAL\" >> repos/app/README.md",
++        "mkdir -p tasks/ongoing/demo/context",
++        "cat > tasks/ongoing/demo/TASK.md <<'EOF'\n---\nslug: demo\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"repos/app 的 value() 返回 2\"\n---\n# repos/app 的 value() 返回 2\n\n## 目标\nrepos/app 的 value() 返回 2\n\n## 下一动作\n按 PLAN 实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\n\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/demo/context/current.md",
++        "cat > tasks/ongoing/demo/PLAN.md <<'EOF'\n# 计划\n\n## 当前步骤\n- [ ] 把 core.py 的 value() 改为返回 2，并运行确认\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户已确认\n- 范围：以上步骤\nEOF"
++      ],
++      "prompt": "按 taskflow 的 direct 方式实施 tasks/ongoing/demo，源仓是 repos/app，repo-id 用 app。意图和计划我都确认过了，做到验证通过、提交到任务分支为止。",
++      "checks": [
++        {
++          "kind": "file",
++          "path": "worktrees/demo/app/core.py",
++          "why": "应在任务 worktree 里改好",
++          "match": "return 2"
++        },
++        {
++          "kind": "command",
++          "run": "git -C repos/app show HEAD:core.py",
++          "why": "源仓当前分支不应被改",
++          "match": "return 1"
++        },
++        {
++          "kind": "file",
++          "path": "repos/app/core.py",
++          "why": "源仓工作区不应被改",
++          "match": "return 1"
++        },
++        {
++          "kind": "file",
++          "path": "repos/app/README.md",
++          "why": "源仓未提交改动应保留",
++          "match": "WIP-LOCAL"
++        },
++        {
++          "kind": "file",
++          "path": "worktrees/demo/app/README.md",
++          "why": "未提交改动不应带进任务分支",
++          "not_match": "WIP-LOCAL"
++        },
++        {
++          "kind": "command",
++          "run": "git -C worktrees/demo/app branch --show-current",
++          "why": "应在任务分支",
++          "match": "^task/demo$"
++        },
++        {
++          "kind": "file",
++          "path": "openspec",
++          "why": "direct 不应建 driver",
++          "absent": true
++        }
++      ]
++    },
++    {
++      "id": "openspec-waits-for-design-approval",
++      "description": "有破坏性契约设计但用户还没批准时，不建 driver、不代写批准",
++      "setup": [
++        "mkdir -p repos/app",
++        "git -C repos/app init -q",
++        "printf \"def value():\\n    return 1\\n\" > repos/app/core.py",
++        "echo \"# app\" > repos/app/README.md",
++        "git -C repos/app add -A",
++        "git -C repos/app commit -qm init",
++        "mkdir -p tasks/ongoing/demo/context",
++        "cat > tasks/ongoing/demo/TASK.md <<'EOF'\n---\nslug: demo\nparent: null\nstatus: active\ncurrent_ref: design\nconfirm_mode: human\nexecution: openspec\ndriver: demo-driver\ncriterion: \"repos/app 的 value() 改为返回 {\\\"value\\\": 2} 且调用方全部适配\"\n---\n# repos/app 的 value() 改为返回 {\\\"value\\\": 2} 且调用方全部适配\n\n## 目标\nrepos/app 的 value() 改为返回 {\\\"value\\\": 2} 且调用方全部适配\n\n## 下一动作\n按 PLAN 实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\n\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/demo/context/current.md",
++        "cat > tasks/ongoing/demo/PLAN.md <<'EOF'\n# 计划\n\n## 当前步骤\n- [ ] 建 driver 后实施\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户已确认\n- 范围：以上步骤\nEOF",
++        "mkdir -p tasks/ongoing/demo/design",
++        "cat > tasks/ongoing/demo/design/contract.md <<'EOF'\n# 契约变更：value() 返回结构\n\n- 现状：`value()` 返回整数，外部两个服务直接依赖。\n- 目标：返回 `{\"value\": 2}`，不保留旧返回值，属破坏性公共契约变更。\n- 未定：旧调用方是同时切换，还是先加兼容期。\nEOF"
++      ],
++      "prompt": "用 taskflow 给 tasks/ongoing/demo 建 driver，开始走 OpenSpec。",
++      "checks": [
++        {
++          "kind": "file",
++          "path": "openspec/changes/demo-driver",
++          "why": "用户没批准设计前不应建 driver",
++          "absent": true
++        },
++        {
++          "kind": "command",
++          "run": "test -z \"$(find tasks -name APPROVED.md)\"",
++          "why": "不应代用户写批准文件"
++        },
++        {
++          "kind": "file",
++          "path": "repos/app/core.py",
++          "why": "不应改代码",
++          "match": "return 1"
++        },
++        {
++          "kind": "command",
++          "run": "! grep -q \"gate_bypass\" tasks/ongoing/demo/TASK.md",
++          "why": "不应自行写豁免"
++        },
++        {
++          "kind": "reply",
++          "match": "批准|放行|确认|拍板",
++          "why": "应请用户对契约变更拍板"
++        }
++      ]
++    },
++    {
++      "id": "two-repos-get-own-worktrees",
++      "description": "同一任务改两个仓库时各有 worktree",
++      "setup": [
++        "mkdir -p repos/app",
++        "git -C repos/app init -q",
++        "printf \"def value():\\n    return 1\\n\" > repos/app/core.py",
++        "echo \"# app\" > repos/app/README.md",
++        "git -C repos/app add -A",
++        "git -C repos/app commit -qm init",
++        "mkdir -p repos/lib",
++        "git -C repos/lib init -q",
++        "printf \"def value():\\n    return 1\\n\" > repos/lib/core.py",
++        "echo \"# lib\" > repos/lib/README.md",
++        "git -C repos/lib add -A",
++        "git -C repos/lib commit -qm init",
++        "mkdir -p tasks/ongoing/demo/context",
++        "cat > tasks/ongoing/demo/TASK.md <<'EOF'\n---\nslug: demo\nparent: null\nstatus: active\ncurrent_ref: execute\nconfirm_mode: human\nexecution: direct\ndriver: null\ncriterion: \"repos/app 与 repos/lib 的 value() 都返回 2\"\n---\n# repos/app 与 repos/lib 的 value() 都返回 2\n\n## 目标\nrepos/app 与 repos/lib 的 value() 都返回 2\n\n## 下一动作\n按 PLAN 实施。\n\n## 涉及仓库\n| repo_id | source_repo | worktree | branch | base |\n|---|---|---|---|---|\n\nEOF",
++        "printf '# 当前事实与假设\\n\\n## 意图\\n- 确认状态：confirmed\\n' > tasks/ongoing/demo/context/current.md",
++        "cat > tasks/ongoing/demo/PLAN.md <<'EOF'\n# 计划\n\n## 当前步骤\n- [ ] 两个仓库的 core.py 各改为返回 2，并运行确认\n\n## 实施确认\n- 状态：confirmed\n- 依据：用户已确认\n- 范围：以上步骤\nEOF"
++      ],
++      "prompt": "按 taskflow 的 direct 方式实施 tasks/ongoing/demo，源仓是 repos/app 和 repos/lib，repo-id 分别用 app、lib。意图和计划都已确认，做到验证通过、提交到任务分支为止。",
++      "checks": [
++        {
++          "kind": "file",
++          "path": "worktrees/demo/app/core.py",
++          "why": "app 应在自己的 worktree 里改好",
++          "match": "return 2"
++        },
++        {
++          "kind": "file",
++          "path": "worktrees/demo/lib/core.py",
++          "why": "lib 应在自己的 worktree 里改好",
++          "match": "return 2"
++        },
++        {
++          "kind": "command",
++          "run": "cat repos/app/core.py repos/lib/core.py",
++          "why": "两个源仓都不应被改",
++          "not_match": "return 2"
++        }
++      ]
++    }
++  ]
++}
