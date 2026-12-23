@@ -250,6 +250,9 @@ class BoundaryAndEvolutionTest(unittest.TestCase):
         ext = (ROOT / "references" / "external-agents.md").read_text(encoding="utf-8")
         self.assertIn("范围与工具调用预算", ext)
         self.assertIn("≤20 次", ext)
+        self.assertIn("live_models", ext)
+        self.assertIn("--output-format stream-json --verbose", ext)
+        self.assertIn("/tmp/way2cr-<key>-claude.ndjson", ext)
 
 
 if __name__ == "__main__":

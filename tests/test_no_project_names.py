@@ -37,6 +37,31 @@ class NoProjectNamesTest(unittest.TestCase):
         self.assertTrue(any(":4:" in h for h in hits))
         self.assertTrue(any(":6:" in h for h in hits))
 
+    def test_patch_header_blocks_local_paths_without_flagging_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bad = base / "audit" / "demo" / "patches" / "20261223-120000-leak"
+            bad.mkdir(parents=True)
+            (bad / "change.patch").write_text(
+                "diff --git a/home/alice/repo/.worktrees/x/skills/demo/a.md b/skills/demo/a.md\n"
+                "--- /dev/null\n"
+                "+++ b/skills/demo/a.md\n"
+                "+example /tmp/demo-file.log in body is allowed\n",
+                encoding="utf-8",
+            )
+            good = base / "audit" / "demo" / "patches" / "20261223-120000-clean"
+            good.mkdir(parents=True)
+            (good / "change.patch").write_text(
+                "diff --git a/skills/demo/a.md b/skills/demo/a.md\n"
+                "--- a/skills/demo/a.md\n"
+                "+++ b/skills/demo/a.md\n"
+                "+example /home/placeholder or /tmp/demo in body\n",
+                encoding="utf-8",
+            )
+            hits = chk.scan_patch_headers([base])
+        self.assertEqual(len(hits), 1, hits)
+        self.assertIn("20261223-120000-leak/change.patch:1:", hits[0])
+
 
 if __name__ == "__main__":
     unittest.main()

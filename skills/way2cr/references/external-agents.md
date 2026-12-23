@@ -16,7 +16,7 @@
 ### 1. 模型候选
 
 - 内置常用别名：`sonnet`（均衡首选）、`opus`（复杂逻辑与深层推理）、`haiku`（轻量快速）。
-- `reviewctl probe --engine claude` 还会合并 `~/.claude/settings.json` 中的默认 `model` 与已保存模型；用户也可输入任意自定义模型名。
+- `reviewctl probe --engine claude` 还会合并 `~/.claude/settings.json` 中的默认 `model` 与已保存模型；若配置了自定义 `ANTHROPIC_BASE_URL`，将自动以 3s 超时只读探测 `/v1/models` 并返回 `live_models`（优先以实测可用渠道供选，避免盲选返回 503 的模型；探测失败静默降级）。用户也可输入任意自定义模型名。
 
 ### 2. 调用方式
 
@@ -36,6 +36,8 @@ claude --model <model> -p "<审查 prompt>" \
   --output-format json \
   --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git status:*),Bash(git log:*)"
 ```
+
+> **大 diff 流式心跳与超时兜底**：当待审范围较大（>15 个文件或 >300 行）时，`--output-format json` 会在结束前全程缓冲（stdout 为 0 字节、难以区分活跃与卡死）。优先改用 `--output-format stream-json --verbose` 将实时事件流重定向至 `/tmp/way2cr-<key>-claude.ndjson` 并设硬超时（默认 `300s`–`480s`），结束后从末条 `type == "result"` 事件提取结构化结果；若持续停涨或超时，按 `builtin-review.md` 第 7 节及时切换 `builtin` 收敛。
 
 `<审查 prompt>` 须明确包含：
 1. 精确只读范围命令（`git --no-pager diff <merge_base>..<to>` / `git show <commit>` / `git diff HEAD` + untracked）；

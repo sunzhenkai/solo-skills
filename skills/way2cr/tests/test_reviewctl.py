@@ -246,6 +246,57 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self.assertIn("o3", probed_codex["engines"]["codex"]["models"])
         self.assertIn("gpt-5.1-codex", probed_codex["engines"]["codex"]["models"])
 
+    def test_probe_claude_custom_gateway_live_models_and_fallback(self) -> None:
+        prefs_path = self.tmp / "prefs_gw.json"
+        claude_cfg = self.tmp / "claude_gw.json"
+        claude_cfg.write_text(
+            json.dumps(
+                {
+                    "model": "deepseek-v4.1-flash[1m]",
+                    "env": {
+                        "ANTHROPIC_BASE_URL": "https://gateway.example.invalid",
+                        "ANTHROPIC_AUTH_TOKEN": "sk-secret-gateway-token",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        class _FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self) -> bytes:
+                return json.dumps({"data": [{"id": "deepseek-v4.1-flash"}, {"id": "k3.1-pro"}]}).encode("utf-8")
+
+        with mock.patch("shutil.which", return_value="/usr/bin/claude"), mock.patch(
+            "urllib.request.urlopen", return_value=_FakeResp()
+        ):
+            ok = rc.probe_engines(prefs_path, engine="claude", claude_settings=claude_cfg)
+        raw_ok = json.dumps(ok)
+        self.assertNotIn("sk-secret-gateway-token", raw_ok)
+        c = ok["engines"]["claude"]
+        self.assertTrue(c["gateway_probed"])
+        self.assertEqual(c["models_source"], "gateway+config")
+        self.assertEqual(c["live_models"], ["deepseek-v4.1-flash", "k3.1-pro"])
+        self.assertNotIn("sonnet", c["models"])
+
+        # 网关超时或报错时静默降级到 aliases+config
+        with mock.patch("shutil.which", return_value="/usr/bin/claude"), mock.patch(
+            "urllib.request.urlopen", side_effect=OSError("timed out")
+        ):
+            fb = rc.probe_engines(prefs_path, engine="claude", claude_settings=claude_cfg)
+        c_fb = fb["engines"]["claude"]
+        self.assertFalse(c_fb["gateway_probed"])
+        self.assertEqual(c_fb["models_source"], "aliases+config")
+        self.assertIn("sonnet", c_fb["models"])
+        self.assertNotIn("sk-secret-gateway-token", json.dumps(fb))
+
     def test_parse_mr_urls(self) -> None:
         gl = rc.parse_mr_url("https://gitlab.example.invalid/group/service/-/merge_requests/88")
         self.assertEqual(gl["kind"], "gitlab")

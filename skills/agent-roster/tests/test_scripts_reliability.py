@@ -353,7 +353,56 @@ class RunStatusFailureDetectionTest(unittest.TestCase):
             report = run_status.classify(run_dir, now=900.0)
             self.assertEqual(report["state"], "failed")
             self.assertIn("usageLimitExceeded", report["error"])
-            self.assertIn("failed", retry_check.FAILED_STATES)
+            # 额度耗尽/受派方报错属「受派方没起来」，retry_check 必须拦截同 Endpoint 重试
+            self.assertNotIn("failed", retry_check.RETRYABLE_STATES)
+            self.assertIn("failed", retry_check.NON_RETRYABLE_STATES)
+            with mock.patch.object(retry_check.time, "sleep", return_value=None), mock.patch.object(
+                retry_check, "residual_adapters", return_value=[]
+            ):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = retry_check.main([str(run_dir)])
+            self.assertEqual(rc, 1)
+            self.assertIn("verdict: retry-blocked", buf.getvalue())
+            self.assertIn("usageLimitExceeded", buf.getvalue())
+
+    def test_retry_check_allows_truncated_and_blocks_stuck(self) -> None:
+        now = retry_check.time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            trunc_dir = self._write_run(
+                Path(tmp),
+                "trunc",
+                {"endpoint": "example-host/codex", "kind": "codex", "started_at": now, "timeout_seconds": 600, "smoke": False},
+                [
+                    {"jsonrpc": "2.0", "id": 0, "result": {}},
+                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
+                ],
+            )
+            stuck_dir = self._write_run(
+                Path(tmp),
+                "stuck",
+                {"endpoint": "example-host/codex", "kind": "codex", "started_at": now, "timeout_seconds": 600, "smoke": False},
+                [
+                    {"jsonrpc": "2.0", "id": 0, "result": {}},
+                    {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {}},
+                ],
+            )
+            with mock.patch.object(retry_check.time, "sleep", return_value=None), mock.patch.object(
+                retry_check, "residual_adapters", return_value=[]
+            ):
+                buf_ok = io.StringIO()
+                with redirect_stdout(buf_ok):
+                    rc_ok = retry_check.main([str(trunc_dir)])
+                buf_stuck = io.StringIO()
+                with redirect_stdout(buf_stuck):
+                    rc_stuck = retry_check.main([str(stuck_dir)])
+            self.assertEqual(rc_ok, 0, buf_ok.getvalue())
+            self.assertIn("truncated", buf_ok.getvalue())
+            self.assertIn("verdict: retry-allowed", buf_ok.getvalue())
+            self.assertEqual(rc_stuck, 1, buf_stuck.getvalue())
+            self.assertIn("stuck", buf_stuck.getvalue())
+            self.assertIn("verdict: retry-blocked", buf_stuck.getvalue())
 
     def test_smoke_requires_exact_ok_reply(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

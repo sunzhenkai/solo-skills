@@ -1,0 +1,103 @@
+diff --git a/skills/agent-roster/scripts/retry_check.py b/skills/agent-roster/scripts/retry_check.py
+index b38d447..ef6d879 100644
+--- a/skills/agent-roster/scripts/retry_check.py
++++ b/skills/agent-roster/scripts/retry_check.py
+@@ -5,7 +5,7 @@
+ 1. 记录的 PID 已退出（os.kill(pid, 0)，不用 pgrep -f，避开自匹配假等待）
+ 2. 无残留适配器子进程（按 run 的 kind 查 /proc 真实 cmdline，排除自身与祖先）
+ 3. run.ndjson 体积复查两次停涨（前一轮确实死了）
+-4. 失败已归类（run_status 判为 failed / stuck / truncated / timed-out / cancelled，done 不许重发）
++4. 状态允许同 Endpoint 重试：仅 truncated / timed-out / cancelled 放行；failed / stuck / init-error 属「受派方没起来」（认证、模型不可用、配额耗尽、会话卡死），须先探测或换候选，禁止同端点盲目重发；done 不许重发
+ 
+ 「同一 Endpoint 只重发一次」的额度核对不由本脚本判断——它不知道历史，交由调用方。
+ """
+@@ -23,7 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
+ from run_status import RUNS_ROOT, classify  # noqa: E402
+ 
+-FAILED_STATES = {"failed", "stuck", "truncated", "timed-out", "cancelled"}
++RETRYABLE_STATES = {"truncated", "timed-out", "cancelled"}
++NON_RETRYABLE_STATES = {"failed", "stuck", "init-error"}
++FAILED_STATES = RETRYABLE_STATES  # 向后兼容别名：仅允许可缩小范围重发的未跑完状态
+ 
+ 
+ def pid_alive(pid: int) -> bool:
+@@ -110,7 +112,15 @@ def main(argv: list[str] | None = None) -> int:
+ 
+     report = classify(run_dir)
+     state = report["state"]
+-    checks.append((state in FAILED_STATES, f"4. 失败已归类: {state}（{report['action']}）"))
++    if state in RETRYABLE_STATES:
++        checks.append((True, f"4. 状态允许重发: {state}（{report['action']}）"))
++    elif state in NON_RETRYABLE_STATES:
++        err_note = f" [{report['error']}]" if report.get("error") else ""
++        checks.append(
++            (False, f"4. 状态不允许同 Endpoint 重试: {state}{err_note}（按「受派方没起来」处置——先 L1/L2 探测或换候选）")
++        )
++    else:
++        checks.append((False, f"4. 状态不允许重发: {state}（{report['action']}）"))
+ 
+     for ok, label in checks:
+         print(f"{'✅' if ok else '❌'} {label}")
+diff --git a/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+index 87ced1b..546434f 100644
+--- a/skills/agent-roster/tests/test_scripts_reliability.py
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -353,7 +353,56 @@ class RunStatusFailureDetectionTest(unittest.TestCase):
+             report = run_status.classify(run_dir, now=900.0)
+             self.assertEqual(report["state"], "failed")
+             self.assertIn("usageLimitExceeded", report["error"])
+-            self.assertIn("failed", retry_check.FAILED_STATES)
++            # 额度耗尽/受派方报错属「受派方没起来」，retry_check 必须拦截同 Endpoint 重试
++            self.assertNotIn("failed", retry_check.RETRYABLE_STATES)
++            self.assertIn("failed", retry_check.NON_RETRYABLE_STATES)
++            with mock.patch.object(retry_check.time, "sleep", return_value=None), mock.patch.object(
++                retry_check, "residual_adapters", return_value=[]
++            ):
++                buf = io.StringIO()
++                with redirect_stdout(buf):
++                    rc = retry_check.main([str(run_dir)])
++            self.assertEqual(rc, 1)
++            self.assertIn("verdict: retry-blocked", buf.getvalue())
++            self.assertIn("usageLimitExceeded", buf.getvalue())
++
++    def test_retry_check_allows_truncated_and_blocks_stuck(self) -> None:
++        now = retry_check.time.time()
++        with tempfile.TemporaryDirectory() as tmp:
++            trunc_dir = self._write_run(
++                Path(tmp),
++                "trunc",
++                {"endpoint": "example-host/codex", "kind": "codex", "started_at": now, "timeout_seconds": 600, "smoke": False},
++                [
++                    {"jsonrpc": "2.0", "id": 0, "result": {}},
++                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
++                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
++                ],
++            )
++            stuck_dir = self._write_run(
++                Path(tmp),
++                "stuck",
++                {"endpoint": "example-host/codex", "kind": "codex", "started_at": now, "timeout_seconds": 600, "smoke": False},
++                [
++                    {"jsonrpc": "2.0", "id": 0, "result": {}},
++                    {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {}},
++                ],
++            )
++            with mock.patch.object(retry_check.time, "sleep", return_value=None), mock.patch.object(
++                retry_check, "residual_adapters", return_value=[]
++            ):
++                buf_ok = io.StringIO()
++                with redirect_stdout(buf_ok):
++                    rc_ok = retry_check.main([str(trunc_dir)])
++                buf_stuck = io.StringIO()
++                with redirect_stdout(buf_stuck):
++                    rc_stuck = retry_check.main([str(stuck_dir)])
++            self.assertEqual(rc_ok, 0, buf_ok.getvalue())
++            self.assertIn("truncated", buf_ok.getvalue())
++            self.assertIn("verdict: retry-allowed", buf_ok.getvalue())
++            self.assertEqual(rc_stuck, 1, buf_stuck.getvalue())
++            self.assertIn("stuck", buf_stuck.getvalue())
++            self.assertIn("verdict: retry-blocked", buf_stuck.getvalue())
+ 
+     def test_smoke_requires_exact_ok_reply(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:

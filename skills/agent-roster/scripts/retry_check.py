@@ -5,7 +5,7 @@
 1. 记录的 PID 已退出（os.kill(pid, 0)，不用 pgrep -f，避开自匹配假等待）
 2. 无残留适配器子进程（按 run 的 kind 查 /proc 真实 cmdline，排除自身与祖先）
 3. run.ndjson 体积复查两次停涨（前一轮确实死了）
-4. 失败已归类（run_status 判为 failed / stuck / truncated / timed-out / cancelled，done 不许重发）
+4. 状态允许同 Endpoint 重试：仅 truncated / timed-out / cancelled 放行；failed / stuck / init-error 属「受派方没起来」（认证、模型不可用、配额耗尽、会话卡死），须先探测或换候选，禁止同端点盲目重发；done 不许重发
 
 「同一 Endpoint 只重发一次」的额度核对不由本脚本判断——它不知道历史，交由调用方。
 """
@@ -23,7 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
 from run_status import RUNS_ROOT, classify  # noqa: E402
 
-FAILED_STATES = {"failed", "stuck", "truncated", "timed-out", "cancelled"}
+RETRYABLE_STATES = {"truncated", "timed-out", "cancelled"}
+NON_RETRYABLE_STATES = {"failed", "stuck", "init-error"}
+FAILED_STATES = RETRYABLE_STATES  # 向后兼容别名：仅允许可缩小范围重发的未跑完状态
 
 
 def pid_alive(pid: int) -> bool:
@@ -110,7 +112,15 @@ def main(argv: list[str] | None = None) -> int:
 
     report = classify(run_dir)
     state = report["state"]
-    checks.append((state in FAILED_STATES, f"4. 失败已归类: {state}（{report['action']}）"))
+    if state in RETRYABLE_STATES:
+        checks.append((True, f"4. 状态允许重发: {state}（{report['action']}）"))
+    elif state in NON_RETRYABLE_STATES:
+        err_note = f" [{report['error']}]" if report.get("error") else ""
+        checks.append(
+            (False, f"4. 状态不允许同 Endpoint 重试: {state}{err_note}（按「受派方没起来」处置——先 L1/L2 探测或换候选）")
+        )
+    else:
+        checks.append((False, f"4. 状态不允许重发: {state}（{report['action']}）"))
 
     for ok, label in checks:
         print(f"{'✅' if ok else '❌'} {label}")

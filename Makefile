@@ -19,19 +19,23 @@ OPENSPEC_SKILLS := openspec-explore openspec-propose openspec-apply-change opens
 
 EXTERNAL := $(OPENSPEC_SKILLS)
 
-.PHONY: help install-deps install-matt install-openspec install-acpx check-deps check-installed check-senv-drift sync-senv check-names check-style
+.PHONY: help test install-deps install-matt install-openspec install-acpx check-deps check-installed check-senv-drift sync-senv check-names check-style
 
 help:
-	@echo "make install-deps          安装必选外部依赖（openspec-*）并跑 check"
-	@echo "make install-matt          可选：安装 grilling / grill-with-docs / domain-modeling / codebase-design / diagnosing-bugs"
-	@echo "make install-openspec      只生成并安装 openspec-* 四件套（经 npx @fission-ai/openspec）"
-	@echo "make install-acpx          agent-roster 的执行依赖 acpx：检测缺失并给出安装入口"
-	@echo "make check-deps            检查必选外部依赖（openspec-*）是否就绪（缺项非零退出）"
-	@echo "make check-installed       检查已安装 skill 的相对链接（默认同时查 ~/.agents/skills 与 ~/.claude/skills；断链非零退出）"
-	@echo "make check-senv-drift      只读检查 senv --default 安装集是否滞后于 vault（有待同步项非零退出）"
-	@echo "make sync-senv SKILL=<id>  推送后同步单条 skill：senv skill pull -> sync -> apply -> 双目录断链检查"
-	@echo "make check-style           输出风格检查：意图复述字段齐全（错误）；SKILL.md >8KB、description >300 字符或含反向表述、引用链超一层、禁令词偏多、复述过长（告警）"
-	@echo "make check-names           扫描 skills/audit/docs/根文档里的具体项目名（.project-denylist；命中非零退出）"
+	@echo "make test [ONLY=a,b]             纯标准库并发跑全仓单元测试（支持 ONLY=taskrail,taskflow 局部快验）"
+	@echo "make install-deps                安装必选外部依赖（openspec-*）并跑 check"
+	@echo "make install-matt                可选：安装 grilling / grill-with-docs / domain-modeling / codebase-design / diagnosing-bugs"
+	@echo "make install-openspec            只生成并安装 openspec-* 四件套（经 npx @fission-ai/openspec）"
+	@echo "make install-acpx                agent-roster 的执行依赖 acpx：检测缺失并给出安装入口"
+	@echo "make check-deps                  检查必选外部依赖（openspec-*）是否就绪（缺项非零退出）"
+	@echo "make check-installed             检查已安装 skill 的相对链接（默认同时查 ~/.agents/skills 与 ~/.claude/skills；断链非零退出）"
+	@echo "make check-senv-drift            只读检查 senv --default 安装集是否滞后于 vault（有待同步项非零退出）"
+	@echo "make sync-senv SKILL=<id>        推送后同步单条或批量 skill（批量传 SKILLS=\"a b c\"）：pull -> 单次 sync -> apply -> 断链检查"
+	@echo "make check-style                 输出风格检查：意图复述字段齐全（错误）；SKILL.md >8KB、description >300 字符或含反向表述、引用链超一层、禁令词偏多、复述过长（告警）"
+	@echo "make check-names                 扫描 skills/audit/docs/根文档里的具体项目名与 change.patch 文件头本机路径（命中非零退出）"
+
+test:
+	python3 scripts/run_tests.py $(if $(ONLY),--only "$(ONLY)",)
 
 install-deps: install-openspec
 	@$(MAKE) --no-print-directory check-deps
@@ -91,18 +95,27 @@ check-senv-drift:
 	fi; \
 	echo "OK: senv 默认安装集已与本机对齐"
 
+SYNC_LIST := $(strip $(if $(SKILLS),$(SKILLS),$(SKILL)))
+
 sync-senv:
-	@[ -n "$(SKILL)" ] || { echo "用法：make sync-senv SKILL=<skill-id>" >&2; exit 2; }
+	@[ -n "$(SYNC_LIST)" ] || { echo '用法：make sync-senv SKILL=<id> 或 make sync-senv SKILLS="a b c"' >&2; exit 2; }
 	@command -v senv >/dev/null || { echo "ERR: 未安装 senv" >&2; exit 2; }
 	@senv session status | grep -q "^Session: Active" || { echo "ERR: senv 会话未激活，请先执行 senv session start" >&2; exit 2; }
-	senv skill pull "$(SKILL)" --yes
-	senv sync
-	senv skill apply "$(SKILL)" --yes
-	@rc=0; \
-	python3 scripts/check_installed_links.py --skill "$(SKILL)" "$(DEFAULT_SKILLS_DIR)" || rc=1; \
-	if [ -d "$(HOME)/.claude/skills" ]; then \
-		python3 scripts/check_installed_links.py --skill "$(SKILL)" "$(HOME)/.claude/skills" || rc=1; \
-	fi; \
+	@set -e; \
+	for s in $(SYNC_LIST); do \
+		senv skill pull "$$s" --yes; \
+	done; \
+	senv sync; \
+	for s in $(SYNC_LIST); do \
+		senv skill apply "$$s" --yes; \
+	done; \
+	rc=0; \
+	for s in $(SYNC_LIST); do \
+		python3 scripts/check_installed_links.py --skill "$$s" "$(DEFAULT_SKILLS_DIR)" || rc=1; \
+		if [ -d "$(HOME)/.claude/skills" ]; then \
+			python3 scripts/check_installed_links.py --skill "$$s" "$(HOME)/.claude/skills" || rc=1; \
+		fi; \
+	done; \
 	exit $$rc
 
 check-names:

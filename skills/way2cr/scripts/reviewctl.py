@@ -19,7 +19,9 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.error import URLError
+from urllib.parse import quote, urlparse
+import urllib.request
 
 try:
     import tomllib  # Python 3.11+
@@ -357,6 +359,59 @@ def _read_claude_settings(settings_path: Path) -> tuple[str, bool]:
     return model, has_plugin
 
 
+def _read_claude_gateway(settings_path: Path) -> tuple[str, str]:
+    """仅读取自定义 ANTHROPIC_BASE_URL 与鉴权 token（内存中消费，绝不写入返回值或日志）。"""
+    if not settings_path.is_file():
+        return "", ""
+    try:
+        raw = json.loads(settings_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "", ""
+    if not isinstance(raw, dict):
+        return "", ""
+    env = raw.get("env")
+    if not isinstance(env, dict):
+        return "", ""
+    base_url = str(env.get("ANTHROPIC_BASE_URL") or "").strip().rstrip("/")
+    token = str(env.get("ANTHROPIC_AUTH_TOKEN") or env.get("ANTHROPIC_API_KEY") or "").strip()
+    return base_url, token
+
+
+def _probe_claude_gateway_models(base_url: str, token: str, timeout: float = 3.0) -> tuple[list[str], bool]:
+    """自定义网关下 3s 超时只读探测 /v1/models；失败静默降级不阻断。"""
+    if not base_url:
+        return [], False
+    parsed = urlparse(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return [], False
+    host = (parsed.hostname or "").lower()
+    if host == "api.anthropic.com":
+        return [], False
+    headers = {"anthropic-version": "2023-06-01"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+        headers["x-api-key"] = token
+    req = urllib.request.Request(f"{base_url}/v1/models", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return [], False
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (OSError, URLError, ValueError, TimeoutError):
+        return [], False
+    items = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        return [], False
+    ids: list[str] = []
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip():
+            ids.append(item["id"].strip())
+        elif isinstance(item, str) and item.strip():
+            ids.append(item.strip())
+    deduped = _dedupe(ids)
+    return deduped, bool(deduped)
+
+
 def _read_codex_config(config_path: Path) -> tuple[list[str], str]:
     if not config_path.is_file():
         return [], ""
@@ -494,7 +549,14 @@ def probe_engines(
         if detailed:
             cfg_path = claude_settings or (Path.home() / ".claude" / "settings.json")
             cfg_model, has_plugin = _read_claude_settings(cfg_path)
-            candidates = _dedupe([*DEFAULT_CLAUDE_MODELS, cfg_model, saved_model])
+            base_url, token = _read_claude_gateway(cfg_path)
+            live_models, gw_probed = _probe_claude_gateway_models(base_url, token)
+            if gw_probed:
+                candidates = _dedupe([*live_models, cfg_model, saved_model])
+                source = "gateway+config"
+            else:
+                candidates = _dedupe([*DEFAULT_CLAUDE_MODELS, cfg_model, saved_model])
+                source = "aliases+config"
             results["claude"] = {
                 "available": bool(bin_path),
                 "binary": bin_path or "",
@@ -502,7 +564,9 @@ def probe_engines(
                 "has_code_review_plugin": has_plugin,
                 "configured_model": cfg_model,
                 "models": candidates,
-                "models_source": "aliases+config",
+                "live_models": live_models,
+                "gateway_probed": gw_probed,
+                "models_source": source,
                 "models_probed": True,
                 "saved_model": saved_model,
                 "saved_mode": saved.get("mode", ""),
