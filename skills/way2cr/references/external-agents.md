@@ -80,7 +80,7 @@ codex exec --sandbox read-only -C <git_root_abs> -m "<model>" \
 
 ## 三、输出归一化与回到主流程
 
-1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way2cr-result.json`：
+1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way2cr-<key>-result.json`：
    - `engine`：`"claude"` 或 `"codex"`
    - `status`：`"complete"`
    - `session_id`：`"<engine>-<YYYYMMDD-HHMMSS>"`

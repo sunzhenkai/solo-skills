@@ -1,6 +1,7 @@
 """way2cr 文本契约测试：校验 SKILL.md 与 5 个 references 的流程、多引擎、模型记忆与硬闸。"""
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,7 @@ class ModelMemoryTest(unittest.TestCase):
 
 class BuiltinAndExternalAgentsTest(unittest.TestCase):
     def test_builtin_covers_guidelines_and_checklist(self) -> None:
+        self.assertIn("用 `git show <to>:<path>` 读取", BUILTIN)
         self.assertIn("AGENTS.md", BUILTIN)
         self.assertIn("干净会话", BUILTIN)
         self.assertIn("默认隔离视角与证伪立场", BUILTIN)
@@ -89,6 +91,14 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
         self.assertIn('"title":', BUILTIN)
         self.assertIn("prepare-mr --export-dir", BUILTIN)
         self.assertIn('"engine": "builtin"', BUILTIN)
+
+    def test_unmentioned_mr_impact_checks(self) -> None:
+        self.assertIn("完成以下三项核验", BUILTIN)
+        self.assertIn("**MR 未提及的影响面核验**", BUILTIN)
+        self.assertIn("**共享定义的全部使用方**", BUILTIN)
+        self.assertIn("超过 10 处时优先核查对外入口、鉴权边界与序列化出参", BUILTIN)
+        self.assertIn("**放宽后的异常输入**", BUILTIN)
+        self.assertIn("原先报错、现在静默成功的，记为 finding", BUILTIN)
 
     def test_candidates_are_verified_before_report(self) -> None:
         self.assertIn("逐条复核并分级", SKILL)
@@ -131,7 +141,7 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
 
 class OcrAndDelegateTest(unittest.TestCase):
     def test_ocr_flags_and_failure_options(self) -> None:
-        self.assertIn("ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json", OCR)
+        self.assertIn("ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/way2cr-<key>-ocr.json", OCR)
         for flag in ("--effort", "--exclude", "--max-tokens-budget", "--resume", "--provider", "--model"):
             self.assertIn(flag, OCR)
         self.assertIn("`ocr llm test` 失败时停下", OCR)
@@ -177,12 +187,25 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
 
     def test_mr_freshness_gate(self) -> None:
         self.assertIn("输出报告前跑 `reviewctl check-mr`", SKILL)
-        self.assertIn("--meta-out /tmp/way2cr-meta.json", SKILL)
-        self.assertIn("--meta-out /tmp/way2cr-meta.json", MR)
+        self.assertIn("--meta-out /tmp/way2cr-<key>-meta.json", SKILL)
+        self.assertIn("--meta-out /tmp/way2cr-<key>-meta.json", MR)
         for verdict in ("`fresh`", "`stale`", "`merged` / `closed`"):
             self.assertIn(f"| {verdict} |", MR)
         self.assertIn("--mark-reviewed <head_sha>", MR)
         self.assertIn("`new_notes`", MR)
+
+    def test_review_and_tests_run_once(self) -> None:
+        self.assertIn("**一轮审查只做一遍**", BUILTIN)
+        self.assertIn("主流程接手完成剩余部分", BUILTIN)
+        self.assertIn("从核验清单抽查至少 3 条", BUILTIN)
+        self.assertIn("跨仓源码先查工作区内已克隆的仓库", BUILTIN)
+        self.assertIn("由主流程在派出 subagent 后放到后台跑一次", MR)
+
+    def test_temp_files_are_scoped_to_one_review(self) -> None:
+        self.assertIn("清理时只删本轮 `<key>` 的文件", SKILL)
+        docs = [SKILL, *(p.read_text(encoding="utf-8") for p in sorted((ROOT / "references").glob("*.md")))]
+        for path in re.findall(r"/tmp/[\w.<>*-]+", "\n".join(docs)):
+            self.assertRegex(path, r"^/tmp/way2cr-(<key>-|test-\*)")
 
     def test_optional_artifacts_and_summary_only(self) -> None:
         self.assertIn("docs/reviews/{YYYY-MM-DD}/{change-name}/", SKILL)
@@ -202,7 +225,7 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
         self.assertIn("`posted[].verified` 全为 `true` 才算发布成功", MR)
         self.assertIn("`unanchored`", MR)
         self.assertIn("prefs set --deny", MR)
-        self.assertIn("--output /tmp/way2cr-comment.md", MR)
+        self.assertIn("--output /tmp/way2cr-<key>-comment.md", MR)
         self.assertIn("reviewctl.py", MR)
         self.assertIn("test-mr", MR)
         self.assertIn("--mr-url", MR)

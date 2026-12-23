@@ -1,0 +1,82 @@
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index 589085d..f37efe1 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -10,7 +10,7 @@
+ 
+ ## 2. 读取项目底线与上下文
+ 
+-1. 根据主流程第 1 步 `reviewctl preview` 返回的 `guidelines`（如 `AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`CONTRIBUTING.md`），先完整读取其中的代码规范、并发/资源/安全红线与禁止写法，作为本轮最高优先级检查项。
++1. 根据主流程第 1 步 `reviewctl preview` 返回的 `guidelines`（如 `AGENTS.md`、`CLAUDE.md`、`.cursorrules`、`CONTRIBUTING.md`），先完整读取其中的代码规范、并发/资源/安全红线与禁止写法，作为本轮最高优先级检查项。`range` / MR 模式按被审版本列出，用 `git show <to>:<path>` 读取，不读本地工作区的同名文件。
+ 2. 若仓库根目录没有任何底线文件，可在报告结尾附一句轻量建议（例如“可在仓库根目录放一份极简 `AGENTS.md`，写 5–10 条并发、资源释放或安全底线，后续审查会自动对齐”），不要强行代写。
+ 
+ ## 3. 纯只读获取 Diff
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index c75d314..ea54a78 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -881,7 +881,11 @@ def comparison_ref(git_root: Path, branch: str) -> str:
+     return branch
+ 
+ 
+-def detect_guidelines(git_root: Path) -> list[str]:
++def detect_guidelines(git_root: Path, ref: str = "") -> list[str]:
++    """With `ref`, look at that revision: the local checkout may predate the guidelines the MR is held to."""
++    if ref:
++        tracked = set(git(["ls-tree", "--name-only", ref, "--", *GUIDELINE_CANDIDATES], git_root).splitlines())
++        return [rel for rel in GUIDELINE_CANDIDATES if rel in tracked]
+     return [rel for rel in GUIDELINE_CANDIDATES if (git_root / rel).is_file()]
+ 
+ 
+@@ -1099,7 +1103,7 @@ def preview_changes(
+         **resolved,
+         "mode": mode,
+         **meta_refs,
+-        "guidelines": detect_guidelines(git_root),
++        "guidelines": detect_guidelines(git_root, to_ref.strip() if mode == "range" else ""),
+         "reviewable_files": reviewable,
+         "excluded_files": excluded,
+         "summary": {
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index 5d5995e..f994539 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -1106,6 +1106,7 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         self._git(seed, "checkout", "-b", "feat/mr-43")
+         (seed / "keep.txt").write_text("v1\nmr change\n", encoding="utf-8")
+         (seed / "added.go").write_text("package svc\n", encoding="utf-8")
++        (seed / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+         (seed / "obsolete.txt").unlink()
+         self._git(seed, "add", "-A")
+         self._git(seed, "commit", "-m", "mr 43 work")
+@@ -1143,13 +1144,16 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         self.assertEqual(self._git(local, "status", "--porcelain"), "")
+ 
+         rev_paths = {f["path"] for f in prep["preview"]["reviewable_files"]}
+-        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt"})
++        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt", "AGENTS.md"})
++        # AGENTS.md exists only on the MR head, never in the local checkout
++        self.assertFalse((local / "AGENTS.md").exists())
++        self.assertEqual(prep["preview"]["guidelines"], ["AGENTS.md"])
+         self.assertNotIn("base_v2.txt", rev_paths)
+ 
+         snap = prep["snapshot"]
+         self.assertTrue(Path(snap["diff_patch"]).is_file())
+         self.assertIn("mr change", Path(snap["diff_patch"]).read_text(encoding="utf-8"))
+-        self.assertEqual(sorted(snap["exported_files"]), ["added.go", "keep.txt"])
++        self.assertEqual(sorted(snap["exported_files"]), ["AGENTS.md", "added.go", "keep.txt"])
+         self.assertTrue((Path(snap["files_dir"]) / "keep.txt").is_file())
+         self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
+         self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index ae7bc67..91239c9 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -69,6 +69,7 @@ class ModelMemoryTest(unittest.TestCase):
+ 
+ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+     def test_builtin_covers_guidelines_and_checklist(self) -> None:
++        self.assertIn("用 `git show <to>:<path>` 读取", BUILTIN)
+         self.assertIn("AGENTS.md", BUILTIN)
+         self.assertIn("干净会话", BUILTIN)
+         self.assertIn("默认隔离视角与证伪立场", BUILTIN)

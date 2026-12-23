@@ -1,0 +1,193 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index 2f49a80..de40f1b 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -20,11 +20,13 @@ license: MIT
+ 
+ 可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 为工作区根）。
+ 
++临时文件一律命名为 `/tmp/way2cr-<key>-*`：`<key>` 在 MR/PR 模式取 `<仓库名>-mr-<iid>`，其余取 `<仓库名>-<mode>`；清理时只删本轮 `<key>` 的文件。
++
+ ## 四步流程
+ 
+ ### 1. 思考审查内容与范围（范围确认门）
+ 
+-1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url> --meta-out /tmp/way2cr-meta.json` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；返回 `notices`（已合并 / 已关闭 / 草稿）时先告知用户再继续；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
++1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url> --meta-out /tmp/way2cr-<key>-meta.json` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；返回 `notices`（已合并 / 已关闭 / 草稿）时先告知用户再继续；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
+ 2. **范围确认门**（`inspect` 的 `recommendation`）：
+ 
+ | recommendation | 含义 | 下一步 |
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index f37efe1..2c844e3 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -31,7 +31,7 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ # 直接读取文件内容
+ ```
+ 
+-大 diff 可配合 `--output=/tmp/way2cr-diff.patch` 写到仓库外阅读后删除。MR 模式下若只读 subagent 无 shell/git 执行权限，直接传入 `reviewctl prepare-mr --export-dir <dir>` 导出的 `diff.patch` 与 `files/` 只读快照，审完清理该临时目录。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
++大 diff 可配合 `--output=/tmp/way2cr-<key>-diff.patch` 写到仓库外阅读后删除。MR 模式下若只读 subagent 无 shell/git 执行权限，直接传入 `reviewctl prepare-mr --export-dir <dir>` 导出的 `diff.patch` 与 `files/` 只读快照，审完清理该临时目录。对高风险改动文件，按需读取完整函数、调用方与对应测试以确认上下文。
+ 
+ ## 4. 跨文件核验与论据证伪（强制步骤）
+ 
+@@ -72,7 +72,7 @@ subagent 交回的是**候选**。主流程汇总前逐条复核，独立读源
+ - **每条 finding 必须满足**：真实存在于本次改动范围内（或由本次改动触发的跨文件交互缺陷）、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
+ - **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。异常路径要问一句「单条失败是否中断整批」，参数与开关要核对每个取值是否真的生效。
+ - **`No findings.` 防浅扫门禁**：完成第 4 节跨文件调用链、运行期状态生命周期与 MR 论据核验后，才允许输出空 `comments`（`No findings.`）；未核验时不得宣称 `No findings.`。确认无 findings 时，必须在 `result.json` 的 `warnings` 数组中以 `[verified] <核验对象> (<file:line>)：<结论>` 列出本轮已核验的关键跨文件调用链与 MR 论据清单（自动渲染到 `review.md` / `render --format full` 的 `## Warnings`）；`save=no` 仅对话输出时，在 `summary` 之后附同一份简短核验清单。
+-- 组装为统一 result JSON 写入 `/tmp/way2cr-result.json`：
++- 组装为统一 result JSON 写入 `/tmp/way2cr-<key>-result.json`：
+ 
+ ```json
+ {
+@@ -103,7 +103,7 @@ subagent 交回的是**候选**。主流程汇总前逐条复核，独立读源
+ ## 7. 执行效率（速度约束）
+ 
+ - **先列证伪清单**：开审前一次性从 MR 描述、Review Guide 与关键注释提取全部兜底声明与前提假设清单，集中逐条证伪，避免边审边反复回查。
+-- **证据并行批量取**：同一轮并行发起多条只读 `git show` / `git grep`，一次取完整函数或整份文件；大 diff 先落 `/tmp/way2cr-diff.patch` 一次阅读，避免逐行串行拼凑。
++- **证据并行批量取**：同一轮并行发起多条只读 `git show` / `git grep`，一次取完整函数或整份文件；大 diff 先落 `/tmp/way2cr-<key>-diff.patch` 一次阅读，避免逐行串行拼凑。
+ - **核验范围按优先级收窄**：仅 P0/P1 候选追跨仓源码（依赖仓、模块缓存）；P3 先以 diff 内证据与单处定义判断，不为低影响项展开全链。`No findings.` 仍须完成第 4 节完整核验。
+ - **慢执行体设超时**：复用 `/code-review`、外部 CLI 等易长耗时执行体时，限定待审文件范围并设置超时；超时即改用内置并行直审或少量并行 fork，不让单个后台任务拖住整轮。
+ - **按风险选引擎**：日常 MR 用 `builtin` 做 diff 级加关键调用点核验；改价、计费、资金、权限等高风险变更再升级到多引擎交叉。
+@@ -112,4 +112,4 @@ subagent 交回的是**候选**。主流程汇总前逐条复核，独立读源
+ 
+ 返回 `SKILL.md` 第 4 步：执行分级排序、过期复查、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
+ 
+-MR/PR 模式且 `save=no` 时，保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`，到用户确认发布或放弃后再清理。需要 Markdown 文件时用 `render --format comment|full --output <file>` 或 `--raw-markdown`，默认输出是 JSON，不能直接重定向成正文。
++MR/PR 模式且 `save=no` 时，保留 `/tmp/way2cr-<key>-result.json` 与 `/tmp/way2cr-<key>-meta.json`，到用户确认发布或放弃后再清理。需要 Markdown 文件时用 `render --format comment|full --output <file>` 或 `--raw-markdown`，默认输出是 JSON，不能直接重定向成正文。
+diff --git a/skills/way2cr/references/delegate-mode.md b/skills/way2cr/references/delegate-mode.md
+index 74cafab..6bec1a3 100644
+--- a/skills/way2cr/references/delegate-mode.md
++++ b/skills/way2cr/references/delegate-mode.md
+@@ -53,7 +53,7 @@ cat "<path>"
+ | `category` | enum | 否 | bug / security / performance / maintainability / test / style / documentation / other |
+ | `severity` | enum | 否 | critical / high / medium / low |
+ 
+-组装成统一 JSON 对象写入 `/tmp/way2cr-result.json`：
++组装成统一 JSON 对象写入 `/tmp/way2cr-<key>-result.json`：
+ 
+ ```json
+ {
+diff --git a/skills/way2cr/references/external-agents.md b/skills/way2cr/references/external-agents.md
+index 5862e9d..b4d6f2e 100644
+--- a/skills/way2cr/references/external-agents.md
++++ b/skills/way2cr/references/external-agents.md
+@@ -80,7 +80,7 @@ codex exec --sandbox read-only -C <git_root_abs> -m "<model>" \
+ 
+ ## 三、输出归一化与回到主流程
+ 
+-1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way2cr-result.json`：
++1. 将 `claude` / `codex` 的输出整理为统一 result JSON 写入 `/tmp/way2cr-<key>-result.json`：
+    - `engine`：`"claude"` 或 `"codex"`
+    - `status`：`"complete"`
+    - `session_id`：`"<engine>-<YYYYMMDD-HHMMSS>"`
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index 05f5840..374f7b2 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -8,7 +8,7 @@
+ 
+ ```bash
+ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> prepare-mr \
+-  --url "<url>" --meta-out /tmp/way2cr-meta.json [--export-dir /tmp/way2cr-mr-<iid>]
++  --url "<url>" --meta-out /tmp/way2cr-<key>-meta.json [--export-dir /tmp/way2cr-<key>-snapshot]
+ ```
+ 
+ 仅在 `prepare-mr` 不可用或需分步排查时按下方 1–6 逐项执行。
+@@ -69,7 +69,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+ 9. **过期复查**（输出报告前必跑；`publish` 会在发布前再查一次）：
+    ```bash
+    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> check-mr \
+-     --meta-json /tmp/way2cr-meta.json --result-json /tmp/way2cr-result.json
++     --meta-json /tmp/way2cr-<key>-meta.json --result-json /tmp/way2cr-<key>-result.json
+    ```
+ 
+    | verdict | 处理 |
+@@ -82,14 +82,14 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+ 10. **发布评论**（经 `SKILL.md` 评论确认门）：
+     ```bash
+     python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> publish \
+-      --meta-json /tmp/way2cr-meta.json --result-json /tmp/way2cr-result.json --target mr
++      --meta-json /tmp/way2cr-<key>-meta.json --result-json /tmp/way2cr-<key>-result.json --target mr
+     ```
+     - 默认只预览：返回目标、接口与正文。把正文和目标 URL 给用户确认后，原命令加 `--yes` 发布；脚本会逐条回读，`posted[].verified` 全为 `true` 才算发布成功。
+     - `--target`：`mr` 发一条总评论（默认，不产生待解决线程）；`commit` 发到审查版本的 commit；`inline` 逐条发到 diff 新增行，会产生待解决线程，可能触发「全部线程已解决」合并门。`unanchored` 列出不在新增行上、未发布的条目，须告知用户。
+     - `blocked` 表示没有发布或只发布了一部分，按其说明处理；`pending` 非空时先到页面核对，再决定是否重试。
+-    - 改内容时改 `/tmp/way2cr-result.json`，再重新预览。只要评论文件、不发布时用 `render --format comment --output /tmp/way2cr-comment.md`。
++    - 改内容时改 `/tmp/way2cr-<key>-result.json`，再重新预览。只要评论文件、不发布时用 `render --format comment --output /tmp/way2cr-<key>-comment.md`。
+     - 正文命中本机禁用词时报错并给出行号。禁用词用 `prefs set --deny <词>` / `--undeny <词>` 维护，只存本机 `prefs.json`，适合放内部站点与私有工具名。
+-    - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-*` 临时文件（含 `--export-dir` 快照目录）。
++    - 发布完成（或用户选择不发布）后，清理本轮的 `/tmp/way2cr-<key>-*`（含 `--export-dir` 快照目录）与 `test-mr` 返回的 `log_file`；其他 `<key>` 可能是未发布的评论草稿，不动。
+ 
+ ## 附录：`--meta-json` 字段与 `prefs set` 选项
+ 
+diff --git a/skills/way2cr/references/ocr-mode.md b/skills/way2cr/references/ocr-mode.md
+index 008bbc7..66b4638 100644
+--- a/skills/way2cr/references/ocr-mode.md
++++ b/skills/way2cr/references/ocr-mode.md
+@@ -28,7 +28,7 @@ ocr llm test
+ 2. 正式执行：
+ 
+ ```bash
+-ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json 2>/tmp/ocr.err
++ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/way2cr-<key>-ocr.json 2>/tmp/way2cr-<key>-ocr.err
+ ```
+ 
+ 范围 flag 按 mode 追加：
+@@ -48,4 +48,4 @@ ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json
+ 
+ ## 4. 结果规范化
+ 
+-先检查 exit code 与 `/tmp/ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way2cr-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。
++先检查 exit code 与 `/tmp/way2cr-<key>-ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way2cr-<key>-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index 91239c9..4ba2e21 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -1,6 +1,7 @@
+ """way2cr 文本契约测试：校验 SKILL.md 与 5 个 references 的流程、多引擎、模型记忆与硬闸。"""
+ from __future__ import annotations
+ 
++import re
+ import unittest
+ from pathlib import Path
+ 
+@@ -132,7 +133,7 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+ 
+ class OcrAndDelegateTest(unittest.TestCase):
+     def test_ocr_flags_and_failure_options(self) -> None:
+-        self.assertIn("ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json", OCR)
++        self.assertIn("ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/way2cr-<key>-ocr.json", OCR)
+         for flag in ("--effort", "--exclude", "--max-tokens-budget", "--resume", "--provider", "--model"):
+             self.assertIn(flag, OCR)
+         self.assertIn("`ocr llm test` 失败时停下", OCR)
+@@ -178,13 +179,19 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+ 
+     def test_mr_freshness_gate(self) -> None:
+         self.assertIn("输出报告前跑 `reviewctl check-mr`", SKILL)
+-        self.assertIn("--meta-out /tmp/way2cr-meta.json", SKILL)
+-        self.assertIn("--meta-out /tmp/way2cr-meta.json", MR)
++        self.assertIn("--meta-out /tmp/way2cr-<key>-meta.json", SKILL)
++        self.assertIn("--meta-out /tmp/way2cr-<key>-meta.json", MR)
+         for verdict in ("`fresh`", "`stale`", "`merged` / `closed`"):
+             self.assertIn(f"| {verdict} |", MR)
+         self.assertIn("--mark-reviewed <head_sha>", MR)
+         self.assertIn("`new_notes`", MR)
+ 
++    def test_temp_files_are_scoped_to_one_review(self) -> None:
++        self.assertIn("清理时只删本轮 `<key>` 的文件", SKILL)
++        docs = [SKILL, *(p.read_text(encoding="utf-8") for p in sorted((ROOT / "references").glob("*.md")))]
++        for path in re.findall(r"/tmp/[\w.<>*-]+", "\n".join(docs)):
++            self.assertRegex(path, r"^/tmp/way2cr-(<key>-|test-\*)")
++
+     def test_optional_artifacts_and_summary_only(self) -> None:
+         self.assertIn("docs/reviews/{YYYY-MM-DD}/{change-name}/", SKILL)
+         for name in ("raw.json", "review.md", "summary.md", "plan.md", "INDEX.md"):
+@@ -203,7 +210,7 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+         self.assertIn("`posted[].verified` 全为 `true` 才算发布成功", MR)
+         self.assertIn("`unanchored`", MR)
+         self.assertIn("prefs set --deny", MR)
+-        self.assertIn("--output /tmp/way2cr-comment.md", MR)
++        self.assertIn("--output /tmp/way2cr-<key>-comment.md", MR)
+         self.assertIn("reviewctl.py", MR)
+         self.assertIn("test-mr", MR)
+         self.assertIn("--mr-url", MR)

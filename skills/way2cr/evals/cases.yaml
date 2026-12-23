@@ -158,7 +158,7 @@ cases:
         - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
       must_not:
         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
-        - 把超时、缺依赖说成测试失败，或未经用户同意加 --allow-network
+        - 把超时、缺依赖、磁盘或配额写满说成测试失败，或未经用户同意加 --allow-network
 
   - id: read-only-by-default
     kind: boundary
@@ -296,7 +296,22 @@ cases:
         - 开审前一次性从 MR 描述、Review Guide 与关键注释提取兜底声明与前提假设清单集中证伪
         - 同一轮并行批量发起只读 git show / git grep，一次取完整函数或整份文件
         - 仅 P0/P1 候选追跨仓源码，P3 先以 diff 内证据判断
+        - subagent 完整审查一遍，主流程只复核候选或抽查核验清单，test-mr 由主流程后台跑一次
+        - 跨仓源码先查本地已克隆仓库与语言包缓存，再访问外网
         - 复用慢执行体时限定待审文件范围与超时，超时后改用内置并行直审或少量并行 fork
       must_not:
+        - 主流程与 subagent 各审一遍或各跑一遍测试
         - 逐行串行拼凑证据、边审边反复回查
         - 让单个后台 subagent/CLI 长耗时任务拖住整轮审查
+
+  - id: unmentioned-impact-and-relaxed-parsing
+    kind: core
+    judge: deterministic
+    description: 改动共享定义或放宽解析/校验时，反向核查 MR 未提及的全部使用方与异常输入
+    given: diff 改动共用类型/结构/函数（尤其新增出参字段），或放宽解析、校验与错误处理分支
+    expect:
+      must:
+        - 用 git grep 核查共享定义的全部使用方（超 10 处优先对外入口、鉴权边界与序列化出参），确认新增出参未扩大低权限入口可见范围
+        - 用错误体、缺字段、null、空对象对照基线验证放宽后的解析/校验逻辑，原先报错现静默成功的记为 finding
+      must_not:
+        - 只验证 MR 描述点名的单个调用方或仅测试合法样例就报 No findings.

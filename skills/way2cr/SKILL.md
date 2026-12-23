@@ -20,11 +20,13 @@ license: MIT
 
 可选：业务背景 `-b <一句话>` / `-B <md路径>`；审查深度 `effort=low|medium|high`；更换已记住模型时传 `model=` 或说「换模型」。机械步骤统一用 [`scripts/reviewctl.py`](scripts/reviewctl.py)（`--root` 为工作区根）。
 
+临时文件一律命名为 `/tmp/way2cr-<key>-*`：`<key>` 在 MR/PR 模式取 `<仓库名>-mr-<iid>`，其余取 `<仓库名>-<mode>`；清理时只删本轮 `<key>` 的文件。
+
 ## 四步流程
 
 ### 1. 思考审查内容与范围（范围确认门）
 
-1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url> --meta-out /tmp/way2cr-meta.json` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；返回 `notices`（已合并 / 已关闭 / 草稿）时先告知用户再继续；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
+1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url> --meta-out /tmp/way2cr-<key>-meta.json` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；返回 `notices`（已合并 / 已关闭 / 草稿）时先告知用户再继续；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
 2. **范围确认门**（`inspect` 的 `recommendation`）：
 
 | recommendation | 含义 | 下一步 |

@@ -28,7 +28,7 @@ ocr llm test
 2. 正式执行：
 
 ```bash
-ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json 2>/tmp/ocr.err
+ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/way2cr-<key>-ocr.json 2>/tmp/way2cr-<key>-ocr.err
 ```
 
 范围 flag 按 mode 追加：
@@ -48,4 +48,4 @@ ocr review --audience agent --format json --repo <git_root_abs> -o /tmp/ocr.json
 
 ## 4. 结果规范化
 
-先检查 exit code 与 `/tmp/ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way2cr-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。
+先检查 exit code 与 `/tmp/way2cr-<key>-ocr.err`；JSON 中 `status=skipped` 视为无审查对象，不是失败。确保结果 JSON 包含 `"engine": "ocr"` 并保存到 `/tmp/way2cr-<key>-result.json`（`reviewctl write` 会从 `llm.{provider,model}` 读取真实后端），随后回到 `SKILL.md` 第 4 步分级、输出总结与可选落盘。

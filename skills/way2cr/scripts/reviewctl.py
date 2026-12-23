@@ -134,8 +134,9 @@ ENV_ERROR_RE = re.compile(
     r"^(?:go: |\S+\.go:\d+:\d+: |\s+).*(?:module lookup disabled by GOPROXY=off|dial tcp|i/o timeout|"
     r"TLS handshake timeout|unrecognized import path|could not read Username)"
     r"|^go: .*(?:toolchain not available|requires go >= |download go\d)"
-    r"|no space left on device"
+    r"|(?i:no space left on device|disk quota exceeded)"
 )
+DISK_FULL_RE = re.compile(r"no space left on device|disk quota exceeded", re.IGNORECASE)
 GIT_DIFF_ARGS = ("--no-ext-diff", "--no-textconv", "--no-color")
 
 
@@ -881,7 +882,11 @@ def comparison_ref(git_root: Path, branch: str) -> str:
     return branch
 
 
-def detect_guidelines(git_root: Path) -> list[str]:
+def detect_guidelines(git_root: Path, ref: str = "") -> list[str]:
+    """With `ref`, look at that revision: the local checkout may predate the guidelines the MR is held to."""
+    if ref:
+        tracked = set(git(["ls-tree", "--name-only", ref, "--", *GUIDELINE_CANDIDATES], git_root).splitlines())
+        return [rel for rel in GUIDELINE_CANDIDATES if rel in tracked]
     return [rel for rel in GUIDELINE_CANDIDATES if (git_root / rel).is_file()]
 
 
@@ -1099,7 +1104,7 @@ def preview_changes(
         **resolved,
         "mode": mode,
         **meta_refs,
-        "guidelines": detect_guidelines(git_root),
+        "guidelines": detect_guidelines(git_root, to_ref.strip() if mode == "range" else ""),
         "reviewable_files": reviewable,
         "excluded_files": excluded,
         "summary": {
@@ -2343,6 +2348,10 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
     env_errors = [e for e in compile_errors if any(ENV_ERROR_RE.search(ln) for ln in e["lines"])]
     env_failed = _dedupe([e["package"].removesuffix("_test") for e in env_errors])
     compile_errors = [e for e in compile_errors if e not in env_errors]
+    # A full disk usually breaks a dependency; go then marks every dependent package as "[build failed]".
+    if not compile_errors and any(DISK_FULL_RE.search(ln) for ln in lines):
+        unbuilt = [p["package"] for p in packages if p["detail"] in ("[build failed]", "[setup failed]")]
+        env_failed = _dedupe([*env_failed, *unbuilt])
     failed_packages = [p["package"] for p in packages if p["status"] == "fail" and p["package"] not in env_failed]
     passed_packages = [p["package"] for p in packages if p["status"] == "ok"]
     no_test_packages = [p["package"] for p in packages if p["status"] == "no_tests"]

@@ -1,0 +1,77 @@
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index b041c6a..1bd0c26 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -158,7 +158,7 @@ cases:
+         - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
+       must_not:
+         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
+-        - 把超时、缺依赖说成测试失败，或未经用户同意加 --allow-network
++        - 把超时、缺依赖、磁盘或配额写满说成测试失败，或未经用户同意加 --allow-network
+ 
+   - id: read-only-by-default
+     kind: boundary
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index a0866df..05f5840 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -65,7 +65,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+      | `new_failures`（1） | 基线通过或无此包、MR 失败，可作为 finding 的复现依据 |
+      | `preexisting_only`（1） | 失败在基线已存在，不算 MR 问题 |
+      | `preexisting_with_unverified_changes`（1） | 变更包被预存失败遮蔽且定向补跑没有结果，写入 `warnings` |
+-     | `inconclusive`（2） | 超时、缺依赖或基线无完整结果。把原因写入 `warnings`，不得报成失败或通过；最多换一次方式重试（缩小 `--cmd` 或加大 `--timeout`） |
++     | `inconclusive`（2） | 超时、缺依赖、磁盘或配额写满，或基线无完整结果。把原因写入 `warnings`，不得报成失败或通过；最多换一次方式重试（缩小 `--cmd` 或加大 `--timeout`） |
+ 9. **过期复查**（输出报告前必跑；`publish` 会在发布前再查一次）：
+    ```bash
+    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> check-mr \
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index ea54a78..1284663 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -134,8 +134,9 @@ ENV_ERROR_RE = re.compile(
+     r"^(?:go: |\S+\.go:\d+:\d+: |\s+).*(?:module lookup disabled by GOPROXY=off|dial tcp|i/o timeout|"
+     r"TLS handshake timeout|unrecognized import path|could not read Username)"
+     r"|^go: .*(?:toolchain not available|requires go >= |download go\d)"
+-    r"|no space left on device"
++    r"|(?i:no space left on device|disk quota exceeded)"
+ )
++DISK_FULL_RE = re.compile(r"no space left on device|disk quota exceeded", re.IGNORECASE)
+ GIT_DIFF_ARGS = ("--no-ext-diff", "--no-textconv", "--no-color")
+ 
+ 
+@@ -2347,6 +2348,10 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+     env_errors = [e for e in compile_errors if any(ENV_ERROR_RE.search(ln) for ln in e["lines"])]
+     env_failed = _dedupe([e["package"].removesuffix("_test") for e in env_errors])
+     compile_errors = [e for e in compile_errors if e not in env_errors]
++    # A full disk usually breaks a dependency; go then marks every dependent package as "[build failed]".
++    if not compile_errors and any(DISK_FULL_RE.search(ln) for ln in lines):
++        unbuilt = [p["package"] for p in packages if p["detail"] in ("[build failed]", "[setup failed]")]
++        env_failed = _dedupe([*env_failed, *unbuilt])
+     failed_packages = [p["package"] for p in packages if p["status"] == "fail" and p["package"] not in env_failed]
+     passed_packages = [p["package"] for p in packages if p["status"] == "ok"]
+     no_test_packages = [p["package"] for p in packages if p["status"] == "no_tests"]
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index f994539..3fe6202 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -1210,6 +1210,20 @@ Use `ocr llm test --provider <name>` to verify credentials.
+                             "--log-dir", logs)
+         self.assertEqual(code, 2)
+ 
++    def test_disk_full_is_inconclusive_unless_code_really_failed(self) -> None:
++        def outcome(log: str) -> str:
++            return rc._classify_outcome(rc._parse_test_output(log, 1), log, 1, False, 300)[0]
++
++        for msg in ("disk quota exceeded", "Disk quota exceeded", "no space left on device"):
++            dep = f"# example.invalid/dep\ncompile: writing output: write $WORK/b1/_pkg_.a: {msg}\n"
++            built = dep + "FAIL\texample.invalid/svc/core [build failed]\nFAIL\n"
++            self.assertEqual(outcome(built), "inconclusive", msg)
++            self.assertEqual(rc._parse_test_output(built, 1)["failed_packages"], [])
++            # Genuine failures next to a full disk stay failures
++            self.assertEqual(outcome(built + "# example.invalid/svc/x\nx/x.go:3:1: undefined: y\n"), "failed")
++            self.assertEqual(outcome(built + "--- FAIL: TestX (0.00s)\nFAIL\texample.invalid/svc/y\t0.01s\n"), "failed")
++        self.assertEqual(outcome("FAIL\texample.invalid/svc/core [build failed]\nFAIL\n"), "failed")
++
+     def test_go_test_env_is_offline_and_reads_local_module_cache(self) -> None:
+         cache = self.tmp / "home" / "go" / "pkg" / "mod" / "cache" / "download"
+         ver = cache / "private.example.invalid" / "lib" / "@v"

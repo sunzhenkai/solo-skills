@@ -1106,6 +1106,7 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self._git(seed, "checkout", "-b", "feat/mr-43")
         (seed / "keep.txt").write_text("v1\nmr change\n", encoding="utf-8")
         (seed / "added.go").write_text("package svc\n", encoding="utf-8")
+        (seed / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
         (seed / "obsolete.txt").unlink()
         self._git(seed, "add", "-A")
         self._git(seed, "commit", "-m", "mr 43 work")
@@ -1143,13 +1144,16 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self.assertEqual(self._git(local, "status", "--porcelain"), "")
 
         rev_paths = {f["path"] for f in prep["preview"]["reviewable_files"]}
-        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt"})
+        self.assertEqual(rev_paths, {"keep.txt", "added.go", "obsolete.txt", "AGENTS.md"})
+        # AGENTS.md exists only on the MR head, never in the local checkout
+        self.assertFalse((local / "AGENTS.md").exists())
+        self.assertEqual(prep["preview"]["guidelines"], ["AGENTS.md"])
         self.assertNotIn("base_v2.txt", rev_paths)
 
         snap = prep["snapshot"]
         self.assertTrue(Path(snap["diff_patch"]).is_file())
         self.assertIn("mr change", Path(snap["diff_patch"]).read_text(encoding="utf-8"))
-        self.assertEqual(sorted(snap["exported_files"]), ["added.go", "keep.txt"])
+        self.assertEqual(sorted(snap["exported_files"]), ["AGENTS.md", "added.go", "keep.txt"])
         self.assertTrue((Path(snap["files_dir"]) / "keep.txt").is_file())
         self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
         self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
@@ -1205,6 +1209,20 @@ Use `ocr llm test --provider <name>` to verify credentials.
         code, _ = self._cli("--root", str(ws), "test-mr", "--repo", "gosvc", "--ref", missing, "--base-ref", failing,
                             "--log-dir", logs)
         self.assertEqual(code, 2)
+
+    def test_disk_full_is_inconclusive_unless_code_really_failed(self) -> None:
+        def outcome(log: str) -> str:
+            return rc._classify_outcome(rc._parse_test_output(log, 1), log, 1, False, 300)[0]
+
+        for msg in ("disk quota exceeded", "Disk quota exceeded", "no space left on device"):
+            dep = f"# example.invalid/dep\ncompile: writing output: write $WORK/b1/_pkg_.a: {msg}\n"
+            built = dep + "FAIL\texample.invalid/svc/core [build failed]\nFAIL\n"
+            self.assertEqual(outcome(built), "inconclusive", msg)
+            self.assertEqual(rc._parse_test_output(built, 1)["failed_packages"], [])
+            # Genuine failures next to a full disk stay failures
+            self.assertEqual(outcome(built + "# example.invalid/svc/x\nx/x.go:3:1: undefined: y\n"), "failed")
+            self.assertEqual(outcome(built + "--- FAIL: TestX (0.00s)\nFAIL\texample.invalid/svc/y\t0.01s\n"), "failed")
+        self.assertEqual(outcome("FAIL\texample.invalid/svc/core [build failed]\nFAIL\n"), "failed")
 
     def test_go_test_env_is_offline_and_reads_local_module_cache(self) -> None:
         cache = self.tmp / "home" / "go" / "pkg" / "mod" / "cache" / "download"

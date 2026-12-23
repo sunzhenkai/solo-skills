@@ -53,7 +53,7 @@ cat "<path>"
 | `category` | enum | 否 | bug / security / performance / maintainability / test / style / documentation / other |
 | `severity` | enum | 否 | critical / high / medium / low |
 
-组装成统一 JSON 对象写入 `/tmp/way2cr-result.json`：
+组装成统一 JSON 对象写入 `/tmp/way2cr-<key>-result.json`：
 
 ```json
 {

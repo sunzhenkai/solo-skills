@@ -8,7 +8,7 @@
 
 ```bash
 python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> prepare-mr \
-  --url "<url>" --meta-out /tmp/way2cr-meta.json [--export-dir /tmp/way2cr-mr-<iid>]
+  --url "<url>" --meta-out /tmp/way2cr-<key>-meta.json [--export-dir /tmp/way2cr-<key>-snapshot]
 ```
 
 仅在 `prepare-mr` 不可用或需分步排查时按下方 1–6 逐项执行。
@@ -49,7 +49,7 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
    - `builtin`：默认派只读 subagent 在隔离上下文按 `references/builtin-review.md` 审查 `origin/<target_branch>..refs/code-review/*`，并传入提取的 MR 描述/论据清单与既有讨论摘要；
    - `claude` / `ocr`：直接使用上述 `origin/<target_branch>..refs/code-review/*` 范围；
    - `codex`：因不得 checkout，走只读 `codex exec --sandbox read-only` 审查上述范围（详见 `references/external-agents.md`）。
-8. **可选：MR 临时环境跑测**（替代手工 `git archive` 与全量刷屏跑测）：
+8. **可选：MR 临时环境跑测**（替代手工 `git archive` 与全量刷屏跑测）。由主流程在派出 subagent 后放到后台跑一次；subagent 只写最小探针，不跑包级或全量测试，避免两份测试争抢编译缓存与磁盘：
    ```bash
    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> test-mr \
      --repo <git_root_abs> --ref refs/code-review/mr-<iid> --base-ref origin/<target_branch> --format text
@@ -65,11 +65,11 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
      | `new_failures`（1） | 基线通过或无此包、MR 失败，可作为 finding 的复现依据 |
      | `preexisting_only`（1） | 失败在基线已存在，不算 MR 问题 |
      | `preexisting_with_unverified_changes`（1） | 变更包被预存失败遮蔽且定向补跑没有结果，写入 `warnings` |
-     | `inconclusive`（2） | 超时、缺依赖或基线无完整结果。把原因写入 `warnings`，不得报成失败或通过；最多换一次方式重试（缩小 `--cmd` 或加大 `--timeout`） |
+     | `inconclusive`（2） | 超时、缺依赖、磁盘或配额写满，或基线无完整结果。把原因写入 `warnings`，不得报成失败或通过；最多换一次方式重试（缩小 `--cmd` 或加大 `--timeout`） |
 9. **过期复查**（输出报告前必跑；`publish` 会在发布前再查一次）：
    ```bash
    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> check-mr \
-     --meta-json /tmp/way2cr-meta.json --result-json /tmp/way2cr-result.json
+     --meta-json /tmp/way2cr-<key>-meta.json --result-json /tmp/way2cr-<key>-result.json
    ```
 
    | verdict | 处理 |
@@ -82,14 +82,14 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
 10. **发布评论**（经 `SKILL.md` 评论确认门）：
     ```bash
     python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> publish \
-      --meta-json /tmp/way2cr-meta.json --result-json /tmp/way2cr-result.json --target mr
+      --meta-json /tmp/way2cr-<key>-meta.json --result-json /tmp/way2cr-<key>-result.json --target mr
     ```
     - 默认只预览：返回目标、接口与正文。把正文和目标 URL 给用户确认后，原命令加 `--yes` 发布；脚本会逐条回读，`posted[].verified` 全为 `true` 才算发布成功。
     - `--target`：`mr` 发一条总评论（默认，不产生待解决线程）；`commit` 发到审查版本的 commit；`inline` 逐条发到 diff 新增行，会产生待解决线程，可能触发「全部线程已解决」合并门。`unanchored` 列出不在新增行上、未发布的条目，须告知用户。
     - `blocked` 表示没有发布或只发布了一部分，按其说明处理；`pending` 非空时先到页面核对，再决定是否重试。
-    - 改内容时改 `/tmp/way2cr-result.json`，再重新预览。只要评论文件、不发布时用 `render --format comment --output /tmp/way2cr-comment.md`。
+    - 改内容时改 `/tmp/way2cr-<key>-result.json`，再重新预览。只要评论文件、不发布时用 `render --format comment --output /tmp/way2cr-<key>-comment.md`。
     - 正文命中本机禁用词时报错并给出行号。禁用词用 `prefs set --deny <词>` / `--undeny <词>` 维护，只存本机 `prefs.json`，适合放内部站点与私有工具名。
-    - 发布完成（或用户选择不发布）后，清理 `/tmp/way2cr-*` 临时文件（含 `--export-dir` 快照目录）。
+    - 发布完成（或用户选择不发布）后，清理本轮的 `/tmp/way2cr-<key>-*`（含 `--export-dir` 快照目录）与 `test-mr` 返回的 `log_file`；其他 `<key>` 可能是未发布的评论草稿，不动。
 
 ## 附录：`--meta-json` 字段与 `prefs set` 选项
 

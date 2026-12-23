@@ -1,0 +1,58 @@
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index b375d7a..fc1cec3 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -303,3 +303,15 @@ cases:
+         - 主流程与 subagent 各审一遍或各跑一遍测试
+         - 逐行串行拼凑证据、边审边反复回查
+         - 让单个后台 subagent/CLI 长耗时任务拖住整轮审查
++
++  - id: unmentioned-impact-and-relaxed-parsing
++    kind: core
++    judge: deterministic
++    description: 改动共享定义或放宽解析/校验时，反向核查 MR 未提及的全部使用方与异常输入
++    given: diff 改动共用类型/结构/函数（尤其新增出参字段），或放宽解析、校验与错误处理分支
++    expect:
++      must:
++        - 用 git grep 核查共享定义的全部使用方（超 10 处优先对外入口、鉴权边界与序列化出参），确认新增出参未扩大低权限入口可见范围
++        - 用错误体、缺字段、null、空对象对照基线验证放宽后的解析/校验逻辑，原先报错现静默成功的记为 finding
++      must_not:
++        - 只验证 MR 描述点名的单个调用方或仅测试合法样例就报 No findings.
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index 86780cc..f83a747 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -36,10 +36,13 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 
+ ## 4. 跨文件核验与论据证伪（强制步骤）
+ 
+-审查不止步于 diff 表面，必须跳出 diff 读取相关源码完成以下两项核验（每项记录真实 `file:line`）：
++审查不止步于 diff 表面，必须跳出 diff 读取相关源码完成以下三项核验（每项记录真实 `file:line`）：
+ 
+ 1. **MR 描述 / Review Guide / 关键注释论据证伪**：提取 MR 描述、Review Guide、commit message 与 diff 关键注释中的兜底声明与前提假设（如「已有某监控指标/告警持续覆盖」「仅启动期发生」「上游已校验或保证非空」「仅冷路径调用」「不会并发访问」），用只读方式定位到 **diff 之外** 的真实定义、写入点、调用方或配置加载处逐条核验。源码行为与声明不符或缺乏运行期保障时，直接记录为有效 finding，不采信文字描述。
+ 2. **跨文件状态生命周期与运行期退化核验**：凡 diff 引入进程级一次性标志（如 `Once`、原子布尔、全局标记）、本地缓存、限频/采样/抑制开关、状态机等跨调用持久化状态，必须反查对应数据、配置或依赖在**运行期**的全部写入、刷新、清空、重载与恢复路径，评估长期运行下的状态退化风险（如配置动态刷新或清空后一次性抑制永久静默、错误态无法自愈）。
++3. **MR 未提及的影响面核验**：声明成立只说明改动做到了它说的事，还须反向核查它未说明的影响。
++   - **共享定义的全部使用方**：类型、字段、函数或序列化结构有改动时，用 `git grep` 列出全部使用方，逐个核对行为变化（超过 10 处时优先核查对外入口、鉴权边界与序列化出参）；新增出参字段时，查每个会返回它的入口，确认仅持有该入口权限的调用方是否因此读到原本读不到的数据。
++   - **放宽后的异常输入**：解析、校验或错误处理被放宽或新增兼容分支时，用错误体、缺字段、`null`、空对象对照基线；原先报错、现在静默成功的，记为 finding。
+ 
+ ## 5. 七维审查清单
+ 
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index 27773f1..5052d83 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -92,6 +92,14 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("prepare-mr --export-dir", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
++    def test_unmentioned_mr_impact_checks(self) -> None:
++        self.assertIn("完成以下三项核验", BUILTIN)
++        self.assertIn("**MR 未提及的影响面核验**", BUILTIN)
++        self.assertIn("**共享定义的全部使用方**", BUILTIN)
++        self.assertIn("超过 10 处时优先核查对外入口、鉴权边界与序列化出参", BUILTIN)
++        self.assertIn("**放宽后的异常输入**", BUILTIN)
++        self.assertIn("原先报错、现在静默成功的，记为 finding", BUILTIN)
++
+     def test_candidates_are_verified_before_report(self) -> None:
+         self.assertIn("逐条复核并分级", SKILL)
+         self.assertIn("`missing_evidence` 须为空", SKILL)
