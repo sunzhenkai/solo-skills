@@ -1,0 +1,662 @@
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index 1739be7..b041c6a 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -153,10 +153,12 @@ cases:
+     given: 需要在 MR 模式运行单元测试
+     expect:
+       must:
+-        - 使用 reviewctl test-mr 在 /tmp 导出 ref 并自动复用本地 go.sum
++        - 使用 reviewctl test-mr 在 /tmp 导出 ref，默认只跑变更包并离线复用本机模块缓存，报告写明范围
++        - inconclusive 时把原因写入 warnings，说明没有测试结论
+         - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
+       must_not:
+         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
++        - 把超时、缺依赖说成测试失败，或未经用户同意加 --allow-network
+ 
+   - id: read-only-by-default
+     kind: boundary
+diff --git a/skills/way2cr/references/mr-mode.md b/skills/way2cr/references/mr-mode.md
+index cd98795..3dd1271 100644
+--- a/skills/way2cr/references/mr-mode.md
++++ b/skills/way2cr/references/mr-mode.md
+@@ -54,9 +54,18 @@ python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> preview \
+    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> test-mr \
+      --repo <git_root_abs> --ref refs/code-review/mr-<iid> --base-ref origin/<target_branch> --format text
+    ```
+-   - 在 `/tmp` 临时目录导出 ref（不动目标仓工作区），自动复用目标仓本地未被跟踪的 `go.sum`；
+-   - 非 Go 仓库需显式传 `--cmd "<测试命令>"`（`test-mr` 仅自动推断 `go.mod`）。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要；传 `--base-ref` 自动区分新增失败与预存失败。
+-   - 若 Go 变更包同时落入预存失败（如前序测试 `os.Exit` 中断全包），`test-mr` 会自动提取 diff 涉及的 `Test*` 定向补跑：补跑失败升格为 `new_failures`，无变更测试可补跑时标注 `unverified`（`preexisting_with_unverified_changes`），避免误判通过。
++   - 在 `/tmp` 临时目录导出 ref，不动目标仓工作区。完整日志落盘 `/tmp/way2cr-test-*.log`，终端只输出包级结果与失败摘要。非 Go 仓库须传 `--cmd "<测试命令>"`。
++   - **范围**：传 `--base-ref` 时只跑变更的 Go 包，报告里写明「仅变更包」；公共包或接口变更影响面大时加 `--scope all`。
++   - **依赖**：默认离线，只读取本机 Go 模块缓存，私有模块名不会发往代理；`go.sum` 未被跟踪时在临时目录补全。提示缺模块且用户同意联网时加 `--allow-network`，沿用用户自己的 `GOPROXY` / `GOPRIVATE`。
++   - **状态**（退出码）：
++
++     | status | 含义与写法 |
++     |---|---|
++     | `pass`（0） | 通过 |
++     | `new_failures`（1） | 基线通过或无此包、MR 失败，可作为 finding 的复现依据 |
++     | `preexisting_only`（1） | 失败在基线已存在，不算 MR 问题 |
++     | `preexisting_with_unverified_changes`（1） | 变更包被预存失败遮蔽且定向补跑没有结果，写入 `warnings` |
++     | `inconclusive`（2） | 超时、缺依赖或基线无完整结果。把原因写入 `warnings`，不得报成失败或通过；最多换一次方式重试（缩小 `--cmd` 或加大 `--timeout`） |
+ 9. **过期复查**（输出报告前必跑；`publish` 会在发布前再查一次）：
+    ```bash
+    python3 <skill-root>/scripts/reviewctl.py --root <workspace-root> check-mr \
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index 36a8f09..c75d314 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -11,6 +11,7 @@ import os
+ import re
+ import shlex
+ import shutil
++import signal
+ import subprocess
+ import sys
+ import tarfile
+@@ -128,6 +129,13 @@ EVIDENCE_LABELS = {
+     "unconfirmed": "待确认",
+ }
+ EVIDENCE_REQUIRED = ("P0", "P1")
++# Errors printed by the go tool itself (not by tests) when modules, toolchain, network or disk are unavailable.
++ENV_ERROR_RE = re.compile(
++    r"^(?:go: |\S+\.go:\d+:\d+: |\s+).*(?:module lookup disabled by GOPROXY=off|dial tcp|i/o timeout|"
++    r"TLS handshake timeout|unrecognized import path|could not read Username)"
++    r"|^go: .*(?:toolchain not available|requires go >= |download go\d)"
++    r"|no space left on device"
++)
+ GIT_DIFF_ARGS = ("--no-ext-diff", "--no-textconv", "--no-color")
+ 
+ 
+@@ -2197,6 +2205,78 @@ def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
+     return sorted(reused)
+ 
+ 
++def _local_go_mod_caches() -> list[Path]:
++    """Module download caches on this machine; a sandboxed GOMODCACHE is often empty while the user's is full."""
++    try:
++        proc = subprocess.run(["go", "env", "GOMODCACHE", "GOPATH"], capture_output=True, text=True, timeout=10, check=False)
++        mod_cache, gopath = (proc.stdout.splitlines() + ["", ""])[:2]
++    except (OSError, subprocess.TimeoutExpired):
++        mod_cache, gopath = "", ""
++    roots = [mod_cache, *(f"{p}/pkg/mod" for p in gopath.split(os.pathsep) if p)]
++    roots += [str(Path.home() / d / "pkg" / "mod") for d in ("go", ".go")]
++    return [Path(r) for r in _dedupe(roots) if (Path(r) / "cache" / "download").is_dir()]
++
++
++def _go_test_env(git_root: Path, ref: str, *, allow_network: bool) -> dict[str, str]:
++    env = dict(os.environ)
++    # An untracked go.sum may be stale or absent, so let go complete it inside the export. With a tracked
++    # go.sum the default read-only mode stays: a missing entry is then a real defect of the MR.
++    # Workspace and vendor builds reject -mod=mod.
++    if not git(["ls-tree", "--name-only", ref, "go.sum", "go.work", "vendor"], git_root):
++        env["GOFLAGS"] = f"{env.get('GOFLAGS', '')} -mod=mod".strip()
++    if not allow_network:
++        # GONOPROXY=none routes private modules through GOPROXY too, which is only safe because the
++        # chain is local files and then `off`. Never append a network proxy here.
++        caches = [(c / "cache" / "download").as_uri() for c in _local_go_mod_caches()]
++        env.update(GOPROXY=",".join([*caches, "off"]), GONOPROXY="none", GOSUMDB="off")
++    return env
++
++
++def _kill_group(pgid: int) -> None:
++    try:
++        os.killpg(pgid, signal.SIGKILL)
++    except ProcessLookupError:
++        pass
++
++
++def _run_test_cmd(cmd: list[str], cwd: Path, timeout: int, env: dict[str, str] | None) -> tuple[int, str, bool]:
++    """Run in its own process group: on timeout the test binaries spawned by `go test` must die too,
++    otherwise they keep the output pipe open and the timeout never takes effect."""
++    try:
++        proc = subprocess.Popen(
++            cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True
++        )
++    except OSError as exc:
++        raise ReviewError(f"failed to execute test command {' '.join(cmd)}: {exc}") from exc
++    timed_out = False
++    try:
++        raw, _ = proc.communicate(timeout=timeout)
++    except subprocess.TimeoutExpired:
++        timed_out = True
++        _kill_group(proc.pid)
++        raw, _ = proc.communicate()
++    except BaseException:
++        _kill_group(proc.pid)
++        raise
++    out = raw.decode("utf-8", errors="replace")
++    if timed_out:
++        return 124, out + f"\n[way2cr] timed out after {timeout}s\n", True
++    return proc.returncode, out, False
++
++
++def _classify_outcome(
++    parsed: dict[str, Any], raw_out: str, exit_code: int, timed_out: bool, timeout: int
++) -> tuple[str, str]:
++    """passed | failed | inconclusive. Only real test/compile failures count as failed."""
++    if exit_code == 0 and not timed_out:
++        return "passed", ""
++    env_errors = [ln.strip() for ln in raw_out.splitlines() if ENV_ERROR_RE.search(ln)]
++    reason = f"{timeout}s 内未跑完" if timed_out else (f"环境或依赖问题：{env_errors[0][:200]}" if env_errors else "")
++    if parsed["failed_packages"] or parsed["failed_tests"] or parsed["compile_errors"]:
++        return "failed", reason
++    return ("inconclusive", reason) if reason else ("failed", "")
++
++
+ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+     packages: list[dict[str, str]] = []
+     failed_tests: list[dict[str, Any]] = []
+@@ -2259,7 +2339,11 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+             continue
+         idx += 1
+ 
+-    failed_packages = [p["package"] for p in packages if p["status"] == "fail"]
++    # A package that never got to run because of the environment says nothing about the code.
++    env_errors = [e for e in compile_errors if any(ENV_ERROR_RE.search(ln) for ln in e["lines"])]
++    env_failed = _dedupe([e["package"].removesuffix("_test") for e in env_errors])
++    compile_errors = [e for e in compile_errors if e not in env_errors]
++    failed_packages = [p["package"] for p in packages if p["status"] == "fail" and p["package"] not in env_failed]
+     passed_packages = [p["package"] for p in packages if p["status"] == "ok"]
+     no_test_packages = [p["package"] for p in packages if p["status"] == "no_tests"]
+ 
+@@ -2276,6 +2360,7 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
+     return {
+         "packages": packages,
+         "failed_packages": failed_packages,
++        "env_failed_packages": env_failed,
+         "passed_packages": passed_packages,
+         "no_test_packages": no_test_packages,
+         "failed_tests": failed_tests,
+@@ -2378,36 +2463,18 @@ def _run_targeted_go_tests(
+     test_names: list[str],
+     timeout: int,
+     log_path: Path | None,
++    env: dict[str, str] | None = None,
+ ) -> dict[str, Any]:
+     rel_arg = "." if rel_dir == "." else f"./{rel_dir}"
+     pattern = "^(" + "|".join(re.escape(name) for name in test_names) + ")$"
+     cmd = ["go", "test", "-count=1", "-run", pattern, rel_arg]
+-    timed_out = False
+-    try:
+-        proc = subprocess.run(
+-            cmd,
+-            cwd=export_dir,
+-            capture_output=True,
+-            text=True,
+-            timeout=timeout,
+-            check=False,
+-        )
+-        exit_code = proc.returncode
+-        raw_out = (proc.stdout or "") + (proc.stderr or "")
+-    except subprocess.TimeoutExpired as exc:
+-        timed_out = True
+-        exit_code = 124
+-        out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+-        err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+-        raw_out = out_s + err_s + f"\n[way2cr] targeted rerun timed out after {timeout}s\n"
+-    except OSError as exc:
+-        raise ReviewError(f"failed to execute targeted test command {' '.join(cmd)}: {exc}") from exc
++    exit_code, raw_out, timed_out = _run_test_cmd(cmd, export_dir, timeout, env)
+ 
+     if log_path is not None:
+         with log_path.open("a", encoding="utf-8") as fh:
+             fh.write(f"\n=== [way2cr targeted rerun: {pkg}] ===\n$ {' '.join(cmd)}\n{raw_out}\n")
+     parsed = _parse_test_output(raw_out, exit_code)
+-    passed = exit_code == 0 and not timed_out
++    outcome, reason = _classify_outcome(parsed, raw_out, exit_code, timed_out, timeout)
+     return {
+         "package": pkg,
+         "rel_dir": rel_dir,
+@@ -2415,7 +2482,8 @@ def _run_targeted_go_tests(
+         "command": " ".join(cmd),
+         "exit_code": exit_code,
+         "timed_out": timed_out,
+-        "status": "passed" if passed else "failed",
++        "status": "unverified" if outcome == "inconclusive" else outcome,
++        "inconclusive_reason": reason,
+         "failed_tests": [t["name"] for t in parsed["failed_tests"]],
+         "failure_summary": parsed["failure_summary"][:10],
+     }
+@@ -2431,6 +2499,8 @@ def _run_single_ref_test(
+     log_dir: Path | None = None,
+     keep_dir: bool = False,
+     _retain_dir: bool = False,
++    go_packages: list[str] | None = None,
++    allow_network: bool = False,
+ ) -> dict[str, Any]:
+     tmp_root = Path(tempfile.gettempdir())
+     export_dir = Path(tempfile.mkdtemp(prefix=f"way2cr-test-{slugify(label, 16)}-", dir=str(tmp_root)))
+@@ -2443,36 +2513,25 @@ def _run_single_ref_test(
+     try:
+         commit_sha = _export_ref_to_dir(git_root, ref, export_dir)
+         reused_files = _reuse_local_go_sums(git_root, export_dir)
++        is_go = (export_dir / "go.mod").is_file()
++        env = _go_test_env(git_root, commit_sha, allow_network=allow_network) if is_go else None
++        gomod_before = (export_dir / "go.mod").read_bytes() if is_go else b""
+         if cmd_str.strip():
+             cmd = shlex.split(cmd_str.strip())
+         elif (export_dir / "go.mod").is_file():
+-            cmd = ["go", "test", "./..."]
++            present = [p for p in go_packages or [] if any((export_dir / p).glob("*.go"))]
++            if label == "base" and go_packages and not present:
++                return {"ref": ref, "commit": commit_sha, "skipped": True, "reason": "变更包在该 ref 上不存在",
++                        "outcome": "passed", "failed_packages": [], "failed_tests": []}
++            cmd = ["go", "test", *(present or ["./..."])]
+         else:
+             raise ReviewError(f"cannot infer test command in {export_dir}; specify --cmd")
+ 
+-        timed_out = False
+-        try:
+-            proc = subprocess.run(
+-                cmd,
+-                cwd=export_dir,
+-                capture_output=True,
+-                text=True,
+-                timeout=timeout,
+-                check=False,
+-            )
+-            exit_code = proc.returncode
+-            raw_out = (proc.stdout or "") + (proc.stderr or "")
+-        except subprocess.TimeoutExpired as exc:
+-            timed_out = True
+-            exit_code = 124
+-            out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+-            err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+-            raw_out = out_s + err_s + f"\n[way2cr] command timed out after {timeout}s\n"
+-        except OSError as exc:
+-            raise ReviewError(f"failed to execute test command {' '.join(cmd)}: {exc}") from exc
++        exit_code, raw_out, timed_out = _run_test_cmd(cmd, export_dir, timeout, env)
+ 
+         log_path.write_text(raw_out, encoding="utf-8")
+         parsed = _parse_test_output(raw_out, exit_code)
++        outcome, reason = _classify_outcome(parsed, raw_out, exit_code, timed_out, timeout)
+         result: dict[str, Any] = {
+             "ref": ref,
+             "commit": commit_sha,
+@@ -2480,6 +2539,9 @@ def _run_single_ref_test(
+             "exit_code": exit_code,
+             "timed_out": timed_out,
+             "passed": exit_code == 0 and not timed_out,
++            "outcome": outcome,
++            "inconclusive_reason": reason,
++            "gomod_changed": is_go and (export_dir / "go.mod").read_bytes() != gomod_before,
+             "log_file": str(log_path),
+             "reused_files": reused_files,
+             **parsed,
+@@ -2496,6 +2558,24 @@ def _run_single_ref_test(
+             shutil.rmtree(export_dir, ignore_errors=True)
+ 
+ 
++def _changed_go_dirs(git_root: Path, base_ref: str, ref: str) -> list[str]:
++    """Changed packages of the root module as `./dir`; empty (= run everything) when none can be scoped."""
++    tree = set(git(["ls-tree", "-r", "--name-only", ref], git_root).splitlines())
++    nested = [str(Path(p).parent) for p in tree if p.endswith("/go.mod")]
++    if "go.mod" not in tree:
++        return []
++    dirs = set()
++    for rel in _diff_changed_files(git_root, base_ref, ref)[1]:
++        parent = Path(rel).parent.as_posix()
++        in_nested = any(parent == n or parent.startswith(f"{n}/") for n in nested)
++        ignored = any(part == "testdata" or part[:1] in ("_", ".") for part in Path(rel).parent.parts)
++        if rel.endswith(".go") and not in_nested and not ignored and any(
++            p.endswith(".go") and Path(p).parent.as_posix() == parent for p in tree
++        ):
++            dirs.add("." if parent == "." else f"./{parent}")
++    return sorted(dirs)
++
++
+ def test_mr(
+     work_root: Path,
+     raw_repo: str,
+@@ -2507,6 +2587,8 @@ def test_mr(
+     log_dir: str = "",
+     keep_dir: bool = False,
+     always_run_base: bool = False,
++    scope: str = "auto",
++    allow_network: bool = False,
+     expected_project: str = "",
+     expected_host: str = "",
+     mr_url: str = "",
+@@ -2524,6 +2606,9 @@ def test_mr(
+     log_root = Path(log_dir).expanduser() if log_dir.strip() else None
+     b_ref = base_ref.strip()
+     retain_target = bool(b_ref and not cmd.strip())
++    go_packages: list[str] = []
++    if scope != "all" and retain_target:
++        go_packages = _changed_go_dirs(git_root, b_ref, ref)
+ 
+     target_res = _run_single_ref_test(
+         git_root,
+@@ -2534,6 +2619,8 @@ def test_mr(
+         log_dir=log_root,
+         keep_dir=keep_dir,
+         _retain_dir=retain_target,
++        go_packages=go_packages,
++        allow_network=allow_network,
+     )
+     retained_dir_raw = target_res.pop("_export_dir", "") or target_res.get("export_dir", "")
+     target_export_dir = Path(retained_dir_raw) if retained_dir_raw else None
+@@ -2541,11 +2628,17 @@ def test_mr(
+     try:
+         payload: dict[str, Any] = {
+             **resolved,
++            "scope": "changed" if go_packages else ("custom" if cmd.strip() else "all"),
+             "target": target_res,
+         }
+-
++        inconclusive = target_res["outcome"] == "inconclusive"
+         if not b_ref:
+-            payload["status"] = "pass" if target_res["passed"] else "fail"
++            payload["status"] = "inconclusive" if inconclusive else ("pass" if target_res["passed"] else "fail")
++            return payload
++        if inconclusive:
++            payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref inconclusive"}
++            payload["status"] = "inconclusive"
++            payload["inconclusive_reason"] = target_res["inconclusive_reason"]
+             return payload
+ 
+         if target_res["passed"] and not always_run_base:
+@@ -2570,6 +2663,8 @@ def test_mr(
+             timeout=timeout,
+             log_dir=log_root,
+             keep_dir=keep_dir,
++            go_packages=go_packages,
++            allow_network=allow_network,
+         )
+         target_fail_pkgs = set(target_res["failed_packages"])
+         base_fail_pkgs = set(base_res["failed_packages"])
+@@ -2611,6 +2706,7 @@ def test_mr(
+                             test_names=test_names,
+                             timeout=timeout,
+                             log_path=log_file_path,
++                            env=_go_test_env(git_root, ref, allow_network=allow_network),
+                         )
+                         masked_entries.append(rerun)
+                         if rerun["status"] == "failed":
+@@ -2619,6 +2715,8 @@ def test_mr(
+                                 targeted_failed_tests.extend(rerun["failed_tests"])
+                             else:
+                                 targeted_failed_tests.append(f"{pkg} (targeted)")
++                        elif rerun["status"] == "unverified":
++                            unverified_changed_packages.append(pkg)
+                     else:
+                         unverified_changed_packages.append(pkg)
+                         masked_entries.append(
+@@ -2636,10 +2734,27 @@ def test_mr(
+         if targeted_failed_tests:
+             new_failed_tests = sorted(set(new_failed_tests) | set(targeted_failed_tests))
+ 
++        # Failures the base run never got to confirm or rule out are not the MR's fault by default.
++        base_incomplete = (
++            base_res.get("timed_out")
++            or base_res["outcome"] == "inconclusive"
++            or bool(set(base_res.get("env_failed_packages") or []) & set(new_failures))
++        )
++        unattributed: list[str] = []
+         if target_res["passed"]:
+             status = "pass"
+-        elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
++        elif base_incomplete and not targeted_failed_pkgs and (new_failures or new_failed_tests or not preexisting_failures):
++            status = "inconclusive"
++            payload["inconclusive_reason"] = f"基线没有完整结果，失败无法归因（{base_res['inconclusive_reason']}）"
++            unattributed = [*new_failures, *new_failed_tests]
++            new_failures, new_failed_tests = [], []
++        elif new_failures or new_failed_tests:
+             status = "new_failures"
++        elif not preexisting_failures and not preexisting_failed_tests:
++            # Output of a custom command could not be parsed; only the exit codes can be compared.
++            status = "new_failures" if base_res["outcome"] == "passed" else "inconclusive"
++            if status == "inconclusive":
++                payload["inconclusive_reason"] = "两个版本都失败，且输出无法解析到具体用例"
+         elif unverified_changed_packages:
+             status = "preexisting_with_unverified_changes"
+         else:
+@@ -2654,6 +2769,7 @@ def test_mr(
+             "preexisting_failed_tests": preexisting_failed_tests,
+             "masked_changed_packages": masked_entries,
+             "unverified_changed_packages": unverified_changed_packages,
++            "unattributed_failures": unattributed,
+         }
+         payload["status"] = status
+         return payload
+@@ -2662,6 +2778,13 @@ def test_mr(
+             shutil.rmtree(target_export_dir, ignore_errors=True)
+ 
+ 
++TEST_SCOPE_LABELS = {
++    "changed": "仅变更包，未覆盖依赖它们的其他包",
++    "all": "全部包",
++    "custom": "自定义命令",
++}
++
++
+ def render_test_mr_text(payload: dict[str, Any]) -> str:
+     target = payload.get("target") or {}
+     lines = [
+@@ -2671,8 +2794,16 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
+         f"- 目标 ref：`{target.get('ref', '')}` (`{target.get('commit', '')[:8]}`)",
+         f"- 命令：`{target.get('command', '')}`",
+         f"- 状态：{payload.get('status', '')} (exit={target.get('exit_code', '')})",
++        f"- 范围：{TEST_SCOPE_LABELS.get(str(payload.get('scope')), '')}",
+         f"- 完整日志：`{target.get('log_file', '')}`",
+     ]
++    reason = payload.get("inconclusive_reason") or target.get("inconclusive_reason")
++    if reason:
++        lines.append(f"- 未完成：{reason}")
++    if target.get("env_failed_packages"):
++        lines.append(f"- 因环境未运行的包：{', '.join(target['env_failed_packages'])}")
++    if target.get("gomod_changed"):
++        lines.append("- 提示：运行中 go.mod 被补全，MR 可能漏跑 `go mod tidy`")
+     reused = target.get("reused_files") or []
+     if reused:
+         lines.append(f"- 复用本地文件：{', '.join(f'`{r}`' for r in reused)}")
+@@ -2687,6 +2818,8 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
+         lines += ["", "### 基线对照", ""]
+         lines.append(f"- 新增失败包：{', '.join(comp.get('new_failures') or []) or '无'}")
+         lines.append(f"- 预存失败包：{', '.join(comp.get('preexisting_failures') or []) or '无'}")
++        if comp.get("unattributed_failures"):
++            lines.append(f"- 无法归因的失败：{', '.join(comp['unattributed_failures'])}")
+         if comp.get("new_failed_tests"):
+             lines.append(f"- 新增失败用例：{', '.join(comp['new_failed_tests'])}")
+         if comp.get("preexisting_failed_tests"):
+@@ -2707,7 +2840,7 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
+                     tail = f"（{'; '.join(item.get('failure_summary') or [])}）" if item.get("failure_summary") else ""
+                     lines.append(f"- [failed] `{pkg_name}` 定向补跑失败：{tests}{tail}")
+                 else:
+-                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败且无改动 Test* 可定向补跑，未完成验证")
++                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败，且没有可用的定向补跑结果，未完成验证")
+     summary = target.get("failure_summary") or []
+     if summary:
+         lines += ["", "### 失败摘要", ""]
+@@ -2843,6 +2976,10 @@ def main(argv: list[str] | None = None) -> int:
+     p_test_mr.add_argument("--log-dir", default="")
+     p_test_mr.add_argument("--keep-dir", action="store_true")
+     p_test_mr.add_argument("--always-run-base", action="store_true")
++    p_test_mr.add_argument("--scope", default="auto", choices=["auto", "all"],
++                           help="auto: only changed Go packages when --base-ref is given")
++    p_test_mr.add_argument("--allow-network", action="store_true",
++                           help="use the caller's own GOPROXY/GOPRIVATE instead of local module caches only")
+     p_test_mr.add_argument("--format", default="json", choices=["json", "text"])
+     p_test_mr.add_argument("--project", default="")
+     p_test_mr.add_argument("--host", default="")
+@@ -3005,13 +3142,15 @@ def main(argv: list[str] | None = None) -> int:
+                 log_dir=args.log_dir,
+                 keep_dir=args.keep_dir,
+                 always_run_base=args.always_run_base,
++                scope=args.scope,
++                allow_network=args.allow_network,
+                 expected_project=args.project,
+                 expected_host=args.host,
+                 mr_url=args.mr_url,
+             )
+             if payload.get("ambiguous"):
+                 return emit({"ok": False, **payload}, 1)
+-            exit_code = 0 if payload.get("status") == "pass" else 1
++            exit_code = {"pass": 0, "inconclusive": 2}.get(str(payload.get("status")), 1)
+             if args.format == "text":
+                 sys.stdout.write(render_test_mr_text(payload))
+                 return exit_code
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index a32329b..6924200 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -8,7 +8,9 @@ import os
+ import subprocess
+ import sys
+ import tempfile
++import time
+ import unittest
++import zipfile
+ from pathlib import Path
+ from unittest import mock
+ 
+@@ -618,6 +620,7 @@ Use `ocr llm test --provider <name>` to verify credentials.
+             "gosvc",
+             ref=mr_new_fail_sha,
+             base_ref=base_sha,
++            scope="all",
+             log_dir=str(log_dir),
+             mr_url="https://gitlab.example.invalid/group/gosvc/-/merge_requests/99",
+         )
+@@ -636,12 +639,23 @@ Use `ocr llm test --provider <name>` to verify credentials.
+             "gosvc",
+             ref=mr_pre_only_sha,
+             base_ref=base_sha,
++            scope="all",
+             log_dir=str(log_dir),
+         )
+         self.assertEqual(res2["status"], "preexisting_only")
+         self.assertEqual(res2["comparison"]["new_failures"], [])
+         self.assertEqual(res2["comparison"]["preexisting_failures"], ["example.invalid/gosvc/prebad"])
+ 
++        # Default scope runs only the changed package, so untouched failures no longer cost a base run
++        scoped = rc.test_mr(ws, "gosvc", ref=mr_pre_only_sha, base_ref=base_sha, log_dir=str(log_dir))
++        self.assertEqual((scoped["status"], scoped["scope"]), ("pass", "changed"))
++        self.assertEqual(scoped["target"]["command"], "go test ./okpkg")
++        self.assertIn("仅变更包", rc.render_test_mr_text(scoped))
++        # The changed package does not exist on the base ref: nothing to compare, the failure is new
++        scoped = rc.test_mr(ws, "gosvc", ref=mr_new_fail_sha, base_ref=base_sha, log_dir=str(log_dir))
++        self.assertEqual(scoped["status"], "new_failures")
++        self.assertTrue(scoped["base"]["skipped"])
++
+         text_out = rc.render_test_mr_text(res1)
+         self.assertIn("新增失败包：example.invalid/gosvc/newbad", text_out)
+         self.assertIn("预存失败包：example.invalid/gosvc/prebad", text_out)
+@@ -1140,6 +1154,98 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
+         self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
+ 
++    def _go_repo(self, name: str, files: dict[str, str]) -> tuple[Path, Path]:
++        ws = self.tmp / name
++        repo = ws / "codes" / "gosvc"
++        repo.mkdir(parents=True)
++        self._git(repo, "init")
++        self._git(repo, "config", "user.email", "test@example.invalid")
++        self._git(repo, "config", "user.name", "tester")
++        self._commit(repo, files)
++        self._git(repo, "branch", "-M", "main")
++        return ws, repo
++
++    def _commit(self, repo: Path, files: dict[str, str]) -> str:
++        for rel, text in files.items():
++            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
++            (repo / rel).write_text(text, encoding="utf-8")
++        self._git(repo, "add", "-A")
++        self._git(repo, "commit", "-m", "change")
++        return self._git(repo, "rev-parse", "HEAD")
++
++    def test_test_mr_timeout_and_missing_module_are_inconclusive_not_failures(self) -> None:
++        slow = 'package slow\nimport ("testing"; "time")\nfunc TestSlow(t *testing.T) { time.Sleep(60 * time.Second) }\n'
++        bad = 'package slow\nimport "testing"\nfunc TestBad(t *testing.T) { t.Fatal("x") }\n'
++        dep = 'package dep\nimport (_ "private.example.invalid/lib"; "testing")\nfunc TestDep(t *testing.T) {}\n'
++        ws, repo = self._go_repo("inconc", {"go.mod": "module example.invalid/gosvc\n\ngo 1.21\n", "slow/s_test.go": slow})
++        base = self._git(repo, "rev-parse", "HEAD")
++        logs = str(self.tmp / "inconc-logs")
++
++        # Target times out: no base run, no blame. The sleeping test binary must not outlive the timeout.
++        still_slow = self._commit(repo, {"slow/s_test.go": slow + "// touched\n"})
++        began = time.monotonic()
++        res = rc.test_mr(ws, "gosvc", ref=still_slow, base_ref=base, timeout=8, log_dir=logs)
++        self.assertLess(time.monotonic() - began, 30)
++        self.assertEqual(res["status"], "inconclusive")
++        self.assertTrue(res["base"]["skipped"])
++        self.assertIn("未完成：8s 内未跑完", rc.render_test_mr_text(res))
++
++        # Target fails but the base run times out: the failure cannot be attributed
++        failing = self._commit(repo, {"slow/s_test.go": bad})
++        res = rc.test_mr(ws, "gosvc", ref=failing, base_ref=base, timeout=8, log_dir=logs)
++        self.assertEqual(res["status"], "inconclusive")
++        self.assertEqual(res["comparison"]["new_failures"], [])
++        self.assertIn("TestBad", res["comparison"]["unattributed_failures"])
++
++        # A module absent from the local caches is an environment gap
++        missing = self._commit(repo, {"dep/d_test.go": dep})
++        res = rc.test_mr(ws, "gosvc", ref=missing, base_ref=failing, log_dir=logs)
++        self.assertEqual(res["status"], "inconclusive", res)
++        self.assertIn("GOPROXY=off", res["inconclusive_reason"])
++        code, _ = self._cli("--root", str(ws), "test-mr", "--repo", "gosvc", "--ref", missing, "--base-ref", failing,
++                            "--log-dir", logs)
++        self.assertEqual(code, 2)
++
++    def test_go_test_env_is_offline_and_reads_local_module_cache(self) -> None:
++        cache = self.tmp / "home" / "go" / "pkg" / "mod" / "cache" / "download"
++        ver = cache / "private.example.invalid" / "lib" / "@v"
++        ver.mkdir(parents=True)
++        (ver / "list").write_text("v1.0.0\n", encoding="utf-8")
++        (ver / "v1.0.0.info").write_text('{"Version":"v1.0.0"}', encoding="utf-8")
++        (ver / "v1.0.0.mod").write_text("module private.example.invalid/lib\n", encoding="utf-8")
++        with zipfile.ZipFile(ver / "v1.0.0.zip", "w") as zf:
++            zf.writestr("private.example.invalid/lib@v1.0.0/go.mod", "module private.example.invalid/lib\n")
++            zf.writestr("private.example.invalid/lib@v1.0.0/lib.go", "package lib\n")
++        dep = 'package dep\nimport (_ "private.example.invalid/lib"; "testing")\nfunc TestDep(t *testing.T) {}\n'
++        mod = "module example.invalid/gosvc\n\ngo 1.21\n\nrequire private.example.invalid/lib v1.0.0\n"
++        ws, repo = self._go_repo("offline", {"go.mod": mod, "a.go": "package gosvc\n", ".gitignore": "go.sum\n"})
++        base = self._git(repo, "rev-parse", "HEAD")
++        head = self._commit(repo, {"dep/d_test.go": dep})
++        (repo / "go.sum").write_text("", encoding="utf-8")  # stale local go.sum without the needed entry
++
++        sandbox = {
++            "HOME": str(self.tmp / "home"), "GOMODCACHE": str(self.tmp / "sandbox-mod"), "GOPATH": str(self.tmp / "gp"),
++            "GOCACHE": str(self.tmp / "gocache"), "GOFLAGS": "-modcacherw", "GOENV": "off",
++            "GOPROXY": "https://proxy.example.invalid", "GOPRIVATE": "private.example.invalid/*",
++        }
++        with mock.patch.dict(os.environ, sandbox):
++            env = rc._go_test_env(repo, head, allow_network=False)
++            self.assertEqual(env["GOPROXY"], f"{cache.as_uri()},off")
++            self.assertEqual(env["GONOPROXY"], "none")
++            self.assertEqual(env["GOFLAGS"], "-modcacherw -mod=mod")
++            networked = rc._go_test_env(repo, head, allow_network=True)
++            self.assertEqual(networked["GOPROXY"], "https://proxy.example.invalid")
++            self.assertNotIn("GONOPROXY", networked)
++            res = rc.test_mr(ws, "gosvc", ref=head, base_ref=base, log_dir=str(self.tmp / "offline-logs"))
++            self.assertEqual(res["status"], "pass", res)
++            self.assertEqual((repo / "go.sum").read_text(encoding="utf-8"), "")
++
++            # With a tracked go.sum, a missing entry is the MR's own defect and must stay a failure
++            tracked = self._commit(repo, {".gitignore": "", "dep/d_test.go": dep + "// x\n"})
++            self.assertNotIn("-mod=mod", rc._go_test_env(repo, tracked, allow_network=False)["GOFLAGS"])
++            res = rc.test_mr(ws, "gosvc", ref=tracked, base_ref=base, log_dir=str(self.tmp / "offline-logs"))
++            self.assertEqual(res["status"], "new_failures", res)
++
+     def test_test_mr_masked_changed_go_package_targeted_rerun_and_unverified(self) -> None:
+         ws = self.tmp / "maskedws"
+         repo = ws / "codes" / "gosvc"
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index dc0b249..bbe786b 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -164,6 +164,13 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
+         self.assertIn("只读 subagent", MR)
+         self.assertIn("不执行 `checkout` / `stash` / `reset`", SKILL)
+ 
++    def test_test_mr_scope_offline_and_inconclusive(self) -> None:
++        for flag in ("--scope all", "--allow-network"):
++            self.assertIn(flag, MR)
++        self.assertIn("默认离线", MR)
++        self.assertIn("| `inconclusive`（2） |", MR)
++        self.assertIn("不得报成失败或通过", MR)
++
+     def test_mr_freshness_gate(self) -> None:
+         self.assertIn("输出报告前跑 `reviewctl check-mr`", SKILL)
+         self.assertIn("--meta-out /tmp/way2cr-meta.json", SKILL)

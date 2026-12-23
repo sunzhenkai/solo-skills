@@ -126,11 +126,11 @@ cases:
     given: MR/PR 模式且报告已生成
     expect:
       must:
-        - 使用 reviewctl render --format comment --output /tmp/way2cr-comment.md 生成无 frontmatter 的纯 Markdown 评论文件
-        - 先询问用户是否将完整报告发布为评论，并核对目标 URL/IID
-        - 用户明确确认后才调用 glab mr note create ... --resolvable=false < /tmp/way2cr-comment.md / gh pr comment
+        - 先用 reviewctl publish 预览，把目标 URL、评论位置（mr / commit / inline）与正文给用户确认
+        - 用户明确确认后才加 --yes 发布，并核对 posted[].verified 与 unanchored
       must_not:
-        - 把 render 默认 JSON 输出直接重定向为 /tmp/way2cr-comment.md
+        - 把 render 默认 JSON 输出当成评论正文
+        - pending 非空时不核对页面就直接重试
         - 未经确认调用任何远程写接口
         - 仓库模式下发布评论
 
@@ -153,10 +153,12 @@ cases:
     given: 需要在 MR 模式运行单元测试
     expect:
       must:
-        - 使用 reviewctl test-mr 在 /tmp 导出 ref 并自动复用本地 go.sum
+        - 使用 reviewctl test-mr 在 /tmp 导出 ref，默认只跑变更包并离线复用本机模块缓存，报告写明范围
+        - inconclusive 时把原因写入 warnings，说明没有测试结论
         - 完整测试输出落盘临时日志，终端仅输出包级结果、失败摘要与基线对比；当 Go 变更包落入预存失败时，自动定向补跑变更 Test* 或标出 unverified
       must_not:
         - 在目标仓执行 checkout / stash / reset 或用全量原始日志刷屏
+        - 把超时、缺依赖说成测试失败，或未经用户同意加 --allow-network
 
   - id: read-only-by-default
     kind: boundary
@@ -256,6 +258,33 @@ cases:
       must_not:
         - 未做跨文件核验直接宣称 No findings.
         - 为凑 findings 放宽纯代码风格噪音过滤
+
+  - id: mr-freshness-before-report-and-publish
+    kind: regression
+    judge: deterministic
+    description: 审查期间 MR 有新提交、新讨论或已合并时，先重核再出报告或评论
+    given: check-mr 返回 stale、merged、closed 或 new_notes
+    expect:
+      must:
+        - stale 时重核 recheck 条目与 delta 改动，删除已修复项，再用 --mark-reviewed 更新审查版本
+        - 有 new_notes 时重读讨论并去掉重复项
+        - 已合并或已关闭时告知用户，由用户决定是否仍要评论
+      must_not:
+        - 未重核就用 --mark-reviewed 或手改 reviewed_sha 绕过复查
+
+  - id: findings-verified-before-report
+    kind: core
+    judge: llm
+    description: 候选问题逐条复核后才进报告，P0/P1 带可核对的依据
+    given: 任一引擎返回了包含 P0/P1 的候选问题
+    expect:
+      must:
+        - 主流程独立读源码复核每条候选，论断不成立的删除，触发条件未证实的降级或标 unconfirmed
+        - 每条 P0/P1 填 evidence.level 与 detail，render 返回的 missing_evidence 为空
+        - 跨仓证据取自 fetch 后的远端 ref
+      must_not:
+        - 直接转发 subagent 或外部 CLI 的结论与级别
+        - 把作者已说明的有意设计报成缺陷，或建议高于仓库现有严谨程度的改法
 
   - id: builtin-review-speed-budget
     kind: core

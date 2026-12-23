@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -18,6 +19,7 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 try:
     import tomllib  # Python 3.11+
@@ -121,6 +123,19 @@ SEVERITY_TO_PRIORITY = {
     "medium": "P2",
     "low": "P3",
 }
+EVIDENCE_LABELS = {
+    "reproduced": "已复现",
+    "traced": "已追踪",
+    "unconfirmed": "待确认",
+}
+EVIDENCE_REQUIRED = ("P0", "P1")
+# Errors printed by the go tool itself (not by tests) when modules, toolchain, network or disk are unavailable.
+ENV_ERROR_RE = re.compile(
+    r"^(?:go: |\S+\.go:\d+:\d+: |\s+).*(?:module lookup disabled by GOPROXY=off|dial tcp|i/o timeout|"
+    r"TLS handshake timeout|unrecognized import path|could not read Username)"
+    r"|^go: .*(?:toolchain not available|requires go >= |download go\d)"
+    r"|no space left on device"
+)
 GIT_DIFF_ARGS = ("--no-ext-diff", "--no-textconv", "--no-color")
 
 
@@ -179,6 +194,7 @@ def _empty_prefs() -> dict[str, Any]:
             "codex": {"model": ""},
             "ocr": {"provider": "", "model": ""},
         },
+        "comment_denylist": [],
         "updated_at": "",
     }
 
@@ -213,6 +229,8 @@ def load_prefs(prefs_path: Path) -> dict[str, Any]:
             for k in data["engines"][eng]:
                 if k in entry and isinstance(entry[k], str):
                     data["engines"][eng][k] = entry[k].strip()
+    if isinstance(raw.get("comment_denylist"), list):
+        data["comment_denylist"] = _dedupe([t for t in raw["comment_denylist"] if isinstance(t, str)])
     data["updated_at"] = str(raw.get("updated_at") or "")
     return data
 
@@ -234,6 +252,7 @@ def save_prefs(prefs_path: Path, data: dict[str, Any]) -> dict[str, Any]:
             val = src.get(k)
             if isinstance(val, str):
                 clean["engines"][eng][k] = _assert_safe_value(k, val)
+    clean["comment_denylist"] = _dedupe(list(data.get("comment_denylist") or []))
     clean["updated_at"] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
     prefs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -259,8 +278,12 @@ def set_prefs(
     default_engine: str = "",
     set_default_engine: bool = False,
     persist_default: str = "",
+    deny: list[str] | None = None,
+    undeny: list[str] | None = None,
 ) -> dict[str, Any]:
     data = load_prefs(prefs_path)
+    removed = {t.strip() for t in undeny or []}
+    data["comment_denylist"] = [t for t in _dedupe([*data["comment_denylist"], *(deny or [])]) if t not in removed]
     if default_engine:
         if default_engine not in ALLOWED_ENGINES:
             raise ReviewError(f"unsupported default engine: {default_engine}")
@@ -1179,6 +1202,41 @@ def _finding_body(comment: dict[str, Any], heading: str) -> str:
     return raw
 
 
+def _evidence(comment: dict[str, Any]) -> tuple[str, str]:
+    raw = comment.get("evidence")
+    if not isinstance(raw, dict):
+        return "", ""
+    level = str(raw.get("level") or "").strip().lower()
+    if level not in EVIDENCE_LABELS:
+        return "", ""
+    return level, str(raw.get("detail") or "").strip()
+
+
+def _evidence_line(comment: dict[str, Any]) -> str:
+    level, detail = _evidence(comment)
+    if not level:
+        return ""
+    return f"依据：{EVIDENCE_LABELS[level]}" + (f" — {detail}" if detail else "")
+
+
+def _evidence_flag(comment: dict[str, Any]) -> str:
+    level, _ = _evidence(comment)
+    if level == "unconfirmed":
+        return "（待确认）"
+    if not level and comment["priority"] in EVIDENCE_REQUIRED:
+        return "（未标依据）"
+    return ""
+
+
+def missing_evidence(comments: list[dict[str, Any]]) -> list[str]:
+    """P0/P1 findings without a verification level; `detail` is required so the label is checkable."""
+    return [
+        f"[{c['priority']}] {_title(c)} — {_line_ref(c)}"
+        for c in comments
+        if c["priority"] in EVIDENCE_REQUIRED and not all(_evidence(c))
+    ]
+
+
 def normalize_comments(result: dict[str, Any]) -> list[dict[str, Any]]:
     comments = list(result.get("comments") or [])
     out = []
@@ -1217,34 +1275,28 @@ def render_full(
     meta: dict[str, Any],
     result: dict[str, Any],
     comments: list[dict[str, Any]],
-    *,
-    for_comment: bool = False,
 ) -> str:
     tally = counts(comments)
     tally_line = " / ".join(f"{k}={tally[k]}" for k in PRIORITY_ORDER if tally[k] or k in ("P0", "P1", "P2", "P3"))
     engine, provider, model = _extract_engine_llm(meta, result)
-    lines: list[str] = []
-    if not for_comment:
-        lines += [
-            "---",
-            f"repo: {meta.get('repo', '')}",
-            f"mode: {meta.get('mode', '')}",
-            f"date: {meta.get('date', '')}",
-            f"change_name: {meta.get('change_name', '')}",
-            f"branch: {meta.get('branch', '')}",
-            f"commit: {meta.get('commit', '')}",
-            f"from: {meta.get('from', '')}",
-            f"to: {meta.get('to', '')}",
-            f"mr: {meta.get('mr_url', '')}",
-            f"engine: {engine}",
-            f"provider: {provider}",
-            f"model: {model}",
-            f"session_id: {result.get('session_id', '')}",
-            f"status: {result.get('status', '')}",
-            "---",
-            "",
-        ]
-    lines += [
+    lines: list[str] = [
+        "---",
+        f"repo: {meta.get('repo', '')}",
+        f"mode: {meta.get('mode', '')}",
+        f"date: {meta.get('date', '')}",
+        f"change_name: {meta.get('change_name', '')}",
+        f"branch: {meta.get('branch', '')}",
+        f"commit: {meta.get('commit', '')}",
+        f"from: {meta.get('from', '')}",
+        f"to: {meta.get('to', '')}",
+        f"mr: {meta.get('mr_url', '')}",
+        f"engine: {engine}",
+        f"provider: {provider}",
+        f"model: {model}",
+        f"session_id: {result.get('session_id', '')}",
+        f"status: {result.get('status', '')}",
+        "---",
+        "",
         f"# Code Review · {meta.get('change_name', '')}",
         "",
         "## Meta",
@@ -1255,6 +1307,8 @@ def render_full(
     ]
     if meta.get("commit"):
         lines.append(f"- Commit：`{meta['commit']}`")
+    if meta.get("reviewed_sha"):
+        lines.append(f"- 审查版本：`{meta['reviewed_sha']}`")
     if meta.get("mr_url"):
         lines.append(f"- Merge Request：{meta['mr_url']}")
     if engine:
@@ -1300,6 +1354,8 @@ def render_full(
                 ]
                 if body:
                     lines += [body, ""]
+                if _evidence_line(comment):
+                    lines += [_evidence_line(comment), ""]
                 if comment.get("existing_code"):
                     lines += ["**现有代码**", "", "```", str(comment["existing_code"]).rstrip(), "```", ""]
                 if comment.get("suggestion_code"):
@@ -1313,6 +1369,59 @@ def render_full(
             lines.append(f"- {item}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _code_block(code: str) -> list[str]:
+    fence = "````" if "```" in code else "```"
+    return [fence, code.rstrip(), fence, ""]
+
+
+def _comment_finding(comment: dict[str, Any], heading_prefix: str) -> list[str]:
+    heading = _title(comment)
+    lines = [f"**{heading_prefix} {heading}**（`{_line_ref(comment)}`）", ""]
+    body = _finding_body(comment, heading)
+    if body and body != heading:
+        lines += [body, ""]
+    if _evidence_line(comment):
+        lines += [_evidence_line(comment), ""]
+    suggestion = str(comment.get("suggestion_code") or "").strip("\n")
+    if suggestion:
+        block = _code_block(suggestion)
+        if len(suggestion.splitlines()) <= 3:
+            lines += ["建议：", "", *block]
+        else:
+            lines += ["<details><summary>建议改法</summary>", "", *block, "</details>", ""]
+    return lines
+
+
+def render_comment(meta: dict[str, Any], result: dict[str, Any], comments: list[dict[str, Any]]) -> str:
+    """Body for MR/commit comments: findings only; run metadata and quoted source stay in the archived report."""
+    tally = counts(comments)
+    head = [f"审查版本 `{str(meta['reviewed_sha'])[:12]}`"] if meta.get("reviewed_sha") else []
+    head.append(" / ".join(f"{k}={tally[k]}" for k in PRIORITY_ORDER if tally[k] or k != "P4"))
+    lines = [f"# Code Review · {meta.get('change_name', '')}", "", " · ".join(head), ""]
+    warnings = [str(w).strip() for w in result.get("warnings") or []]
+    if comments:
+        for i, comment in enumerate(comments, 1):
+            lines += _comment_finding(comment, f"{i}. [{comment['priority']}]")
+        notes = [w for w in warnings if "[verified]" not in w]
+    else:
+        lines += ["No findings.", ""]
+        notes = warnings
+    if notes:
+        lines += ["说明：", "", *(f"- {w}" for w in notes)]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def assert_comment_allowed(text: str, denylist: list[str]) -> None:
+    hits = [
+        f"line {no}: {term}"
+        for no, line in enumerate(text.splitlines(), 1)
+        for term in denylist
+        if term.lower() in line.lower()
+    ]
+    if hits:
+        raise ReviewError(f"comment contains denylisted terms ({'; '.join(hits[:20])}); fix the result JSON and retry")
 
 
 def _format_scope(meta: dict[str, Any]) -> str:
@@ -1365,7 +1474,7 @@ def render_summary(
         lines.append(f"### {pri}")
         lines.append("")
         for comment in group:
-            lines.append(f"- [{pri}] {_title(comment)} — `{_line_ref(comment)}`")
+            lines.append(f"- [{pri}] {_title(comment)} — `{_line_ref(comment)}`{_evidence_flag(comment)}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -1411,9 +1520,9 @@ def render_result(result: dict[str, Any], meta: dict[str, Any], fmt: str = "summ
     merged_meta = {**meta, "date": day, "change_name": name}
     tally = counts(comments)
     if fmt == "comment":
-        output = render_full(merged_meta, result, comments, for_comment=True)
+        output = render_comment(merged_meta, result, comments)
     elif fmt == "full":
-        output = render_full(merged_meta, result, comments, for_comment=False)
+        output = render_full(merged_meta, result, comments)
     else:
         output = render_summary(merged_meta, comments, "", result)
     return {
@@ -1421,6 +1530,7 @@ def render_result(result: dict[str, Any], meta: dict[str, Any], fmt: str = "summ
         "change_name": name,
         "date": day,
         "counts": tally,
+        "missing_evidence": missing_evidence(comments),
         "output": output,
         "summary": render_summary(merged_meta, comments, "", result),
     }
@@ -1474,6 +1584,7 @@ def write_review(
         "raw": f"docs/reviews/{day}/{name}/raw.json",
         "summary": summary,
         "counts": counts(comments),
+        "missing_evidence": missing_evidence(comments),
         "change_name": name,
         "date": day,
     }
@@ -1539,12 +1650,12 @@ def _extract_gitlab_discussions(text: str) -> str:
     return body
 
 
-def _run_cli_checked(cmd: list[str], *, timeout: int = 30) -> str:
+def _run_cli_checked(cmd: list[str], *, timeout: int = 30, stdin: str | None = None) -> str:
     cli = cmd[0]
     if not shutil.which(cli):
         raise ReviewError(f"{cli} CLI not found in PATH")
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         raise ReviewError(f"{cli} timed out after {timeout}s") from exc
     except OSError as exc:
@@ -1555,7 +1666,12 @@ def _run_cli_checked(cmd: list[str], *, timeout: int = 30) -> str:
     return proc.stdout or ""
 
 
-def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str, Any]:
+def _fetch_mr_metadata(
+    parsed: dict[str, Any],
+    *,
+    timeout: int = 30,
+    with_discussions: bool = True,
+) -> dict[str, Any]:
     kind = parsed["kind"]
     iid = str(parsed["iid"])
     host = parsed["host"]
@@ -1569,7 +1685,9 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
             raise ReviewError(f"failed to parse glab mr view JSON: {exc}") from exc
         if not isinstance(data, dict):
             raise ReviewError("unexpected glab mr view payload")
-        raw_comments = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-c"], timeout=timeout)
+        raw_comments = ""
+        if with_discussions:
+            raw_comments = _run_cli_checked(["glab", "mr", "view", iid, "--repo", repo_arg, "-c"], timeout=timeout)
         diff_refs = data.get("diff_refs") if isinstance(data.get("diff_refs"), dict) else {}
         author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
         target_branch = str(data.get("target_branch") or "").strip()
@@ -1578,6 +1696,8 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
         return {
             "title": str(data.get("title") or "").strip(),
             "state": str(data.get("state") or "").strip(),
+            "draft": bool(data.get("draft")),
+            "notes_count": data.get("user_notes_count"),
             "author": str(author_obj.get("username") or author_obj.get("name") or "").strip(),
             "source_branch": str(data.get("source_branch") or "").strip(),
             "target_branch": target_branch,
@@ -1585,6 +1705,7 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
             "description": str(data.get("description") or "").strip(),
             "discussions": _extract_gitlab_discussions(raw_comments),
             "base_sha": str(diff_refs.get("base_sha") or "").strip(),
+            "start_sha": str(diff_refs.get("start_sha") or "").strip(),
             "head_sha": str(diff_refs.get("head_sha") or data.get("sha") or "").strip(),
         }
     if kind == "github":
@@ -1598,7 +1719,7 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
                 "--repo",
                 repo_arg,
                 "--json",
-                "baseRefName,headRefName,title,body,state,url,author",
+                "baseRefName,baseRefOid,headRefName,headRefOid,title,body,state,isDraft,url,author,comments,reviews",
             ],
             timeout=timeout,
         )
@@ -1608,7 +1729,9 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
             raise ReviewError(f"failed to parse gh pr view JSON: {exc}") from exc
         if not isinstance(data, dict):
             raise ReviewError("unexpected gh pr view payload")
-        raw_comments = _run_cli_checked(["gh", "pr", "view", iid, "--repo", repo_arg, "--comments"], timeout=timeout)
+        raw_comments = ""
+        if with_discussions:
+            raw_comments = _run_cli_checked(["gh", "pr", "view", iid, "--repo", repo_arg, "--comments"], timeout=timeout)
         author_obj = data.get("author") if isinstance(data.get("author"), dict) else {}
         target_branch = str(data.get("baseRefName") or "").strip()
         if not target_branch:
@@ -1619,16 +1742,34 @@ def _fetch_mr_metadata(parsed: dict[str, Any], *, timeout: int = 30) -> dict[str
         return {
             "title": str(data.get("title") or "").strip(),
             "state": str(data.get("state") or "").strip(),
+            "draft": bool(data.get("isDraft")),
+            "notes_count": len(data.get("comments") or []) + len(data.get("reviews") or []),
             "author": str(author_obj.get("login") or author_obj.get("name") or "").strip(),
             "source_branch": str(data.get("headRefName") or "").strip(),
             "target_branch": target_branch,
             "web_url": str(data.get("url") or parsed["url"]).strip(),
             "description": str(data.get("body") or "").strip(),
             "discussions": discussions,
-            "base_sha": "",
-            "head_sha": "",
+            "base_sha": str(data.get("baseRefOid") or "").strip(),
+            "start_sha": str(data.get("baseRefOid") or "").strip(),
+            "head_sha": str(data.get("headRefOid") or "").strip(),
         }
     raise ReviewError(f"unsupported MR kind: {kind}")
+
+
+def _mr_state(mr_meta: dict[str, Any]) -> str:
+    state = str(mr_meta.get("state") or "").strip().lower()
+    return "open" if state in ("open", "opened") else (state or "unknown")
+
+
+def _mr_notices(mr_meta: dict[str, Any]) -> list[str]:
+    notices: list[str] = []
+    state = _mr_state(mr_meta)
+    if state != "open":
+        notices.append(f"MR 状态为 {state}，先确认是否仍要审查")
+    if mr_meta.get("draft"):
+        notices.append("MR 是草稿，先确认是否现在审查")
+    return notices
 
 
 def _export_review_snapshot(
@@ -1674,6 +1815,7 @@ def prepare_mr(
     repo: str = "",
     exclude: str = "",
     export_dir: str = "",
+    meta_out: str = "",
     skip_fetch: bool = False,
     prefs_path: Path | None = None,
     timeout: int = 30,
@@ -1709,7 +1851,9 @@ def prepare_mr(
     to_sha = git(["rev-parse", "--verify", "--quiet", ref_name], git_root, check=False)
     probed = probe_engines(prefs_path or default_prefs_path(""))
 
+    repo_name = Path(parsed["project"]).name
     payload: dict[str, Any] = {
+        "notices": _mr_notices(mr_meta),
         "mr": {**parsed, **mr_meta},
         "repo": resolved,
         "refs": {
@@ -1732,7 +1876,315 @@ def prepare_mr(
             preview.get("reviewable_files") or [],
             Path(export_dir.strip()),
         )
+    if meta_out.strip():
+        review_meta = {
+            "repo": repo_name,
+            "mode": "range",
+            "change_name": change_name(
+                repo_basename=repo_name, mode="mr", mr_iid=parsed["iid"], title=mr_meta["title"]
+            ),
+            "date": date.today().isoformat(),
+            "branch": mr_meta["source_branch"],
+            "default_branch": mr_meta["target_branch"],
+            "from": from_ref,
+            "to": ref_name,
+            "merge_base": preview.get("merge_base", ""),
+            "reviewed_sha": to_sha,
+            "notes_count": mr_meta.get("notes_count"),
+            "mr_url": mr_meta["web_url"],
+            "mr_iid": parsed["iid"],
+            "title": mr_meta["title"],
+            "guidelines": preview.get("guidelines") or [],
+        }
+        _save_json(Path(meta_out.strip()).expanduser(), review_meta)
+        payload["meta_file"] = meta_out.strip()
     return payload
+
+
+def _save_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _resolve_mr_repo(work_root: Path, parsed: dict[str, Any], repo: str = "") -> Path:
+    resolved = resolve_repo(work_root, repo.strip() or parsed["repo_hint"], mr_url=parsed["url"])
+    if resolved.get("ambiguous"):
+        raise ReviewError(f"ambiguous repo, pass --repo: {resolved.get('candidates')}")
+    return Path(resolved["git_root_abs"])
+
+
+def _has_commit(git_root: Path, sha: str) -> bool:
+    return bool(sha and git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"], git_root, check=False))
+
+
+def _changed_names(git_root: Path, old: str, new: str) -> set[str]:
+    out = git(["-c", "core.quotepath=false", "diff", *GIT_DIFF_ARGS, "--name-only", f"{old}..{new}"], git_root)
+    return {ln for ln in out.splitlines() if ln}
+
+
+def _mr_base(git_root: Path, current: dict[str, Any]) -> str:
+    """Merge base of the current MR head; empty when unknown or already contained in the target branch."""
+    base, head = current.get("base_sha") or "", current["head_sha"]
+    if not (_has_commit(git_root, base) and _has_commit(git_root, head)):
+        return ""
+    merge_base = git(["merge-base", base, head], git_root, check=False)
+    return "" if merge_base == head else merge_base
+
+
+def _mr_delta(git_root: Path, meta: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """What the MR itself changed between the reviewed SHA and the current head (target-branch churn removed)."""
+    old, new = str(meta["reviewed_sha"]), current["head_sha"]
+    if not (_has_commit(git_root, old) and _has_commit(git_root, new)):
+        return {"available": False, "reason": "reviewed or current commit is missing locally; review the full MR diff again"}
+    names = _changed_names(git_root, old, new)
+    old_base = str(meta.get("merge_base") or "")
+    new_base = _mr_base(git_root, current)
+    if _has_commit(git_root, old_base) and new_base:
+        names &= _changed_names(git_root, old_base, old) | _changed_names(git_root, new_base, new)
+    return {
+        "available": True,
+        "range": f"{old}..{new}",
+        "rewritten": git(["merge-base", old, new], git_root, check=False) != git(["rev-parse", old], git_root),
+        "commits": git(["log", "--oneline", "--no-decorate", "-n", "50", f"{old}..{new}"], git_root).splitlines(),
+        "changed_files": sorted(names),
+    }
+
+
+def check_mr(
+    work_root: Path,
+    meta: dict[str, Any],
+    *,
+    result: dict[str, Any] | None = None,
+    repo: str = "",
+    timeout: int = 30,
+) -> dict[str, Any]:
+    """Compare the reviewed SHA with the live MR. verdict: fresh | stale | merged | closed | ..."""
+    reviewed = str(meta.get("reviewed_sha") or "").strip()
+    if not meta.get("mr_url") or not re.fullmatch(r"[0-9a-f]{40}", reviewed):
+        raise ReviewError("meta needs mr_url and a full 40-char reviewed_sha (use prepare-mr --meta-out)")
+    parsed = parse_mr_url(str(meta["mr_url"]))
+    current = _fetch_mr_metadata(parsed, timeout=timeout, with_discussions=False)
+    head = current["head_sha"]
+    if not head:
+        raise ReviewError("could not determine the current MR head SHA")
+    state = _mr_state(current)
+    payload: dict[str, Any] = {
+        "verdict": "stale" if head != reviewed else ("fresh" if state == "open" else state),
+        "state": state,
+        "reviewed_sha": reviewed,
+        "head_sha": head,
+        "base_sha": current.get("base_sha") or "",
+        "notices": _mr_notices(current),
+    }
+    old_notes, new_notes = meta.get("notes_count"), current.get("notes_count")
+    if isinstance(old_notes, int) and isinstance(new_notes, int) and new_notes > old_notes:
+        payload["new_notes"] = new_notes - old_notes
+        payload["notices"].append(f"审查期间新增 {new_notes - old_notes} 条讨论，先读完再定稿，去掉重复项")
+    if head != reviewed:
+        git_root = _resolve_mr_repo(work_root, parsed, repo)
+        _, remote_spec, head_spec = _mr_fetch_refspecs(parsed["kind"], parsed["iid"], current["target_branch"])
+        git(["fetch", "origin", remote_spec, head_spec], git_root)
+        delta = _mr_delta(git_root, meta, current)
+        payload["delta"] = delta
+        comments = normalize_comments(result or {})
+        touched = set(delta.get("changed_files") or [])
+        payload["recheck"] = [
+            f"{i}. [{c['priority']}] {_title(c)} — {_line_ref(c)}"
+            for i, c in enumerate(comments, 1)
+            if not delta["available"] or c.get("path") in touched
+        ]
+    return payload
+
+
+def _api_json(
+    parsed: dict[str, Any],
+    method: str,
+    endpoint: str,
+    body: dict[str, Any] | None = None,
+    *,
+    timeout: int = 30,
+) -> dict[str, Any]:
+    # JSON over stdin keeps the text out of argv and avoids the CLI's `@file` / scalar coercion on fields.
+    cli = "glab" if parsed["kind"] == "gitlab" else "gh"
+    cmd = [cli, "api", "--hostname", parsed["host"], "--method", method, endpoint]
+    stdin = None
+    if body is not None:
+        cmd += ["--header", "Content-Type: application/json", "--input", "-"]
+        stdin = json.dumps(body, ensure_ascii=False)
+    raw = _run_cli_checked(cmd, timeout=timeout, stdin=stdin)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ReviewError(f"unexpected {cli} api response from {endpoint}: {raw[:200]}") from exc
+    if not isinstance(data, dict):
+        raise ReviewError(f"unexpected {cli} api response from {endpoint}")
+    return data
+
+
+def _added_lines(git_root: Path, base: str, head: str) -> dict[str, dict[str, Any]]:
+    """path -> {old_path, lines}: lines added by the MR, the only ones inline comments can anchor to."""
+    out = git(
+        ["-c", "core.quotepath=false", "diff", *GIT_DIFF_ARGS, "-M", "-U0",
+         "--src-prefix=a/", "--dst-prefix=b/", f"{base}..{head}"],
+        git_root,
+        no_pager=True,
+    )
+    files: dict[str, dict[str, Any]] = {}
+    old_path, entry, remaining = "", None, 0
+    for line in out.splitlines():
+        if remaining > 0 and line[:1] in ("+", "-"):
+            remaining -= 1
+            continue
+        if line.startswith("diff --git "):
+            entry = None
+        elif line.startswith("--- "):
+            old_path = line[4:].rstrip("\t").removeprefix("a/")
+        elif line.startswith("+++ b/"):
+            path = line[6:].rstrip("\t")
+            entry = files.setdefault(path, {"old_path": path if old_path == "/dev/null" else old_path, "lines": set()})
+        else:
+            m = re.match(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
+            if m:
+                removed, start, added = int(m.group(1) or 1), int(m.group(2)), int(m.group(3) or 1)
+                remaining = removed + added
+                if entry is not None:
+                    entry["lines"].update(range(start, start + added))
+    return files
+
+
+def _inline_requests(
+    parsed: dict[str, Any],
+    git_root: Path,
+    current: dict[str, Any],
+    comments: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    base, head = current["base_sha"], current["head_sha"]
+    merge_base = _mr_base(git_root, current)
+    if not merge_base:
+        raise ReviewError("cannot compute the MR diff locally for inline comments; use --target mr")
+    added = _added_lines(git_root, merge_base, head)
+    requests: list[dict[str, Any]] = []
+    unanchored: list[str] = []
+    for comment in comments:
+        path = str(comment.get("path") or "")
+        start = int(comment.get("start_line") or 0)
+        end = max(start, int(comment.get("end_line") or 0))
+        entry = added.get(path) or {"old_path": path, "lines": set()}
+        line = next((n for n in range(start, end + 1) if n in entry["lines"]), 0)
+        label = f"[{comment['priority']}] {_title(comment)} — {_line_ref(comment)}"
+        if not line:
+            unanchored.append(label)
+            continue
+        text = "\n".join(_comment_finding(comment, f"[{comment['priority']}]")).rstrip() + "\n"
+        if parsed["kind"] == "gitlab":
+            position = {
+                "position_type": "text",
+                "base_sha": base,
+                "start_sha": current["start_sha"] or base,
+                "head_sha": head,
+                "old_path": entry["old_path"],
+                "new_path": path,
+                "new_line": line,
+            }
+            body: dict[str, Any] = {"body": text, "position": position}
+        else:
+            body = {"body": text, "commit_id": head, "path": path, "line": line, "side": "RIGHT"}
+        requests.append({"label": label, "body": body})
+    return requests, unanchored
+
+
+def _publish_endpoints(parsed: dict[str, Any], target: str, sha: str) -> tuple[str, str]:
+    """(POST endpoint, readback endpoint prefix) for one comment."""
+    iid = parsed["iid"]
+    if parsed["kind"] == "gitlab":
+        project = f"projects/{quote(parsed['project'], safe='')}"
+        post = {
+            "mr": f"{project}/merge_requests/{iid}/notes",
+            "commit": f"{project}/repository/commits/{sha}/discussions",
+            "inline": f"{project}/merge_requests/{iid}/discussions",
+        }[target]
+        return post, post
+    repo = f"repos/{parsed['project']}"
+    return {
+        "mr": (f"{repo}/issues/{iid}/comments", f"{repo}/issues/comments"),
+        "commit": (f"{repo}/commits/{sha}/comments", f"{repo}/comments"),
+        "inline": (f"{repo}/pulls/{iid}/comments", f"{repo}/pulls/comments"),
+    }[target]
+
+
+def _response_body(data: dict[str, Any]) -> str:
+    notes = data.get("notes")
+    source = notes[0] if isinstance(notes, list) and notes else data
+    return str(source.get("body") or "").replace("\r\n", "\n").strip()
+
+
+def publish_review(
+    work_root: Path,
+    result: dict[str, Any],
+    meta: dict[str, Any],
+    *,
+    target: str,
+    confirmed: bool = False,
+    allow_closed: bool = False,
+    denylist: list[str] | None = None,
+    repo: str = "",
+    timeout: int = 30,
+) -> dict[str, Any]:
+    """Preview (default) or post the review, then read every posted comment back."""
+    rendered = render_result(result, meta, "comment")
+    if rendered["missing_evidence"]:
+        raise ReviewError(f"P0/P1 findings lack evidence.level/detail: {rendered['missing_evidence']}")
+    check = check_mr(work_root, meta, result=result, repo=repo, timeout=timeout)
+    payload: dict[str, Any] = {"target": target, "mr_url": meta["mr_url"], "published": False, "check": check}
+    if check["verdict"] == "stale":
+        return {**payload, "blocked": "MR 有新提交：先重核 check.recheck 与 check.delta，再发布"}
+    if check["verdict"] != "fresh" and not allow_closed:
+        return {**payload, "blocked": f"MR 状态为 {check['state']}：用户仍要发布时加 --allow-closed"}
+
+    parsed = parse_mr_url(str(meta["mr_url"]))
+    unanchored: list[str] = []
+    if target == "inline":
+        current = _fetch_mr_metadata(parsed, timeout=timeout, with_discussions=False)
+        if current["head_sha"] != check["head_sha"]:
+            return {**payload, "blocked": "MR 刚有新提交：重新运行 check-mr"}
+        git_root = _resolve_mr_repo(work_root, parsed, repo)
+        requests, unanchored = _inline_requests(parsed, git_root, current, normalize_comments(result))
+    else:
+        requests = [{"label": target, "body": {"body": rendered["output"]}}]
+    for req in requests:
+        assert_comment_allowed(req["body"]["body"], denylist or [])
+    post_ep, read_ep = _publish_endpoints(parsed, target, check["reviewed_sha"])
+    payload.update({"endpoint": post_ep, "unanchored": unanchored})
+    if not requests:
+        return {**payload, "blocked": "没有可挂到 diff 新增行的条目：改用 --target mr"}
+    if not confirmed:
+        return {**payload, "dry_run": True, "requests": requests}
+
+    posted: list[dict[str, Any]] = []
+    for req in requests:
+        try:
+            created = _api_json(parsed, "POST", post_ep, req["body"], timeout=timeout)
+            comment_id = created.get("id")
+            if not comment_id:
+                raise ReviewError(f"no id in response from {post_ep}")
+            readback = _api_json(parsed, "GET", f"{read_ep}/{comment_id}", timeout=timeout)
+        except ReviewError as exc:
+            pending = [r["label"] for r in requests[len(posted):]]
+            return {
+                **payload,
+                "posted": posted,
+                "pending": pending,
+                "blocked": f"{exc}；第一条 pending 可能已写入，先到页面核对再重试，避免重复评论",
+            }
+        posted.append(
+            {
+                "label": req["label"],
+                "id": comment_id,
+                "url": created.get("html_url") or "",
+                "verified": _response_body(readback) == req["body"]["body"].strip(),
+            }
+        )
+    return {**payload, "published": bool(posted), "posted": posted}
 
 
 def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
@@ -1751,6 +2203,78 @@ def _reuse_local_go_sums(git_root: Path, export_dir: Path) -> list[str]:
             rel_sum = (rel_dir / "go.sum").as_posix() if rel_dir != Path(".") else "go.sum"
             reused.append(rel_sum)
     return sorted(reused)
+
+
+def _local_go_mod_caches() -> list[Path]:
+    """Module download caches on this machine; a sandboxed GOMODCACHE is often empty while the user's is full."""
+    try:
+        proc = subprocess.run(["go", "env", "GOMODCACHE", "GOPATH"], capture_output=True, text=True, timeout=10, check=False)
+        mod_cache, gopath = (proc.stdout.splitlines() + ["", ""])[:2]
+    except (OSError, subprocess.TimeoutExpired):
+        mod_cache, gopath = "", ""
+    roots = [mod_cache, *(f"{p}/pkg/mod" for p in gopath.split(os.pathsep) if p)]
+    roots += [str(Path.home() / d / "pkg" / "mod") for d in ("go", ".go")]
+    return [Path(r) for r in _dedupe(roots) if (Path(r) / "cache" / "download").is_dir()]
+
+
+def _go_test_env(git_root: Path, ref: str, *, allow_network: bool) -> dict[str, str]:
+    env = dict(os.environ)
+    # An untracked go.sum may be stale or absent, so let go complete it inside the export. With a tracked
+    # go.sum the default read-only mode stays: a missing entry is then a real defect of the MR.
+    # Workspace and vendor builds reject -mod=mod.
+    if not git(["ls-tree", "--name-only", ref, "go.sum", "go.work", "vendor"], git_root):
+        env["GOFLAGS"] = f"{env.get('GOFLAGS', '')} -mod=mod".strip()
+    if not allow_network:
+        # GONOPROXY=none routes private modules through GOPROXY too, which is only safe because the
+        # chain is local files and then `off`. Never append a network proxy here.
+        caches = [(c / "cache" / "download").as_uri() for c in _local_go_mod_caches()]
+        env.update(GOPROXY=",".join([*caches, "off"]), GONOPROXY="none", GOSUMDB="off")
+    return env
+
+
+def _kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def _run_test_cmd(cmd: list[str], cwd: Path, timeout: int, env: dict[str, str] | None) -> tuple[int, str, bool]:
+    """Run in its own process group: on timeout the test binaries spawned by `go test` must die too,
+    otherwise they keep the output pipe open and the timeout never takes effect."""
+    try:
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True
+        )
+    except OSError as exc:
+        raise ReviewError(f"failed to execute test command {' '.join(cmd)}: {exc}") from exc
+    timed_out = False
+    try:
+        raw, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_group(proc.pid)
+        raw, _ = proc.communicate()
+    except BaseException:
+        _kill_group(proc.pid)
+        raise
+    out = raw.decode("utf-8", errors="replace")
+    if timed_out:
+        return 124, out + f"\n[way2cr] timed out after {timeout}s\n", True
+    return proc.returncode, out, False
+
+
+def _classify_outcome(
+    parsed: dict[str, Any], raw_out: str, exit_code: int, timed_out: bool, timeout: int
+) -> tuple[str, str]:
+    """passed | failed | inconclusive. Only real test/compile failures count as failed."""
+    if exit_code == 0 and not timed_out:
+        return "passed", ""
+    env_errors = [ln.strip() for ln in raw_out.splitlines() if ENV_ERROR_RE.search(ln)]
+    reason = f"{timeout}s 内未跑完" if timed_out else (f"环境或依赖问题：{env_errors[0][:200]}" if env_errors else "")
+    if parsed["failed_packages"] or parsed["failed_tests"] or parsed["compile_errors"]:
+        return "failed", reason
+    return ("inconclusive", reason) if reason else ("failed", "")
 
 
 def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
@@ -1815,7 +2339,11 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
             continue
         idx += 1
 
-    failed_packages = [p["package"] for p in packages if p["status"] == "fail"]
+    # A package that never got to run because of the environment says nothing about the code.
+    env_errors = [e for e in compile_errors if any(ENV_ERROR_RE.search(ln) for ln in e["lines"])]
+    env_failed = _dedupe([e["package"].removesuffix("_test") for e in env_errors])
+    compile_errors = [e for e in compile_errors if e not in env_errors]
+    failed_packages = [p["package"] for p in packages if p["status"] == "fail" and p["package"] not in env_failed]
     passed_packages = [p["package"] for p in packages if p["status"] == "ok"]
     no_test_packages = [p["package"] for p in packages if p["status"] == "no_tests"]
 
@@ -1832,6 +2360,7 @@ def _parse_test_output(output: str, exit_code: int) -> dict[str, Any]:
     return {
         "packages": packages,
         "failed_packages": failed_packages,
+        "env_failed_packages": env_failed,
         "passed_packages": passed_packages,
         "no_test_packages": no_test_packages,
         "failed_tests": failed_tests,
@@ -1934,36 +2463,18 @@ def _run_targeted_go_tests(
     test_names: list[str],
     timeout: int,
     log_path: Path | None,
+    env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     rel_arg = "." if rel_dir == "." else f"./{rel_dir}"
     pattern = "^(" + "|".join(re.escape(name) for name in test_names) + ")$"
     cmd = ["go", "test", "-count=1", "-run", pattern, rel_arg]
-    timed_out = False
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=export_dir,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        exit_code = proc.returncode
-        raw_out = (proc.stdout or "") + (proc.stderr or "")
-    except subprocess.TimeoutExpired as exc:
-        timed_out = True
-        exit_code = 124
-        out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        raw_out = out_s + err_s + f"\n[way2cr] targeted rerun timed out after {timeout}s\n"
-    except OSError as exc:
-        raise ReviewError(f"failed to execute targeted test command {' '.join(cmd)}: {exc}") from exc
+    exit_code, raw_out, timed_out = _run_test_cmd(cmd, export_dir, timeout, env)
 
     if log_path is not None:
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(f"\n=== [way2cr targeted rerun: {pkg}] ===\n$ {' '.join(cmd)}\n{raw_out}\n")
     parsed = _parse_test_output(raw_out, exit_code)
-    passed = exit_code == 0 and not timed_out
+    outcome, reason = _classify_outcome(parsed, raw_out, exit_code, timed_out, timeout)
     return {
         "package": pkg,
         "rel_dir": rel_dir,
@@ -1971,7 +2482,8 @@ def _run_targeted_go_tests(
         "command": " ".join(cmd),
         "exit_code": exit_code,
         "timed_out": timed_out,
-        "status": "passed" if passed else "failed",
+        "status": "unverified" if outcome == "inconclusive" else outcome,
+        "inconclusive_reason": reason,
         "failed_tests": [t["name"] for t in parsed["failed_tests"]],
         "failure_summary": parsed["failure_summary"][:10],
     }
@@ -1987,6 +2499,8 @@ def _run_single_ref_test(
     log_dir: Path | None = None,
     keep_dir: bool = False,
     _retain_dir: bool = False,
+    go_packages: list[str] | None = None,
+    allow_network: bool = False,
 ) -> dict[str, Any]:
     tmp_root = Path(tempfile.gettempdir())
     export_dir = Path(tempfile.mkdtemp(prefix=f"way2cr-test-{slugify(label, 16)}-", dir=str(tmp_root)))
@@ -1999,36 +2513,25 @@ def _run_single_ref_test(
     try:
         commit_sha = _export_ref_to_dir(git_root, ref, export_dir)
         reused_files = _reuse_local_go_sums(git_root, export_dir)
+        is_go = (export_dir / "go.mod").is_file()
+        env = _go_test_env(git_root, commit_sha, allow_network=allow_network) if is_go else None
+        gomod_before = (export_dir / "go.mod").read_bytes() if is_go else b""
         if cmd_str.strip():
             cmd = shlex.split(cmd_str.strip())
         elif (export_dir / "go.mod").is_file():
-            cmd = ["go", "test", "./..."]
+            present = [p for p in go_packages or [] if any((export_dir / p).glob("*.go"))]
+            if label == "base" and go_packages and not present:
+                return {"ref": ref, "commit": commit_sha, "skipped": True, "reason": "变更包在该 ref 上不存在",
+                        "outcome": "passed", "failed_packages": [], "failed_tests": []}
+            cmd = ["go", "test", *(present or ["./..."])]
         else:
             raise ReviewError(f"cannot infer test command in {export_dir}; specify --cmd")
 
-        timed_out = False
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=export_dir,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            exit_code = proc.returncode
-            raw_out = (proc.stdout or "") + (proc.stderr or "")
-        except subprocess.TimeoutExpired as exc:
-            timed_out = True
-            exit_code = 124
-            out_s = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-            err_s = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-            raw_out = out_s + err_s + f"\n[way2cr] command timed out after {timeout}s\n"
-        except OSError as exc:
-            raise ReviewError(f"failed to execute test command {' '.join(cmd)}: {exc}") from exc
+        exit_code, raw_out, timed_out = _run_test_cmd(cmd, export_dir, timeout, env)
 
         log_path.write_text(raw_out, encoding="utf-8")
         parsed = _parse_test_output(raw_out, exit_code)
+        outcome, reason = _classify_outcome(parsed, raw_out, exit_code, timed_out, timeout)
         result: dict[str, Any] = {
             "ref": ref,
             "commit": commit_sha,
@@ -2036,6 +2539,9 @@ def _run_single_ref_test(
             "exit_code": exit_code,
             "timed_out": timed_out,
             "passed": exit_code == 0 and not timed_out,
+            "outcome": outcome,
+            "inconclusive_reason": reason,
+            "gomod_changed": is_go and (export_dir / "go.mod").read_bytes() != gomod_before,
             "log_file": str(log_path),
             "reused_files": reused_files,
             **parsed,
@@ -2052,6 +2558,24 @@ def _run_single_ref_test(
             shutil.rmtree(export_dir, ignore_errors=True)
 
 
+def _changed_go_dirs(git_root: Path, base_ref: str, ref: str) -> list[str]:
+    """Changed packages of the root module as `./dir`; empty (= run everything) when none can be scoped."""
+    tree = set(git(["ls-tree", "-r", "--name-only", ref], git_root).splitlines())
+    nested = [str(Path(p).parent) for p in tree if p.endswith("/go.mod")]
+    if "go.mod" not in tree:
+        return []
+    dirs = set()
+    for rel in _diff_changed_files(git_root, base_ref, ref)[1]:
+        parent = Path(rel).parent.as_posix()
+        in_nested = any(parent == n or parent.startswith(f"{n}/") for n in nested)
+        ignored = any(part == "testdata" or part[:1] in ("_", ".") for part in Path(rel).parent.parts)
+        if rel.endswith(".go") and not in_nested and not ignored and any(
+            p.endswith(".go") and Path(p).parent.as_posix() == parent for p in tree
+        ):
+            dirs.add("." if parent == "." else f"./{parent}")
+    return sorted(dirs)
+
+
 def test_mr(
     work_root: Path,
     raw_repo: str,
@@ -2063,6 +2587,8 @@ def test_mr(
     log_dir: str = "",
     keep_dir: bool = False,
     always_run_base: bool = False,
+    scope: str = "auto",
+    allow_network: bool = False,
     expected_project: str = "",
     expected_host: str = "",
     mr_url: str = "",
@@ -2080,6 +2606,9 @@ def test_mr(
     log_root = Path(log_dir).expanduser() if log_dir.strip() else None
     b_ref = base_ref.strip()
     retain_target = bool(b_ref and not cmd.strip())
+    go_packages: list[str] = []
+    if scope != "all" and retain_target:
+        go_packages = _changed_go_dirs(git_root, b_ref, ref)
 
     target_res = _run_single_ref_test(
         git_root,
@@ -2090,6 +2619,8 @@ def test_mr(
         log_dir=log_root,
         keep_dir=keep_dir,
         _retain_dir=retain_target,
+        go_packages=go_packages,
+        allow_network=allow_network,
     )
     retained_dir_raw = target_res.pop("_export_dir", "") or target_res.get("export_dir", "")
     target_export_dir = Path(retained_dir_raw) if retained_dir_raw else None
@@ -2097,11 +2628,17 @@ def test_mr(
     try:
         payload: dict[str, Any] = {
             **resolved,
+            "scope": "changed" if go_packages else ("custom" if cmd.strip() else "all"),
             "target": target_res,
         }
-
+        inconclusive = target_res["outcome"] == "inconclusive"
         if not b_ref:
-            payload["status"] = "pass" if target_res["passed"] else "fail"
+            payload["status"] = "inconclusive" if inconclusive else ("pass" if target_res["passed"] else "fail")
+            return payload
+        if inconclusive:
+            payload["base"] = {"ref": b_ref, "skipped": True, "reason": "target ref inconclusive"}
+            payload["status"] = "inconclusive"
+            payload["inconclusive_reason"] = target_res["inconclusive_reason"]
             return payload
 
         if target_res["passed"] and not always_run_base:
@@ -2126,6 +2663,8 @@ def test_mr(
             timeout=timeout,
             log_dir=log_root,
             keep_dir=keep_dir,
+            go_packages=go_packages,
+            allow_network=allow_network,
         )
         target_fail_pkgs = set(target_res["failed_packages"])
         base_fail_pkgs = set(base_res["failed_packages"])
@@ -2167,6 +2706,7 @@ def test_mr(
                             test_names=test_names,
                             timeout=timeout,
                             log_path=log_file_path,
+                            env=_go_test_env(git_root, ref, allow_network=allow_network),
                         )
                         masked_entries.append(rerun)
                         if rerun["status"] == "failed":
@@ -2175,6 +2715,8 @@ def test_mr(
                                 targeted_failed_tests.extend(rerun["failed_tests"])
                             else:
                                 targeted_failed_tests.append(f"{pkg} (targeted)")
+                        elif rerun["status"] == "unverified":
+                            unverified_changed_packages.append(pkg)
                     else:
                         unverified_changed_packages.append(pkg)
                         masked_entries.append(
@@ -2192,10 +2734,27 @@ def test_mr(
         if targeted_failed_tests:
             new_failed_tests = sorted(set(new_failed_tests) | set(targeted_failed_tests))
 
+        # Failures the base run never got to confirm or rule out are not the MR's fault by default.
+        base_incomplete = (
+            base_res.get("timed_out")
+            or base_res["outcome"] == "inconclusive"
+            or bool(set(base_res.get("env_failed_packages") or []) & set(new_failures))
+        )
+        unattributed: list[str] = []
         if target_res["passed"]:
             status = "pass"
-        elif new_failures or new_failed_tests or (not preexisting_failures and not preexisting_failed_tests):
+        elif base_incomplete and not targeted_failed_pkgs and (new_failures or new_failed_tests or not preexisting_failures):
+            status = "inconclusive"
+            payload["inconclusive_reason"] = f"基线没有完整结果，失败无法归因（{base_res['inconclusive_reason']}）"
+            unattributed = [*new_failures, *new_failed_tests]
+            new_failures, new_failed_tests = [], []
+        elif new_failures or new_failed_tests:
             status = "new_failures"
+        elif not preexisting_failures and not preexisting_failed_tests:
+            # Output of a custom command could not be parsed; only the exit codes can be compared.
+            status = "new_failures" if base_res["outcome"] == "passed" else "inconclusive"
+            if status == "inconclusive":
+                payload["inconclusive_reason"] = "两个版本都失败，且输出无法解析到具体用例"
         elif unverified_changed_packages:
             status = "preexisting_with_unverified_changes"
         else:
@@ -2210,12 +2769,20 @@ def test_mr(
             "preexisting_failed_tests": preexisting_failed_tests,
             "masked_changed_packages": masked_entries,
             "unverified_changed_packages": unverified_changed_packages,
+            "unattributed_failures": unattributed,
         }
         payload["status"] = status
         return payload
     finally:
         if not keep_dir and target_export_dir and target_export_dir.exists():
             shutil.rmtree(target_export_dir, ignore_errors=True)
+
+
+TEST_SCOPE_LABELS = {
+    "changed": "仅变更包，未覆盖依赖它们的其他包",
+    "all": "全部包",
+    "custom": "自定义命令",
+}
 
 
 def render_test_mr_text(payload: dict[str, Any]) -> str:
@@ -2227,8 +2794,16 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
         f"- 目标 ref：`{target.get('ref', '')}` (`{target.get('commit', '')[:8]}`)",
         f"- 命令：`{target.get('command', '')}`",
         f"- 状态：{payload.get('status', '')} (exit={target.get('exit_code', '')})",
+        f"- 范围：{TEST_SCOPE_LABELS.get(str(payload.get('scope')), '')}",
         f"- 完整日志：`{target.get('log_file', '')}`",
     ]
+    reason = payload.get("inconclusive_reason") or target.get("inconclusive_reason")
+    if reason:
+        lines.append(f"- 未完成：{reason}")
+    if target.get("env_failed_packages"):
+        lines.append(f"- 因环境未运行的包：{', '.join(target['env_failed_packages'])}")
+    if target.get("gomod_changed"):
+        lines.append("- 提示：运行中 go.mod 被补全，MR 可能漏跑 `go mod tidy`")
     reused = target.get("reused_files") or []
     if reused:
         lines.append(f"- 复用本地文件：{', '.join(f'`{r}`' for r in reused)}")
@@ -2243,6 +2818,8 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
         lines += ["", "### 基线对照", ""]
         lines.append(f"- 新增失败包：{', '.join(comp.get('new_failures') or []) or '无'}")
         lines.append(f"- 预存失败包：{', '.join(comp.get('preexisting_failures') or []) or '无'}")
+        if comp.get("unattributed_failures"):
+            lines.append(f"- 无法归因的失败：{', '.join(comp['unattributed_failures'])}")
         if comp.get("new_failed_tests"):
             lines.append(f"- 新增失败用例：{', '.join(comp['new_failed_tests'])}")
         if comp.get("preexisting_failed_tests"):
@@ -2263,7 +2840,7 @@ def render_test_mr_text(payload: dict[str, Any]) -> str:
                     tail = f"（{'; '.join(item.get('failure_summary') or [])}）" if item.get("failure_summary") else ""
                     lines.append(f"- [failed] `{pkg_name}` 定向补跑失败：{tests}{tail}")
                 else:
-                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败且无改动 Test* 可定向补跑，未完成验证")
+                    lines.append(f"- [unverified] `{pkg_name}` 落入预存失败，且没有可用的定向补跑结果，未完成验证")
     summary = target.get("failure_summary") or []
     if summary:
         lines += ["", "### 失败摘要", ""]
@@ -2332,6 +2909,8 @@ def main(argv: list[str] | None = None) -> int:
     p_ps.add_argument("--default-engine", default="")
     p_ps.add_argument("--set-default-engine", action="store_true")
     p_ps.add_argument("--persist-default", default="")
+    p_ps.add_argument("--deny", action="append", default=[], help="add a term that must not appear in comments")
+    p_ps.add_argument("--undeny", action="append", default=[])
     p_ps.add_argument("--prefs", default="")
     p_pc = prefs_sub.add_parser("clear")
     p_pc.add_argument("--engine", default="")
@@ -2345,9 +2924,27 @@ def main(argv: list[str] | None = None) -> int:
     p_prep_mr.add_argument("--repo", default="")
     p_prep_mr.add_argument("--exclude", default="")
     p_prep_mr.add_argument("--export-dir", default="")
+    p_prep_mr.add_argument("--meta-out", default="")
     p_prep_mr.add_argument("--skip-fetch", action="store_true")
     p_prep_mr.add_argument("--prefs", default="")
     p_prep_mr.add_argument("--timeout", type=int, default=30)
+
+    p_check = sub.add_parser("check-mr")
+    p_check.add_argument("--meta-json", required=True)
+    p_check.add_argument("--result-json", default="")
+    p_check.add_argument("--repo", default="")
+    p_check.add_argument("--mark-reviewed", default="", metavar="SHA")
+    p_check.add_argument("--timeout", type=int, default=30)
+
+    p_pub = sub.add_parser("publish")
+    p_pub.add_argument("--result-json", required=True)
+    p_pub.add_argument("--meta-json", required=True)
+    p_pub.add_argument("--target", default="mr", choices=["mr", "commit", "inline"])
+    p_pub.add_argument("--repo", default="")
+    p_pub.add_argument("--allow-closed", action="store_true")
+    p_pub.add_argument("--yes", action="store_true", help="post for real; default is a dry run")
+    p_pub.add_argument("--prefs", default="")
+    p_pub.add_argument("--timeout", type=int, default=30)
 
     p_name = sub.add_parser("change-name")
     p_name.add_argument("--repo-basename", required=True)
@@ -2363,6 +2960,7 @@ def main(argv: list[str] | None = None) -> int:
     p_render.add_argument("--format", default="summary", choices=["summary", "full", "comment"])
     p_render.add_argument("--output", default="")
     p_render.add_argument("--raw-markdown", action="store_true")
+    p_render.add_argument("--prefs", default="")
 
     p_write = sub.add_parser("write")
     p_write.add_argument("--result-json", "--ocr-json", dest="result_json", required=True)
@@ -2378,6 +2976,10 @@ def main(argv: list[str] | None = None) -> int:
     p_test_mr.add_argument("--log-dir", default="")
     p_test_mr.add_argument("--keep-dir", action="store_true")
     p_test_mr.add_argument("--always-run-base", action="store_true")
+    p_test_mr.add_argument("--scope", default="auto", choices=["auto", "all"],
+                           help="auto: only changed Go packages when --base-ref is given")
+    p_test_mr.add_argument("--allow-network", action="store_true",
+                           help="use the caller's own GOPROXY/GOPRIVATE instead of local module caches only")
     p_test_mr.add_argument("--format", default="json", choices=["json", "text"])
     p_test_mr.add_argument("--project", default="")
     p_test_mr.add_argument("--host", default="")
@@ -2445,6 +3047,8 @@ def main(argv: list[str] | None = None) -> int:
                     default_engine=args.default_engine,
                     set_default_engine=args.set_default_engine,
                     persist_default=args.persist_default,
+                    deny=args.deny,
+                    undeny=args.undeny,
                 )
                 return emit({"ok": True, "prefs_path": str(ppath), "data": updated})
             if args.prefs_cmd == "clear":
@@ -2459,6 +3063,7 @@ def main(argv: list[str] | None = None) -> int:
                 repo=args.repo,
                 exclude=args.exclude,
                 export_dir=args.export_dir,
+                meta_out=args.meta_out,
                 skip_fetch=args.skip_fetch,
                 prefs_path=default_prefs_path(args.prefs),
                 timeout=args.timeout,
@@ -2466,6 +3071,35 @@ def main(argv: list[str] | None = None) -> int:
             if payload.get("ambiguous"):
                 return emit({"ok": False, **payload}, 1)
             return emit({"ok": True, **payload})
+        if args.cmd == "check-mr":
+            meta = _load_json(args.meta_json)
+            review = _load_json(args.result_json) if args.result_json else None
+            payload = check_mr(root, meta, result=review, repo=args.repo, timeout=args.timeout)
+            if args.mark_reviewed:
+                if args.mark_reviewed != payload["head_sha"]:
+                    raise ReviewError(f"--mark-reviewed must equal the current head {payload['head_sha']}")
+                meta["reviewed_sha"] = payload["head_sha"]
+                meta["merge_base"] = payload["base_sha"] or meta.get("merge_base", "")
+                if "new_notes" in payload:
+                    meta["notes_count"] += payload["new_notes"]
+                _save_json(Path(args.meta_json), meta)
+                return emit({"ok": True, "marked_reviewed": args.mark_reviewed, "state": payload["state"]})
+            fresh = payload["verdict"] == "fresh"
+            return emit({"ok": fresh, **payload}, 0 if fresh else 1)
+        if args.cmd == "publish":
+            payload = publish_review(
+                root,
+                _load_json(args.result_json),
+                _load_json(args.meta_json),
+                target=args.target,
+                confirmed=args.yes,
+                allow_closed=args.allow_closed,
+                denylist=load_prefs(default_prefs_path(args.prefs))["comment_denylist"],
+                repo=args.repo,
+                timeout=args.timeout,
+            )
+            ok = "blocked" not in payload and all(p["verified"] for p in payload.get("posted") or [])
+            return emit({"ok": ok, **payload}, 0 if ok else 1)
         if args.cmd == "change-name":
             name = change_name(
                 repo_basename=args.repo_basename,
@@ -2478,6 +3112,8 @@ def main(argv: list[str] | None = None) -> int:
             return emit({"ok": True, "change_name": name})
         if args.cmd == "render":
             res = render_result(_load_json(args.result_json), _load_json(args.meta_json), fmt=args.format)
+            if args.format == "comment":
+                assert_comment_allowed(res["output"], load_prefs(default_prefs_path(args.prefs))["comment_denylist"])
             out_path: Path | None = None
             if args.output:
                 out_path = Path(args.output).expanduser()
@@ -2506,13 +3142,15 @@ def main(argv: list[str] | None = None) -> int:
                 log_dir=args.log_dir,
                 keep_dir=args.keep_dir,
                 always_run_base=args.always_run_base,
+                scope=args.scope,
+                allow_network=args.allow_network,
                 expected_project=args.project,
                 expected_host=args.host,
                 mr_url=args.mr_url,
             )
             if payload.get("ambiguous"):
                 return emit({"ok": False, **payload}, 1)
-            exit_code = 0 if payload.get("status") == "pass" else 1
+            exit_code = {"pass": 0, "inconclusive": 2}.get(str(payload.get("status")), 1)
             if args.format == "text":
                 sys.stdout.write(render_test_mr_text(payload))
                 return exit_code

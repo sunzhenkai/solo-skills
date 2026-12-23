@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -22,6 +27,32 @@ def load_reviewctl():
 
 
 rc = load_reviewctl()
+
+# Stands in for both glab and gh: `mr|pr view` returns the stored MR, `api` stores and echoes comments.
+FAKE_FORGE_CLI = """
+import json, sys
+args = sys.argv[1:]
+db = json.load(open(FORGE))
+if args[0] in ("mr", "pr"):
+    print("" if "-c" in args or "--comments" in args else json.dumps(db["mr"]))
+    sys.exit(0)
+opt = {args[i]: args[i + 1] for i in range(1, len(args) - 1) if args[i].startswith("--")}
+endpoint = next(a for i, a in enumerate(args[1:], 1) if not a.startswith("--") and not args[i - 1].startswith("--"))
+call = {"method": opt["--method"], "host": opt["--hostname"], "endpoint": endpoint}
+if call["method"] == "POST":
+    call["body"] = json.loads(sys.stdin.read())
+    new_id = str(len(db["store"]) + 1)
+    note = {"body": call["body"]["body"]}
+    reply = {"id": new_id, "notes": [note]} if endpoint.endswith("discussions") else {"id": new_id, **note}
+    db["store"][new_id] = reply
+else:
+    reply = db["store"][endpoint.rsplit("/", 1)[1]]
+db["calls"].append(call)
+json.dump(db, open(FORGE, "w"))
+if call["method"] == "GET" and db.get("fail_get"):
+    sys.exit("boom")
+print(json.dumps(reply))
+"""
 
 
 class ReviewctlTests(unittest.TestCase):
@@ -589,6 +620,7 @@ Use `ocr llm test --provider <name>` to verify credentials.
             "gosvc",
             ref=mr_new_fail_sha,
             base_ref=base_sha,
+            scope="all",
             log_dir=str(log_dir),
             mr_url="https://gitlab.example.invalid/group/gosvc/-/merge_requests/99",
         )
@@ -607,11 +639,22 @@ Use `ocr llm test --provider <name>` to verify credentials.
             "gosvc",
             ref=mr_pre_only_sha,
             base_ref=base_sha,
+            scope="all",
             log_dir=str(log_dir),
         )
         self.assertEqual(res2["status"], "preexisting_only")
         self.assertEqual(res2["comparison"]["new_failures"], [])
         self.assertEqual(res2["comparison"]["preexisting_failures"], ["example.invalid/gosvc/prebad"])
+
+        # Default scope runs only the changed package, so untouched failures no longer cost a base run
+        scoped = rc.test_mr(ws, "gosvc", ref=mr_pre_only_sha, base_ref=base_sha, log_dir=str(log_dir))
+        self.assertEqual((scoped["status"], scoped["scope"]), ("pass", "changed"))
+        self.assertEqual(scoped["target"]["command"], "go test ./okpkg")
+        self.assertIn("仅变更包", rc.render_test_mr_text(scoped))
+        # The changed package does not exist on the base ref: nothing to compare, the failure is new
+        scoped = rc.test_mr(ws, "gosvc", ref=mr_new_fail_sha, base_ref=base_sha, log_dir=str(log_dir))
+        self.assertEqual(scoped["status"], "new_failures")
+        self.assertTrue(scoped["base"]["skipped"])
 
         text_out = rc.render_test_mr_text(res1)
         self.assertIn("新增失败包：example.invalid/gosvc/newbad", text_out)
@@ -739,6 +782,291 @@ Use `ocr llm test --provider <name>` to verify credentials.
         gl_raw = "Title\nBody\n--------------------------------------------\nDiscussions\n--------------------------------------------\nThread A\n"
         self.assertEqual(rc._extract_gitlab_discussions(gl_raw), "Thread A")
 
+    def test_evidence_is_rendered_and_missing_high_priority_reported(self) -> None:
+        def finding(title: str, priority: str, evidence=None) -> dict:
+            item = {"path": "a.py", "start_line": 1, "priority": priority, "title": title, "content": "x"}
+            return {**item, "evidence": evidence} if evidence is not None else item
+
+        res = {
+            "comments": [
+                finding("traced-one", "P1", {"level": "traced", "detail": "b.py:3 → a.py:1"}),
+                finding("open-question", "P1", {"level": "unconfirmed", "detail": "缺线上配置"}),
+                finding("no-evidence", "P0"),
+                finding("label-only", "P1", {"level": "reproduced"}),
+                finding("bad-level", "P1", {"level": "sure", "detail": "trust me"}),
+                finding("minor", "P3"),
+            ]
+        }
+        meta = {"repo": "svc", "mode": "uncommitted", "change_name": "chg"}
+        out = rc.render_result(res, meta, "full")
+        self.assertIn("依据：已追踪 — b.py:3 → a.py:1", out["output"])
+        self.assertIn("依据：待确认 — 缺线上配置", out["output"])
+        missing = " ".join(out["missing_evidence"])
+        for title in ("no-evidence", "label-only", "bad-level"):
+            self.assertIn(title, missing)
+        for title in ("traced-one", "open-question", "minor"):
+            self.assertNotIn(title, missing)
+        self.assertIn("open-question — `a.py:1`（待确认）", out["summary"])
+        self.assertIn("no-evidence — `a.py:1`（未标依据）", out["summary"])
+        self.assertIn("minor — `a.py:1`\n", out["summary"])
+
+    def test_comment_is_compact_and_denylist_blocks_output(self) -> None:
+        meta = {"repo": "svc", "mode": "range", "change_name": "svc-mr-1", "reviewed_sha": "a" * 40}
+        res = {
+            "engine": "builtin",
+            "session_id": "builtin-1",
+            "llm": {"provider": "session", "model": "current-session"},
+            "message": "internal message",
+            "comments": [
+                {
+                    "path": "a.py", "start_line": 1, "priority": "P1", "title": "first", "content": "why",
+                    "evidence": {"level": "reproduced", "detail": "exit 1"},
+                    "existing_code": "OLD_CODE", "suggestion_code": "one\ntwo",
+                },
+                {
+                    "path": "b.py", "start_line": 2, "priority": "P2", "title": "second", "content": "see Notes.Internal page",
+                    "suggestion_code": "1\n2\n3\n4",
+                },
+            ],
+            "warnings": ["[verified] c.py:1：ok", "单测未运行"],
+        }
+        out = rc.render_result(res, meta, "comment")["output"]
+        self.assertIn("审查版本 `aaaaaaaaaaaa` · P0=0 / P1=1 / P2=1 / P3=0", out)
+        self.assertIn("**1. [P1] first**（`a.py:1`）", out)
+        self.assertIn("**2. [P2] second**（`b.py:2`）", out)
+        self.assertEqual(out.count("<details>"), 1)
+        self.assertIn("- 单测未运行", out)
+        for noise in ("OLD_CODE", "builtin", "current-session", "internal message", "[verified]"):
+            self.assertNotIn(noise, out)
+
+        empty = rc.render_result({"comments": [], "warnings": ["[verified] c.py:1：ok"]}, meta, "comment")["output"]
+        self.assertIn("No findings.", empty)
+        self.assertIn("[verified] c.py:1：ok", empty)
+
+        prefs, res_path, meta_path, out_path = (self.tmp / n for n in ("p.json", "r.json", "m.json", "o.md"))
+        res_path.write_text(json.dumps(res), encoding="utf-8")
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        argv = ["render", "--result-json", str(res_path), "--meta-json", str(meta_path), "--format", "comment",
+                "--output", str(out_path), "--prefs", str(prefs)]
+        code, _ = self._cli("prefs", "set", "--deny", "notes.internal", "--deny", "other-term", "--prefs", str(prefs))
+        self.assertEqual(code, 0)
+        code, payload = self._cli(*argv)
+        self.assertEqual(code, 1)
+        self.assertIn("notes.internal", payload["error"])
+        self.assertFalse(out_path.exists())
+        self._cli("prefs", "set", "--undeny", "notes.internal", "--prefs", str(prefs))
+        self.assertEqual(rc.load_prefs(prefs)["comment_denylist"], ["other-term"])
+        self.assertEqual(self._cli(*argv)[0], 0)
+
+    def _cli(self, *argv: str) -> tuple[int, dict]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = rc.main(list(argv))
+        return code, json.loads(buf.getvalue())
+
+    def _mr_fixture(self) -> dict:
+        """Remote + local clone with MR 7 prepared, and a fake forge CLI that records every call."""
+        bare, seed, ws = self.tmp / "o.git", self.tmp / "seed7", self.tmp / "ws7"
+        bare.mkdir()
+        seed.mkdir()
+        self._git(bare, "init", "--bare")
+        self._git(seed, "init")
+        self._git(seed, "config", "user.email", "test@example.invalid")
+        self._git(seed, "config", "user.name", "tester")
+        (seed / "a.py").write_text("one\ntwo\nthree\n", encoding="utf-8")
+        (seed / "b.py").write_text("b\n", encoding="utf-8")
+        self._git(seed, "add", ".")
+        self._git(seed, "commit", "-m", "base")
+        self._git(seed, "branch", "-M", "main")
+        self._git(seed, "remote", "add", "origin", str(bare))
+        self._git(seed, "push", "origin", "main")
+        base = self._git(seed, "rev-parse", "HEAD")
+        (ws / "codes").mkdir(parents=True)
+        self._git(ws, "clone", str(bare), str(ws / "codes" / "svc"))
+        self._git(seed, "checkout", "-b", "feat")
+        (seed / "a.py").write_text("one\nTWO\nthree\n", encoding="utf-8")
+        (seed / "b.py").write_text("b\nadded\n", encoding="utf-8")
+        self._git(seed, "commit", "-am", "mr work")
+
+        forge = self.tmp / "forge.json"
+        fake_bin = self.tmp / "bin"
+        fake_bin.mkdir()
+        (fake_bin / "glab").write_text(
+            f"#!{sys.executable}\nFORGE = {str(forge)!r}\n" + FAKE_FORGE_CLI, encoding="utf-8"
+        )
+        (fake_bin / "glab").chmod(0o755)
+        (fake_bin / "gh").symlink_to(fake_bin / "glab")
+        fx = {"seed": seed, "ws": ws, "base": base, "forge": forge, "local": ws / "codes" / "svc"}
+        self._push_mr(fx, state="opened", notes=1)
+        path = mock.patch.dict(os.environ, {"PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"})
+        path.start()
+        self.addCleanup(path.stop)
+        origin = mock.patch.object(rc, "_origin_url", return_value="git@gitlab.example.invalid:group/svc.git")
+        origin.start()
+        self.addCleanup(origin.stop)
+        fx["meta"], fx["res"] = self.tmp / "meta7.json", self.tmp / "res7.json"
+        code, prep = self._cli(
+            "--root", str(ws), "prepare-mr", "--meta-out", str(fx["meta"]), "--prefs", str(self.tmp / "none.json"),
+            "--url", "https://gitlab.example.invalid/group/svc/-/merge_requests/7",
+        )
+        self.assertEqual(code, 0, prep)
+        fx["prep"] = prep
+        fx["res"].write_text(
+            json.dumps(
+                {
+                    "comments": [
+                        {"path": "a.py", "start_line": 1, "end_line": 3, "priority": "P1", "title": "in-a", "content": "x",
+                         "evidence": {"level": "traced", "detail": "b.py:1"}},
+                        {"path": "b.py", "start_line": 1, "priority": "P2", "title": "in-b", "content": "y"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        return fx
+
+    def _push_mr(self, fx: dict, *, state: str, notes: int, draft: bool = False) -> str:
+        head = self._git(fx["seed"], "rev-parse", "HEAD")
+        self._git(fx["seed"], "push", "-f", "origin", "HEAD:refs/merge-requests/7/head")
+        mr = {
+            "title": "Demo", "state": state, "draft": draft, "user_notes_count": notes, "sha": head,
+            "source_branch": "feat", "target_branch": "main",
+            "web_url": "https://gitlab.example.invalid/group/svc/-/merge_requests/7",
+            "diff_refs": {"base_sha": fx["base"], "start_sha": fx["base"], "head_sha": head},
+        }
+        fx["forge"].write_text(json.dumps({"mr": mr, "calls": [], "store": {}}), encoding="utf-8")
+        return head
+
+    def _forge_posts(self, fx: dict) -> list[dict]:
+        return [c for c in json.loads(fx["forge"].read_text(encoding="utf-8"))["calls"] if c["method"] == "POST"]
+
+    def test_check_mr_detects_new_commits_and_narrows_recheck(self) -> None:
+        fx = self._mr_fixture()
+        root = ("--root", str(fx["ws"]))
+        meta = json.loads(fx["meta"].read_text(encoding="utf-8"))
+        self.assertEqual(meta["reviewed_sha"], fx["prep"]["refs"]["to_sha"])
+        self.assertEqual(meta["change_name"], "svc-mr-7-demo")
+        self.assertEqual(fx["prep"]["notices"], [])
+        args = (*root, "check-mr", "--meta-json", str(fx["meta"]), "--result-json", str(fx["res"]))
+        code, fresh = self._cli(*args)
+        self.assertEqual((code, fresh["verdict"]), (0, "fresh"))
+
+        # main moves on; the MR is rebased onto it and only a.py changes again
+        self._git(fx["seed"], "checkout", "main")
+        (fx["seed"] / "c.py").write_text("target churn\n", encoding="utf-8")
+        self._git(fx["seed"], "add", ".")
+        self._git(fx["seed"], "commit", "-m", "target churn")
+        self._git(fx["seed"], "push", "origin", "main")
+        fx["base"] = self._git(fx["seed"], "rev-parse", "HEAD")
+        self._git(fx["seed"], "checkout", "feat")
+        self._git(fx["seed"], "rebase", "main")
+        (fx["seed"] / "a.py").write_text("one\nTWO fixed\nthree\n", encoding="utf-8")
+        self._git(fx["seed"], "commit", "-am", "fix a")
+        head = self._push_mr(fx, state="merged", notes=4, draft=True)
+
+        code, stale = self._cli(*args)
+        self.assertEqual((code, stale["verdict"], stale["state"]), (1, "stale", "merged"))
+        self.assertEqual(stale["delta"]["changed_files"], ["a.py"])
+        self.assertTrue(stale["delta"]["rewritten"])
+        self.assertEqual(stale["recheck"], ["1. [P1] in-a — a.py:1-3"])
+        self.assertEqual(stale["new_notes"], 3)
+        self.assertEqual(len(stale["notices"]), 3)
+
+        code, bad = self._cli(*args, "--mark-reviewed", "0" * 40)
+        self.assertEqual(code, 1)
+        self.assertEqual(self._cli(*args, "--mark-reviewed", head)[0], 0)
+        code, merged = self._cli(*args)
+        self.assertEqual((code, merged["verdict"]), (1, "merged"))
+        self.assertNotIn("new_notes", merged)
+        self.assertEqual(self._git(fx["local"], "status", "--porcelain"), "")
+
+    def test_publish_is_dry_run_by_default_and_verifies_each_target(self) -> None:
+        fx = self._mr_fixture()
+        base_args = ("--root", str(fx["ws"]), "publish", "--meta-json", str(fx["meta"]), "--result-json", str(fx["res"]),
+                     "--prefs", str(self.tmp / "none.json"))
+        code, dry = self._cli(*base_args)
+        self.assertEqual((code, dry["published"], dry["dry_run"]), (0, False, True))
+        self.assertEqual(self._forge_posts(fx), [])
+
+        sha = fx["prep"]["refs"]["to_sha"]
+        project = "projects/group%2Fsvc"
+        for target, endpoint in (
+            ("mr", f"{project}/merge_requests/7/notes"),
+            ("commit", f"{project}/repository/commits/{sha}/discussions"),
+            ("inline", f"{project}/merge_requests/7/discussions"),
+        ):
+            code, done = self._cli(*base_args, "--target", target, "--yes")
+            self.assertEqual((code, done["published"]), (0, True), done)
+            self.assertTrue(done["posted"][0]["verified"])
+            call = self._forge_posts(fx)[-1]
+            self.assertEqual((call["host"], call["endpoint"]), ("gitlab.example.invalid", endpoint))
+        # a.py:1-3 anchors to the changed line 2; b.py:1 is untouched context and is reported, not dropped
+        self.assertEqual(call["body"]["position"]["new_line"], 2)
+        self.assertEqual(done["unanchored"], ["[P2] in-b — b.py:1"])
+
+        meta = json.loads(fx["meta"].read_text(encoding="utf-8"))
+        posts = len(self._forge_posts(fx))
+        res = json.loads(fx["res"].read_text(encoding="utf-8"))
+        del res["comments"][0]["evidence"]
+        with self.assertRaises(rc.ReviewError):
+            rc.publish_review(fx["ws"], res, meta, target="mr", confirmed=True)
+        with self.assertRaises(rc.ReviewError):
+            rc.publish_review(fx["ws"], json.loads(fx["res"].read_text()), meta, target="inline", confirmed=True, denylist=["IN-A"])
+        # nothing can anchor: report it instead of returning a silent success
+        fx["res"].write_text(json.dumps({"comments": res["comments"][1:]}), encoding="utf-8")
+        code, empty = self._cli(*base_args, "--target", "inline", "--yes")
+        self.assertEqual((code, empty["ok"], empty["published"]), (1, False, False))
+        self.assertIn("--target mr", empty["blocked"])
+        self.assertEqual(len(self._forge_posts(fx)), posts)
+
+    def test_publish_blocks_stale_or_closed_and_reports_partial_failure(self) -> None:
+        fx = self._mr_fixture()
+        args = ("--root", str(fx["ws"]), "publish", "--meta-json", str(fx["meta"]), "--result-json", str(fx["res"]),
+                "--prefs", str(self.tmp / "none.json"), "--yes")
+        self._push_mr(fx, state="merged", notes=1)
+        code, closed = self._cli(*args)
+        self.assertEqual((code, closed["published"]), (1, False))
+        self.assertIn("--allow-closed", closed["blocked"])
+        self.assertEqual(self._cli(*args, "--allow-closed")[0], 0)
+
+        state = json.loads(fx["forge"].read_text(encoding="utf-8"))
+        fx["forge"].write_text(json.dumps({**state, "fail_get": True}), encoding="utf-8")
+        code, partial = self._cli(*args, "--allow-closed")
+        self.assertEqual((code, partial["published"], partial["pending"]), (1, False, ["mr"]))
+        self.assertIn("可能已写入", partial["blocked"])
+
+        (fx["seed"] / "b.py").write_text("b\nadded\nmore\n", encoding="utf-8")
+        self._git(fx["seed"], "commit", "-am", "more")
+        self._push_mr(fx, state="opened", notes=1)
+        code, stale = self._cli(*args, "--allow-closed")
+        self.assertEqual((code, stale["check"]["verdict"]), (1, "stale"))
+        self.assertEqual(self._forge_posts(fx), [])
+
+    def test_github_metadata_and_endpoints(self) -> None:
+        fx = self._mr_fixture()
+        head = fx["prep"]["refs"]["to_sha"]
+        pr = {"baseRefName": "main", "baseRefOid": fx["base"], "headRefName": "feat", "headRefOid": head, "title": "t",
+              "body": "", "state": "OPEN", "isDraft": True, "url": "https://github.com/o/svc/pull/7", "author": {"login": "a"},
+              "comments": [{}], "reviews": [{}, {}]}
+        fx["forge"].write_text(json.dumps({"mr": pr, "calls": [], "store": {}}), encoding="utf-8")
+        meta = {"mr_url": pr["url"], "reviewed_sha": head, "change_name": "c", "notes_count": 3}
+        check = rc.check_mr(fx["ws"], meta)
+        self.assertEqual(check["verdict"], "fresh")
+        self.assertEqual(check["notices"], ["MR 是草稿，先确认是否现在审查"])
+        res = json.loads(fx["res"].read_text(encoding="utf-8"))
+        with mock.patch.object(rc, "_origin_url", return_value="https://github.com/o/svc.git"):
+            for target, post, read in (
+                ("mr", "repos/o/svc/issues/7/comments", "repos/o/svc/issues/comments/"),
+                ("commit", f"repos/o/svc/commits/{head}/comments", "repos/o/svc/comments/"),
+                ("inline", "repos/o/svc/pulls/7/comments", "repos/o/svc/pulls/comments/"),
+            ):
+                done = rc.publish_review(fx["ws"], res, meta, target=target, confirmed=True)
+                self.assertTrue(done["posted"][0]["verified"], done)
+                calls = json.loads(fx["forge"].read_text(encoding="utf-8"))["calls"]
+                self.assertEqual(calls[-2]["endpoint"], post)
+                self.assertTrue(calls[-1]["endpoint"].startswith(read))
+        self.assertEqual((calls[-2]["body"]["line"], calls[-2]["body"]["commit_id"]), (2, head))
+
     def test_prepare_mr_updates_remote_tracking_ref_and_exports_snapshot(self) -> None:
         ws = self.tmp / "prepws"
         bare = self.tmp / "origin.git"
@@ -825,6 +1153,98 @@ Use `ocr llm test --provider <name>` to verify credentials.
         self.assertTrue((Path(snap["files_dir"]) / "keep.txt").is_file())
         self.assertTrue((Path(snap["files_dir"]) / "added.go").is_file())
         self.assertFalse((Path(snap["files_dir"]) / "obsolete.txt").exists())
+
+    def _go_repo(self, name: str, files: dict[str, str]) -> tuple[Path, Path]:
+        ws = self.tmp / name
+        repo = ws / "codes" / "gosvc"
+        repo.mkdir(parents=True)
+        self._git(repo, "init")
+        self._git(repo, "config", "user.email", "test@example.invalid")
+        self._git(repo, "config", "user.name", "tester")
+        self._commit(repo, files)
+        self._git(repo, "branch", "-M", "main")
+        return ws, repo
+
+    def _commit(self, repo: Path, files: dict[str, str]) -> str:
+        for rel, text in files.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text, encoding="utf-8")
+        self._git(repo, "add", "-A")
+        self._git(repo, "commit", "-m", "change")
+        return self._git(repo, "rev-parse", "HEAD")
+
+    def test_test_mr_timeout_and_missing_module_are_inconclusive_not_failures(self) -> None:
+        slow = 'package slow\nimport ("testing"; "time")\nfunc TestSlow(t *testing.T) { time.Sleep(60 * time.Second) }\n'
+        bad = 'package slow\nimport "testing"\nfunc TestBad(t *testing.T) { t.Fatal("x") }\n'
+        dep = 'package dep\nimport (_ "private.example.invalid/lib"; "testing")\nfunc TestDep(t *testing.T) {}\n'
+        ws, repo = self._go_repo("inconc", {"go.mod": "module example.invalid/gosvc\n\ngo 1.21\n", "slow/s_test.go": slow})
+        base = self._git(repo, "rev-parse", "HEAD")
+        logs = str(self.tmp / "inconc-logs")
+
+        # Target times out: no base run, no blame. The sleeping test binary must not outlive the timeout.
+        still_slow = self._commit(repo, {"slow/s_test.go": slow + "// touched\n"})
+        began = time.monotonic()
+        res = rc.test_mr(ws, "gosvc", ref=still_slow, base_ref=base, timeout=8, log_dir=logs)
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertEqual(res["status"], "inconclusive")
+        self.assertTrue(res["base"]["skipped"])
+        self.assertIn("未完成：8s 内未跑完", rc.render_test_mr_text(res))
+
+        # Target fails but the base run times out: the failure cannot be attributed
+        failing = self._commit(repo, {"slow/s_test.go": bad})
+        res = rc.test_mr(ws, "gosvc", ref=failing, base_ref=base, timeout=8, log_dir=logs)
+        self.assertEqual(res["status"], "inconclusive")
+        self.assertEqual(res["comparison"]["new_failures"], [])
+        self.assertIn("TestBad", res["comparison"]["unattributed_failures"])
+
+        # A module absent from the local caches is an environment gap
+        missing = self._commit(repo, {"dep/d_test.go": dep})
+        res = rc.test_mr(ws, "gosvc", ref=missing, base_ref=failing, log_dir=logs)
+        self.assertEqual(res["status"], "inconclusive", res)
+        self.assertIn("GOPROXY=off", res["inconclusive_reason"])
+        code, _ = self._cli("--root", str(ws), "test-mr", "--repo", "gosvc", "--ref", missing, "--base-ref", failing,
+                            "--log-dir", logs)
+        self.assertEqual(code, 2)
+
+    def test_go_test_env_is_offline_and_reads_local_module_cache(self) -> None:
+        cache = self.tmp / "home" / "go" / "pkg" / "mod" / "cache" / "download"
+        ver = cache / "private.example.invalid" / "lib" / "@v"
+        ver.mkdir(parents=True)
+        (ver / "list").write_text("v1.0.0\n", encoding="utf-8")
+        (ver / "v1.0.0.info").write_text('{"Version":"v1.0.0"}', encoding="utf-8")
+        (ver / "v1.0.0.mod").write_text("module private.example.invalid/lib\n", encoding="utf-8")
+        with zipfile.ZipFile(ver / "v1.0.0.zip", "w") as zf:
+            zf.writestr("private.example.invalid/lib@v1.0.0/go.mod", "module private.example.invalid/lib\n")
+            zf.writestr("private.example.invalid/lib@v1.0.0/lib.go", "package lib\n")
+        dep = 'package dep\nimport (_ "private.example.invalid/lib"; "testing")\nfunc TestDep(t *testing.T) {}\n'
+        mod = "module example.invalid/gosvc\n\ngo 1.21\n\nrequire private.example.invalid/lib v1.0.0\n"
+        ws, repo = self._go_repo("offline", {"go.mod": mod, "a.go": "package gosvc\n", ".gitignore": "go.sum\n"})
+        base = self._git(repo, "rev-parse", "HEAD")
+        head = self._commit(repo, {"dep/d_test.go": dep})
+        (repo / "go.sum").write_text("", encoding="utf-8")  # stale local go.sum without the needed entry
+
+        sandbox = {
+            "HOME": str(self.tmp / "home"), "GOMODCACHE": str(self.tmp / "sandbox-mod"), "GOPATH": str(self.tmp / "gp"),
+            "GOCACHE": str(self.tmp / "gocache"), "GOFLAGS": "-modcacherw", "GOENV": "off",
+            "GOPROXY": "https://proxy.example.invalid", "GOPRIVATE": "private.example.invalid/*",
+        }
+        with mock.patch.dict(os.environ, sandbox):
+            env = rc._go_test_env(repo, head, allow_network=False)
+            self.assertEqual(env["GOPROXY"], f"{cache.as_uri()},off")
+            self.assertEqual(env["GONOPROXY"], "none")
+            self.assertEqual(env["GOFLAGS"], "-modcacherw -mod=mod")
+            networked = rc._go_test_env(repo, head, allow_network=True)
+            self.assertEqual(networked["GOPROXY"], "https://proxy.example.invalid")
+            self.assertNotIn("GONOPROXY", networked)
+            res = rc.test_mr(ws, "gosvc", ref=head, base_ref=base, log_dir=str(self.tmp / "offline-logs"))
+            self.assertEqual(res["status"], "pass", res)
+            self.assertEqual((repo / "go.sum").read_text(encoding="utf-8"), "")
+
+            # With a tracked go.sum, a missing entry is the MR's own defect and must stay a failure
+            tracked = self._commit(repo, {".gitignore": "", "dep/d_test.go": dep + "// x\n"})
+            self.assertNotIn("-mod=mod", rc._go_test_env(repo, tracked, allow_network=False)["GOFLAGS"])
+            res = rc.test_mr(ws, "gosvc", ref=tracked, base_ref=base, log_dir=str(self.tmp / "offline-logs"))
+            self.assertEqual(res["status"], "new_failures", res)
 
     def test_test_mr_masked_changed_go_package_targeted_rerun_and_unverified(self) -> None:
         ws = self.tmp / "maskedws"

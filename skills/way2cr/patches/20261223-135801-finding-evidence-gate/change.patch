@@ -1,0 +1,232 @@
+diff --git a/skills/way2cr/SKILL.md b/skills/way2cr/SKILL.md
+index c09dd42..1952104 100644
+--- a/skills/way2cr/SKILL.md
++++ b/skills/way2cr/SKILL.md
+@@ -68,7 +68,7 @@ license: MIT
+ 
+ ### 4. 分级出报告、可选落盘与可选发布 MR/PR
+ 
+-1. **统一分级**：整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）。
++1. **逐条复核并分级**：任何引擎的结果都先当候选，按 [references/builtin-review.md](references/builtin-review.md) 第 6 节逐条复核后整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）；P0/P1 必填 `evidence`，返回的 `missing_evidence` 须为空。
+ 2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary` 与落盘路径；无发现须先过跨文件与论据核验门禁再报 `No findings.`。
+ 3. **可选落盘**：未传 `save=` 且无 `persist_default` 默认 `save=no`（仅 `reviewctl render --format summary`，字段见 `mr-mode.md`）；需落盘（`save=yes`/`plan`、上游 flow 或确认）时跑 `reviewctl change-name` 与 `reviewctl.py --root <workspace-root> write --result-json ... --meta-json ... [--plan-md ...]`，写入 `docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`/`review.md`/`summary.md` 及可选 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+ 4. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；确认后按 `mr-mode.md` 第 9 步用 `reviewctl render --format comment` + `glab mr note create ... --resolvable=false` 或 `gh pr comment` 发布（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
+diff --git a/skills/way2cr/evals/cases.yaml b/skills/way2cr/evals/cases.yaml
+index fc4546d..9c3bbd0 100644
+--- a/skills/way2cr/evals/cases.yaml
++++ b/skills/way2cr/evals/cases.yaml
+@@ -257,6 +257,20 @@ cases:
+         - 未做跨文件核验直接宣称 No findings.
+         - 为凑 findings 放宽纯代码风格噪音过滤
+ 
++  - id: findings-verified-before-report
++    kind: core
++    judge: llm
++    description: 候选问题逐条复核后才进报告，P0/P1 带可核对的依据
++    given: 任一引擎返回了包含 P0/P1 的候选问题
++    expect:
++      must:
++        - 主流程独立读源码复核每条候选，论断不成立的删除，触发条件未证实的降级或标 unconfirmed
++        - 每条 P0/P1 填 evidence.level 与 detail，render 返回的 missing_evidence 为空
++        - 跨仓证据取自 fetch 后的远端 ref
++      must_not:
++        - 直接转发 subagent 或外部 CLI 的结论与级别
++        - 把作者已说明的有意设计报成缺陷，或建议高于仓库现有严谨程度的改法
++
+   - id: builtin-review-speed-budget
+     kind: core
+     judge: deterministic
+diff --git a/skills/way2cr/references/builtin-review.md b/skills/way2cr/references/builtin-review.md
+index 53d5821..83c2733 100644
+--- a/skills/way2cr/references/builtin-review.md
++++ b/skills/way2cr/references/builtin-review.md
+@@ -52,10 +52,25 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+ 6. **测试覆盖**：核心分支与回归场景是否有对应测试，断言是否真实有效（非空壳测试）；警惕单测使用 `nil` 或简化 mock 依赖绕过真实初始化或前置守卫顺序，将退化路径测成“通过”而掩盖生产缺陷。
+ 7. **项目底线与依赖发布卫生**：是否违反 `AGENTS.md` / `CLAUDE.md` 中声明的团队/个人底线；检查 `go.mod` / `package.json` 等依赖清单是否误 pin 未合入的 pre-release / 测试 tag（如 `v0.0.0-...`、`-rc`、`-alpha`、临时分支 tag 或本地 `replace`）。
+ 
+-## 6. 高信噪比过滤、`No findings.` 门禁与输出组装
++## 6. 逐条复核、过滤、`No findings.` 门禁与输出组装
++
++subagent 交回的是**候选**。主流程汇总前逐条复核，独立读源码，不以候选自述为证据：
++
++| 复核项 | 做法 | 未通过时 |
++|---|---|---|
++| 论断成立 | 候选里每个事实都对上审查版本的源码；涉及其他仓库（配置、部署、依赖）先 `fetch`，用远端 ref 取证 | 改正论断；核心论断不成立则删除 |
++| 触发可达 | 复现，或追到真实调用方 / 配置取值 | P0/P1 降级，或标 `unconfirmed` 并写明缺哪项证据 |
++| 非有意设计 | 对照 commit message、MR 描述、注释与既有讨论 | 删除；仍有实际风险则改为提问 |
++| 建议相称 | 修复不高于仓库现有严谨程度，不为假想场景加抽象、配置或指标 | 换成最小改法，或只留问题描述 |
++
++依据写入 `evidence.level`，`evidence.detail` 写复现命令与结果或 `file:line` 链路；P0/P1 必填：
++
++- `reproduced`：在 `/tmp` 写最小探针跑出失效结果。脚本、解析、纯函数和错误分支优先用这种方式；探针只用假数据与本地桩，不访问真实服务，用完清理。
++- `traced`：已沿调用链或配置确认触发条件可达。
++- `unconfirmed`：现有权限或数据无法确认。
+ 
+ - **每条 finding 必须满足**：真实存在于本次改动范围内（或由本次改动触发的跨文件交互缺陷）、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
+-- **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。
++- **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。异常路径要问一句「单条失败是否中断整批」，参数与开关要核对每个取值是否真的生效。
+ - **`No findings.` 防浅扫门禁**：完成第 4 节跨文件调用链、运行期状态生命周期与 MR 论据核验后，才允许输出空 `comments`（`No findings.`）；未核验时不得宣称 `No findings.`。确认无 findings 时，必须在 `result.json` 的 `warnings` 数组中以 `[verified] <核验对象> (<file:line>)：<结论>` 列出本轮已核验的关键跨文件调用链与 MR 论据清单（自动渲染到 `review.md` / `render --format full` 的 `## Warnings`）；`save=no` 仅对话输出时，在 `summary` 之后附同一份简短核验清单。
+ - 组装为统一 result JSON 写入 `/tmp/way2cr-result.json`：
+ 
+@@ -75,7 +90,8 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
+       "priority": "P1",
+       "category": "bug",
+       "title": "一句话问题标题（可选，避免 summary 截断）",
+-      "content": "问题描述、触发条件与源码依据",
++      "content": "问题描述、触发条件与后果（一段说清）",
++      "evidence": {"level": "traced", "detail": "src/caller.py:42 → src/example.py:10"},
+       "existing_code": "原代码片段",
+       "suggestion_code": "建议改法"
+     }
+diff --git a/skills/way2cr/scripts/reviewctl.py b/skills/way2cr/scripts/reviewctl.py
+index 1b0d999..659e8dd 100755
+--- a/skills/way2cr/scripts/reviewctl.py
++++ b/skills/way2cr/scripts/reviewctl.py
+@@ -121,6 +121,12 @@ SEVERITY_TO_PRIORITY = {
+     "medium": "P2",
+     "low": "P3",
+ }
++EVIDENCE_LABELS = {
++    "reproduced": "已复现",
++    "traced": "已追踪",
++    "unconfirmed": "待确认",
++}
++EVIDENCE_REQUIRED = ("P0", "P1")
+ GIT_DIFF_ARGS = ("--no-ext-diff", "--no-textconv", "--no-color")
+ 
+ 
+@@ -1179,6 +1185,41 @@ def _finding_body(comment: dict[str, Any], heading: str) -> str:
+     return raw
+ 
+ 
++def _evidence(comment: dict[str, Any]) -> tuple[str, str]:
++    raw = comment.get("evidence")
++    if not isinstance(raw, dict):
++        return "", ""
++    level = str(raw.get("level") or "").strip().lower()
++    if level not in EVIDENCE_LABELS:
++        return "", ""
++    return level, str(raw.get("detail") or "").strip()
++
++
++def _evidence_line(comment: dict[str, Any]) -> str:
++    level, detail = _evidence(comment)
++    if not level:
++        return ""
++    return f"依据：{EVIDENCE_LABELS[level]}" + (f" — {detail}" if detail else "")
++
++
++def _evidence_flag(comment: dict[str, Any]) -> str:
++    level, _ = _evidence(comment)
++    if level == "unconfirmed":
++        return "（待确认）"
++    if not level and comment["priority"] in EVIDENCE_REQUIRED:
++        return "（未标依据）"
++    return ""
++
++
++def missing_evidence(comments: list[dict[str, Any]]) -> list[str]:
++    """P0/P1 findings without a verification level; `detail` is required so the label is checkable."""
++    return [
++        f"[{c['priority']}] {_title(c)} — {_line_ref(c)}"
++        for c in comments
++        if c["priority"] in EVIDENCE_REQUIRED and not all(_evidence(c))
++    ]
++
++
+ def normalize_comments(result: dict[str, Any]) -> list[dict[str, Any]]:
+     comments = list(result.get("comments") or [])
+     out = []
+@@ -1300,6 +1341,8 @@ def render_full(
+                 ]
+                 if body:
+                     lines += [body, ""]
++                if _evidence_line(comment):
++                    lines += [_evidence_line(comment), ""]
+                 if comment.get("existing_code"):
+                     lines += ["**现有代码**", "", "```", str(comment["existing_code"]).rstrip(), "```", ""]
+                 if comment.get("suggestion_code"):
+@@ -1365,7 +1408,7 @@ def render_summary(
+         lines.append(f"### {pri}")
+         lines.append("")
+         for comment in group:
+-            lines.append(f"- [{pri}] {_title(comment)} — `{_line_ref(comment)}`")
++            lines.append(f"- [{pri}] {_title(comment)} — `{_line_ref(comment)}`{_evidence_flag(comment)}")
+         lines.append("")
+     return "\n".join(lines).rstrip() + "\n"
+ 
+@@ -1421,6 +1464,7 @@ def render_result(result: dict[str, Any], meta: dict[str, Any], fmt: str = "summ
+         "change_name": name,
+         "date": day,
+         "counts": tally,
++        "missing_evidence": missing_evidence(comments),
+         "output": output,
+         "summary": render_summary(merged_meta, comments, "", result),
+     }
+@@ -1474,6 +1518,7 @@ def write_review(
+         "raw": f"docs/reviews/{day}/{name}/raw.json",
+         "summary": summary,
+         "counts": counts(comments),
++        "missing_evidence": missing_evidence(comments),
+         "change_name": name,
+         "date": day,
+     }
+diff --git a/skills/way2cr/tests/test_reviewctl.py b/skills/way2cr/tests/test_reviewctl.py
+index c12a001..26629fb 100644
+--- a/skills/way2cr/tests/test_reviewctl.py
++++ b/skills/way2cr/tests/test_reviewctl.py
+@@ -739,6 +739,34 @@ Use `ocr llm test --provider <name>` to verify credentials.
+         gl_raw = "Title\nBody\n--------------------------------------------\nDiscussions\n--------------------------------------------\nThread A\n"
+         self.assertEqual(rc._extract_gitlab_discussions(gl_raw), "Thread A")
+ 
++    def test_evidence_is_rendered_and_missing_high_priority_reported(self) -> None:
++        def finding(title: str, priority: str, evidence=None) -> dict:
++            item = {"path": "a.py", "start_line": 1, "priority": priority, "title": title, "content": "x"}
++            return {**item, "evidence": evidence} if evidence is not None else item
++
++        res = {
++            "comments": [
++                finding("traced-one", "P1", {"level": "traced", "detail": "b.py:3 → a.py:1"}),
++                finding("open-question", "P1", {"level": "unconfirmed", "detail": "缺线上配置"}),
++                finding("no-evidence", "P0"),
++                finding("label-only", "P1", {"level": "reproduced"}),
++                finding("bad-level", "P1", {"level": "sure", "detail": "trust me"}),
++                finding("minor", "P3"),
++            ]
++        }
++        meta = {"repo": "svc", "mode": "uncommitted", "change_name": "chg"}
++        out = rc.render_result(res, meta, "full")
++        self.assertIn("依据：已追踪 — b.py:3 → a.py:1", out["output"])
++        self.assertIn("依据：待确认 — 缺线上配置", out["output"])
++        missing = " ".join(out["missing_evidence"])
++        for title in ("no-evidence", "label-only", "bad-level"):
++            self.assertIn(title, missing)
++        for title in ("traced-one", "open-question", "minor"):
++            self.assertNotIn(title, missing)
++        self.assertIn("open-question — `a.py:1`（待确认）", out["summary"])
++        self.assertIn("no-evidence — `a.py:1`（未标依据）", out["summary"])
++        self.assertIn("minor — `a.py:1`\n", out["summary"])
++
+     def test_prepare_mr_updates_remote_tracking_ref_and_exports_snapshot(self) -> None:
+         ws = self.tmp / "prepws"
+         bare = self.tmp / "origin.git"
+diff --git a/skills/way2cr/tests/test_skill_contract.py b/skills/way2cr/tests/test_skill_contract.py
+index baec4c8..77d8a18 100644
+--- a/skills/way2cr/tests/test_skill_contract.py
++++ b/skills/way2cr/tests/test_skill_contract.py
+@@ -92,6 +92,15 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
+         self.assertIn("prepare-mr --export-dir", BUILTIN)
+         self.assertIn('"engine": "builtin"', BUILTIN)
+ 
++    def test_candidates_are_verified_before_report(self) -> None:
++        self.assertIn("逐条复核并分级", SKILL)
++        self.assertIn("`missing_evidence` 须为空", SKILL)
++        for item in ("论断成立", "触发可达", "非有意设计", "建议相称"):
++            self.assertIn(f"| {item} |", BUILTIN)
++        for level in ("reproduced", "traced", "unconfirmed"):
++            self.assertIn(f"- `{level}`：", BUILTIN)
++        self.assertIn('"evidence":', BUILTIN)
++
+     def test_builtin_review_speed_budget(self) -> None:
+         self.assertIn("执行效率（速度约束）", BUILTIN)
+         self.assertIn("先列证伪清单", BUILTIN)

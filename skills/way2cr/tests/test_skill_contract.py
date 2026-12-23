@@ -84,13 +84,20 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
         self.assertIn("依赖发布卫生", BUILTIN)
         self.assertIn("pre-release", BUILTIN)
         self.assertIn("save=no", BUILTIN)
-        self.assertIn("--format comment", BUILTIN)
-        self.assertIn("--format full", BUILTIN)
-        self.assertIn("--output /tmp/way2cr-comment.md", BUILTIN)
+        self.assertIn("--format comment|full", BUILTIN)
         self.assertIn("--raw-markdown", BUILTIN)
         self.assertIn('"title":', BUILTIN)
         self.assertIn("prepare-mr --export-dir", BUILTIN)
         self.assertIn('"engine": "builtin"', BUILTIN)
+
+    def test_candidates_are_verified_before_report(self) -> None:
+        self.assertIn("逐条复核并分级", SKILL)
+        self.assertIn("`missing_evidence` 须为空", SKILL)
+        for item in ("论断成立", "触发可达", "非有意设计", "建议相称"):
+            self.assertIn(f"| {item} |", BUILTIN)
+        for level in ("reproduced", "traced", "unconfirmed"):
+            self.assertIn(f"- `{level}`：", BUILTIN)
+        self.assertIn('"evidence":', BUILTIN)
 
     def test_builtin_review_speed_budget(self) -> None:
         self.assertIn("执行效率（速度约束）", BUILTIN)
@@ -102,7 +109,11 @@ class BuiltinAndExternalAgentsTest(unittest.TestCase):
         self.assertIn("慢执行体设超时", BUILTIN)
         self.assertIn("超时", BUILTIN)
         self.assertIn("按风险选引擎", BUILTIN)
-        self.assertIn("审查效率", SKILL)
+        self.assertIn("审查效率：所有引擎遵循 [references/builtin-review.md]", SKILL)
+        # Efficiency rules live only in builtin-review.md section 7
+        for text in (SKILL, MR):
+            self.assertNotIn("证据并行批量取", text)
+            self.assertNotIn("论据清单、并行批量", text)
 
     def test_skill_links_isolated_subagent_and_falsification_gate(self) -> None:
         self.assertIn("默认派只读 subagent", SKILL)
@@ -143,7 +154,6 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
         self.assertIn("+refs/heads/<target_branch>:refs/remotes/origin/<target_branch>", MR)
         self.assertIn("+merge-requests/<iid>/head:refs/code-review/mr-<iid>", MR)
         self.assertIn("+pull/<iid>/head:refs/code-review/pr-<iid>", MR)
-        self.assertIn("--format comment", SKILL)
         self.assertIn("--format comment", MR)
         self.assertIn("--default-engine <engine>", MR)
         self.assertNotIn("--set-default-engine <engine>", MR)
@@ -158,6 +168,22 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
         self.assertIn("只读 subagent", MR)
         self.assertIn("不执行 `checkout` / `stash` / `reset`", SKILL)
 
+    def test_test_mr_scope_offline_and_inconclusive(self) -> None:
+        for flag in ("--scope all", "--allow-network"):
+            self.assertIn(flag, MR)
+        self.assertIn("默认离线", MR)
+        self.assertIn("| `inconclusive`（2） |", MR)
+        self.assertIn("不得报成失败或通过", MR)
+
+    def test_mr_freshness_gate(self) -> None:
+        self.assertIn("输出报告前跑 `reviewctl check-mr`", SKILL)
+        self.assertIn("--meta-out /tmp/way2cr-meta.json", SKILL)
+        self.assertIn("--meta-out /tmp/way2cr-meta.json", MR)
+        for verdict in ("`fresh`", "`stale`", "`merged` / `closed`"):
+            self.assertIn(f"| {verdict} |", MR)
+        self.assertIn("--mark-reviewed <head_sha>", MR)
+        self.assertIn("`new_notes`", MR)
+
     def test_optional_artifacts_and_summary_only(self) -> None:
         self.assertIn("docs/reviews/{YYYY-MM-DD}/{change-name}/", SKILL)
         for name in ("raw.json", "review.md", "summary.md", "plan.md", "INDEX.md"):
@@ -167,15 +193,15 @@ class FetchOnlyAndArtifactTest(unittest.TestCase):
 
     def test_remote_write_and_credentials(self) -> None:
         self.assertIn("MR/PR 评论确认门", SKILL)
-        self.assertIn("glab mr note create", SKILL)
-        self.assertIn("--resolvable=false", SKILL)
-        self.assertIn("gh pr comment", SKILL)
+        self.assertIn("reviewctl publish --target mr|commit|inline", SKILL)
+        self.assertIn("用户确认目标与内容后加 `--yes`", SKILL)
         self.assertIn("GITLAB_TOKEN", SKILL)
         self.assertIn("严禁编造凭据", SKILL)
         self.assertNotIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', SKILL)
         self.assertNotIn('GITLAB_TOKEN="$GITLAB_TOKEN" glab', MR)
-        self.assertIn("glab mr note create", MR)
-        self.assertIn("--resolvable=false", MR)
+        self.assertIn("`posted[].verified` 全为 `true` 才算发布成功", MR)
+        self.assertIn("`unanchored`", MR)
+        self.assertIn("prefs set --deny", MR)
         self.assertIn("--output /tmp/way2cr-comment.md", MR)
         self.assertIn("reviewctl.py", MR)
         self.assertIn("test-mr", MR)

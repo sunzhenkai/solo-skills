@@ -52,10 +52,25 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
 6. **测试覆盖**：核心分支与回归场景是否有对应测试，断言是否真实有效（非空壳测试）；警惕单测使用 `nil` 或简化 mock 依赖绕过真实初始化或前置守卫顺序，将退化路径测成“通过”而掩盖生产缺陷。
 7. **项目底线与依赖发布卫生**：是否违反 `AGENTS.md` / `CLAUDE.md` 中声明的团队/个人底线；检查 `go.mod` / `package.json` 等依赖清单是否误 pin 未合入的 pre-release / 测试 tag（如 `v0.0.0-...`、`-rc`、`-alpha`、临时分支 tag 或本地 `replace`）。
 
-## 6. 高信噪比过滤、`No findings.` 门禁与输出组装
+## 6. 逐条复核、过滤、`No findings.` 门禁与输出组装
+
+subagent 交回的是**候选**。主流程汇总前逐条复核，独立读源码，不以候选自述为证据：
+
+| 复核项 | 做法 | 未通过时 |
+|---|---|---|
+| 论断成立 | 候选里每个事实都对上审查版本的源码；涉及其他仓库（配置、部署、依赖）先 `fetch`，用远端 ref 取证 | 改正论断；核心论断不成立则删除 |
+| 触发可达 | 复现，或追到真实调用方 / 配置取值 | P0/P1 降级，或标 `unconfirmed` 并写明缺哪项证据 |
+| 非有意设计 | 对照 commit message、MR 描述、注释与既有讨论 | 删除；仍有实际风险则改为提问 |
+| 建议相称 | 修复不高于仓库现有严谨程度，不为假想场景加抽象、配置或指标 | 换成最小改法，或只留问题描述 |
+
+依据写入 `evidence.level`，`evidence.detail` 写复现命令与结果或 `file:line` 链路；P0/P1 必填：
+
+- `reproduced`：在 `/tmp` 写最小探针跑出失效结果。脚本、解析、纯函数和错误分支优先用这种方式；探针只用假数据与本地桩，不访问真实服务，用完清理。
+- `traced`：已沿调用链或配置确认触发条件可达。
+- `unconfirmed`：现有权限或数据无法确认。
 
 - **每条 finding 必须满足**：真实存在于本次改动范围内（或由本次改动触发的跨文件交互缺陷）、给出具体文件与行号（`start_line` / `end_line`）、说明具体触发条件与失效后果，并在有明确改法时给出最小修复建议。
-- **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。
+- **高信噪比过滤（直接丢弃）**：纯个人风格/命名偏好/排版吹毛求疵、脱离本次改动的历史债、没有源码证据支撑的猜测。异常路径要问一句「单条失败是否中断整批」，参数与开关要核对每个取值是否真的生效。
 - **`No findings.` 防浅扫门禁**：完成第 4 节跨文件调用链、运行期状态生命周期与 MR 论据核验后，才允许输出空 `comments`（`No findings.`）；未核验时不得宣称 `No findings.`。确认无 findings 时，必须在 `result.json` 的 `warnings` 数组中以 `[verified] <核验对象> (<file:line>)：<结论>` 列出本轮已核验的关键跨文件调用链与 MR 论据清单（自动渲染到 `review.md` / `render --format full` 的 `## Warnings`）；`save=no` 仅对话输出时，在 `summary` 之后附同一份简短核验清单。
 - 组装为统一 result JSON 写入 `/tmp/way2cr-result.json`：
 
@@ -75,7 +90,8 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
       "priority": "P1",
       "category": "bug",
       "title": "一句话问题标题（可选，避免 summary 截断）",
-      "content": "问题描述、触发条件与源码依据",
+      "content": "问题描述、触发条件与后果（一段说清）",
+      "evidence": {"level": "traced", "detail": "src/caller.py:42 → src/example.py:10"},
       "existing_code": "原代码片段",
       "suggestion_code": "建议改法"
     }
@@ -94,6 +110,6 @@ git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "<path>"
 
 ## 8. 回到主流程
 
-返回 `SKILL.md` 第 4 步：执行分级排序、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
+返回 `SKILL.md` 第 4 步：执行分级排序、过期复查、对话总结、可选落盘（`reviewctl write`）与 MR/PR 评论确认门。
 
-- 若 `save=no` 且处于 MR/PR 模式（后续可能发布 MR/PR 评论），先保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`；发评论前运行 `python3 <skill-root>/scripts/reviewctl.py render --result-json /tmp/way2cr-result.json --meta-json /tmp/way2cr-meta.json --format comment --output /tmp/way2cr-comment.md`（省略 frontmatter；需要归档完整格式时用 `--format full`，或 `--raw-markdown` 输出纯 Markdown 正文，严禁直接重定向默认 JSON 输出），经用户确认发布（或放弃）后再清理 `/tmp/way2cr-*` 临时文件。
+MR/PR 模式且 `save=no` 时，保留 `/tmp/way2cr-result.json` 与 `/tmp/way2cr-meta.json`，到用户确认发布或放弃后再清理。需要 Markdown 文件时用 `render --format comment|full --output <file>` 或 `--raw-markdown`，默认输出是 JSON，不能直接重定向成正文。

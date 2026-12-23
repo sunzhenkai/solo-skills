@@ -24,7 +24,7 @@ license: MIT
 
 ### 1. 思考审查内容与范围（范围确认门）
 
-1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url>` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
+1. **解析目标**：给了 **MR/PR URL** 优先走 `reviewctl prepare-mr --url <url> --meta-out /tmp/way2cr-meta.json` 与 [references/mr-mode.md](references/mr-mode.md)（一站式定位仓、拉讨论、仅 fetch 至 `refs/code-review/*`、`preview` 与 `probe`）；返回 `notices`（已合并 / 已关闭 / 草稿）时先告知用户再继续；给了仓库名/路径跑 `reviewctl inspect --repo <name>`；都没给时沿用当前对话点名仓库或询问（多命中列 `candidates`）。
 2. **范围确认门**（`inspect` 的 `recommendation`）：
 
 | recommendation | 含义 | 下一步 |
@@ -68,14 +68,15 @@ license: MIT
 
 ### 4. 分级出报告、可选落盘与可选发布 MR/PR
 
-1. **统一分级**：整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）。
-2. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary` 与落盘路径；无发现须先过跨文件与论据核验门禁再报 `No findings.`。
-3. **可选落盘**：未传 `save=` 且无 `persist_default` 默认 `save=no`（仅 `reviewctl render --format summary`，字段见 `mr-mode.md`）；需落盘（`save=yes`/`plan`、上游 flow 或确认）时跑 `reviewctl change-name` 与 `reviewctl.py --root <workspace-root> write --result-json ... --meta-json ... [--plan-md ...]`，写入 `docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`/`review.md`/`summary.md` 及可选 `plan.md`）并更新 `docs/reviews/INDEX.md`。
-4. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；确认后按 `mr-mode.md` 第 9 步用 `reviewctl render --format comment` + `glab mr note create ... --resolvable=false` 或 `gh pr comment` 发布（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
-5. **修复提示（可选）**：有 findings 时提示可选修复（指定条目、仅 `P0/P1` 或只读）；无 findings 时省略。用户明确确认修复范围后再改代码（仅本地改动与验证，git commit/push 另确认）；复杂根因衔接 `way2fix`。
+1. **逐条复核并分级**：任何引擎的结果都先当候选，按 [references/builtin-review.md](references/builtin-review.md) 第 6 节逐条复核后整理为统一 JSON，按 `P0`（阻断/安全/数据损坏）~`P3` 分级（`priority > severity > 启发式`）；P0/P1 必填 `evidence`，返回的 `missing_evidence` 须为空。
+2. **过期复查（仅 MR/PR）**：输出报告前跑 `reviewctl check-mr`；`stale` 时只重核 `recheck` 条目与 `delta`，处理步骤见 `mr-mode.md` 第 9 步。
+3. **对话输出**：仅输出 `reviewctl render` / `write` 返回的 `summary` 与落盘路径；无发现须先过跨文件与论据核验门禁再报 `No findings.`。
+4. **可选落盘**：未传 `save=` 且无 `persist_default` 默认 `save=no`（仅 `reviewctl render --format summary`，字段见 `mr-mode.md`）；需落盘（`save=yes`/`plan`、上游 flow 或确认）时跑 `reviewctl change-name` 与 `reviewctl.py --root <workspace-root> write --result-json ... --meta-json ... [--plan-md ...]`，写入 `docs/reviews/{YYYY-MM-DD}/{change-name}/`（`raw.json`/`review.md`/`summary.md` 及可选 `plan.md`）并更新 `docs/reviews/INDEX.md`。
+5. **MR/PR 评论确认门**：仅 MR/PR 模式询问发布；用 `reviewctl publish --target mr|commit|inline` 预览（默认不写远端），用户确认目标与内容后加 `--yes` 发布并核对 `verified`，见 `mr-mode.md` 第 10 步（已注入 `GITLAB_TOKEN` 直接调用，严禁泄露 token、严禁编造凭据）。
+6. **修复提示（可选）**：有 findings 时提示可选修复（指定条目、仅 `P0/P1` 或只读）；无 findings 时省略。用户明确确认修复范围后再改代码（仅本地改动与验证，git commit/push 另确认）；复杂根因衔接 `way2fix`。
 
 ## 边界与自进化
 
 - 只读边界：默认仅审查不改代码；目标仓不执行 `checkout` / `stash` / `reset`；MR/PR 只用 `refs/code-review/*`。
-- 审查效率：先一次性列 MR 声明证伪清单，证据并行批量取，核验按优先级收窄（P0/P1 追跨仓源码，P3 以 diff 证据为主）；复用易长耗时 subagent/CLI 时限范围并设超时，详见 [references/builtin-review.md](references/builtin-review.md)。
+- 审查效率：所有引擎遵循 [references/builtin-review.md](references/builtin-review.md) 第 7 节（并行取证、按优先级收窄、慢执行体设超时）。
 - 交付前对照 `evals/cases.yaml` 自检；经验沉淀与正文演进走 `skill-upgrader`（单次失败不直接改本文件）。
