@@ -19,7 +19,7 @@ OPENSPEC_SKILLS := openspec-explore openspec-propose openspec-apply-change opens
 
 EXTERNAL := $(OPENSPEC_SKILLS)
 
-.PHONY: help install-deps install-matt install-openspec install-acpx check-deps check-installed check-names check-style
+.PHONY: help install-deps install-matt install-openspec install-acpx check-deps check-installed check-senv-drift sync-senv check-names check-style
 
 help:
 	@echo "make install-deps          安装必选外部依赖（openspec-*）并跑 check"
@@ -27,7 +27,9 @@ help:
 	@echo "make install-openspec      只生成并安装 openspec-* 四件套（经 npx @fission-ai/openspec）"
 	@echo "make install-acpx          agent-roster 的执行依赖 acpx：检测缺失并给出安装入口"
 	@echo "make check-deps            检查必选外部依赖（openspec-*）是否就绪（缺项非零退出）"
-	@echo "make check-installed       检查 SKILLS_DIR 下已安装 skill 的相对链接（断链非零退出）"
+	@echo "make check-installed       检查已安装 skill 的相对链接（默认同时查 ~/.agents/skills 与 ~/.claude/skills；断链非零退出）"
+	@echo "make check-senv-drift      只读检查 senv --default 安装集是否滞后于 vault（有待同步项非零退出）"
+	@echo "make sync-senv SKILL=<id>  推送后同步单条 skill：senv skill pull -> sync -> apply -> 双目录断链检查"
 	@echo "make check-style           输出风格检查：意图复述字段齐全（错误）；SKILL.md >8KB、description >300 字符或含反向表述、引用链超一层、禁令词偏多、复述过长（告警）"
 	@echo "make check-names           扫描 skills/audit/docs/根文档里的具体项目名（.project-denylist；命中非零退出）"
 
@@ -68,7 +70,40 @@ check-deps:
 	exit $$miss
 
 check-installed:
-	python3 scripts/check_installed_links.py "$(SKILLS_DIR)"
+	@if [ "$(origin SKILLS_DIR)" = "file" ] && [ -d "$(HOME)/.claude/skills" ]; then \
+		rc=0; \
+		python3 scripts/check_installed_links.py "$(DEFAULT_SKILLS_DIR)" || rc=1; \
+		python3 scripts/check_installed_links.py "$(HOME)/.claude/skills" || rc=1; \
+		exit $$rc; \
+	else \
+		python3 scripts/check_installed_links.py "$(SKILLS_DIR)"; \
+	fi
+
+check-senv-drift:
+	@command -v senv >/dev/null || { echo "ERR: 未安装 senv" >&2; exit 2; }
+	@senv session status | grep -q "^Session: Active" || { echo "ERR: senv 会话未激活，请先执行 senv session start" >&2; exit 2; }
+	@out=$$(senv skill apply --default --dry-run); \
+	drift=$$(printf '%s\n' "$$out" | grep -E '^\s+\[(create|backup\+overwrite|skip-conflict)\]' || true); \
+	if [ -n "$$drift" ]; then \
+		echo "DRIFT: 以下 senv 默认安装集 skill 与本机副本不一致（可执行 senv skill apply --default）："; \
+		printf '%s\n' "$$drift"; \
+		exit 1; \
+	fi; \
+	echo "OK: senv 默认安装集已与本机对齐"
+
+sync-senv:
+	@[ -n "$(SKILL)" ] || { echo "用法：make sync-senv SKILL=<skill-id>" >&2; exit 2; }
+	@command -v senv >/dev/null || { echo "ERR: 未安装 senv" >&2; exit 2; }
+	@senv session status | grep -q "^Session: Active" || { echo "ERR: senv 会话未激活，请先执行 senv session start" >&2; exit 2; }
+	senv skill pull "$(SKILL)" --yes
+	senv sync
+	senv skill apply "$(SKILL)" --yes
+	@rc=0; \
+	python3 scripts/check_installed_links.py --skill "$(SKILL)" "$(DEFAULT_SKILLS_DIR)" || rc=1; \
+	if [ -d "$(HOME)/.claude/skills" ]; then \
+		python3 scripts/check_installed_links.py --skill "$(SKILL)" "$(HOME)/.claude/skills" || rc=1; \
+	fi; \
+	exit $$rc
 
 check-names:
 	python3 scripts/check_no_project_names.py
