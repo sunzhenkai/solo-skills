@@ -11,6 +11,7 @@
 - **glab 全局默认 host 是 `gitlab.com`**：所有 `glab api /xxx`、`glab mr list` 等命令不显式 `--hostname` 都会用到默认值。多实例环境永远带 `--hostname <host>` 或 `GITLAB_HOST=<host>`。
 - **keyring 不可用时 fallback 到 plaintext**（常见于 Linux server / 无 desktop env）：token 落到 `~/.config/glab-cli/config.yml`（权限 0600）。可手动 `chmod 600` 加固；启用 desktop 后再 `glab auth login` 一次会搬回 keyring。
 - **`glab mr list` 在 cwd repo 没匹配 host 时报 "remote not known"**：用 `--hostname <host> -R <group>/<repo>` 解决，或 `cd` 到目标 repo。
+- **Fork 仓执行 `glab mr create` 无 TTY 会交互卡死**：即使本地只有一个 `origin` 且传了 `--yes`，只要 GitLab 项目元数据保留了 `forked_from_project`，`glab` 仍会弹出 `Which should be the base repository` 的 TTY 选仓菜单并忽略普通 stdin 导致永久挂起。非交互/脚本场景务必显式传 `-R <group>/<repo>`，或直接调 GitLab REST API `POST /api/v4/projects/<url-encoded-path>/merge_requests`。
 
 ### GitLab REST API
 

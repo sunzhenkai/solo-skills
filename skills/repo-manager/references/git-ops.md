@@ -72,8 +72,8 @@ grepom tag --dry-run             # 只预览
 ```bash
 glab auth login --hostname gitlab.example.com
 glab repo clone gitlab.example.com/group/repo
-glab mr create --title "..." --description "..." --target-branch main \
-  --squash-before-merge --remove-source-branch --label ~"feature" --reviewer alice
+glab mr create -R group/repo --title "..." --description "..." --target-branch main \
+  --squash-before-merge --remove-source-branch --label ~"feature" --reviewer alice --yes
 glab mr list
 glab issue list --assignee @me
 glab ci status
