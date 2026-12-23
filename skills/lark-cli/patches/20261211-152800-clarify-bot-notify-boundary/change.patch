@@ -1,0 +1,9 @@
+diff --git a/skills/lark-cli/SKILL.md b/skills/lark-cli/SKILL.md
+index 81b39eb..3106b19 100644
+--- a/skills/lark-cli/SKILL.md
++++ b/skills/lark-cli/SKILL.md
+@@ -61,3 +61,4 @@ CLI 不存在时停下告知用户并给出安装命令 `npm install -g @larksui
+ - 不把上游 skill 拷进本仓库、同步树或 `~/.agents/skills`（避免漂移与各 agent 启动期 description 膨胀）
+ - 不替代官方 skill 正文；路由表过时时以 `lark-cli skills list` / `skills read` 为准
+ - 不把 App Secret / token 写入对话或仓库
++- 不把 `lark-cli` 强推为自动化通知/群机器人发消息的默认通道：纯程序化群通知优先直调飞书 OpenAPI 或群自定义机器人 Webhook，无需将已有应用绑定到 `lark-cli`

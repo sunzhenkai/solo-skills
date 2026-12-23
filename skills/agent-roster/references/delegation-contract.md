@@ -92,7 +92,7 @@ argv（`Failed to spawn agent command: <argv>`）——拿那个名字去 `which
 1. **timeout 必填**：契约字段 `timeout` 不是文档摆设。长任务用外层 `timeout <seconds>` 或执行器等价旗标兜底；未设 timeout 的失败只能靠人肉发现。delegate.py 的 `--timeout` 必填即是落地。
 1a. **只读委派设工具调用预算**：大仓只读评审或调研委派在 prompt 的 `Constraints` 中写明优先直读目标范围与只读工具调用软上限（默认 ≤20 次，仅对高风险疑点下钻相邻源码），防止受派方在 `timeout` 内无界探索导致输出前截断。
 2. **PID 监控**：后台委派在启动时记录 PID（`echo $! > run-dir/pid`），之后只用 `ps -p "$(cat run-dir/pid)"` 判断存活。
-3. **状态判定用脚本**：启动时把 endpoint/model/pid/started_at/timeout_seconds 写进 `run-dir/status.json`；之后用 `scripts/run_status.py <run-id>` 读状态（done / stuck / truncated / cancelled / timed-out / running），不靠肉眼读 NDJSON 或 `pgrep`。
+3. **状态判定用脚本**：启动时把 endpoint/model/pid/started_at/timeout_seconds 写进 `run-dir/status.json`；之后用 `scripts/run_status.py <run-id>` 读状态（done / failed / stuck / truncated / cancelled / timed-out / running），不靠肉眼读 NDJSON 或 `pgrep`。
 3a. **冒烟门禁用脚本裁决**：正式委派前用 `scripts/smoke_gate.py <host>/<kind> [model]` 查该组合有无 L3 成功记录——输出 `skip` 可直接委派，`required` 必须先发冒烟。不翻画像靠记忆裁决。
 3b. **重试前检查用脚本**：重发前跑 `scripts/retry_check.py <run-id>`（PID 已退出 / 无残留适配器 / ndjson 停涨 / 失败已归类四项），全过才 `retry-allowed`。「同一 Endpoint 只重发一次」的额度核对仍是调用方的责任。
 3c. **超时收尸用脚本**：后台 run 超时后进程可能还活着，用 `python3 scripts/delegate.py --kill <run-id>` 按记录的 PID 杀整进程组。

@@ -1,0 +1,13 @@
+diff --git a/skills/agent-docs/references/skill-authoring.md b/skills/agent-docs/references/skill-authoring.md
+index 45d22bb..93064fd 100644
+--- a/skills/agent-docs/references/skill-authoring.md
++++ b/skills/agent-docs/references/skill-authoring.md
+@@ -34,7 +34,7 @@
+ 
+ ## 3. 写触发与正文
+ 
+-Frontmatter 遵循目标环境规范；名称与目录保持一致。description 使用正向的 WHAT + WHEN，关键词前置，每个真实分支有触发条件，与相邻 Skill 的边界放入正文。
++Frontmatter 遵循目标环境规范；名称与目录保持一致，按领域或职责泛化命名并预留多平台扩展（避免用单一产品名锁死）。description 使用正向的 WHAT + WHEN，关键词前置，每个真实分支有触发条件，与相邻 Skill 的边界放入正文。
+ 
+ 按误触代价与调用习惯选择调用模式：
+ 

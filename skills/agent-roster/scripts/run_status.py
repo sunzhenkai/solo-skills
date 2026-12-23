@@ -2,11 +2,12 @@
 """run_status.py <run-id|run-dir> [--json] —— acpx 委派运行的确定性状态判定。
 
 状态指纹（依据 2026-09-24 实测，见 agent-roster 契约「受控执行」）：
-- done        session/prompt 的 RESULT stopReason=end_turn 且最终文本非空
+- done        session/prompt 的 RESULT stopReason=end_turn 且最终文本非空（smoke 须精确回复 ok）
               （注意：请求 id 不是固定的 0/1/2——set_config_option（如 acpx 应用
               --model）会占用一个 id，prompt RESULT 实测落在 id=3。必须按
               session/prompt 事件的实际 id 匹配，不能硬编码）
 - init-error  initialize 或 session/new 返回 JSON-RPC error（如未登录/认证失败），直接快失败
+- failed      受派方明确报错（JSON-RPC error、适配器 systemError、结构化错误 JSON 或 smoke 输出非 ok）
 - stuck       恰好停在 initialize/RESULT/session/new 三事件，无 RESULT(id=1)（会话建立无响应）
 - cancelled   出现 session/cancel
 - truncated   prompt 已发、有 update 流，但无 RESULT(id=2)（被截断的半成品）
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -51,15 +53,91 @@ def result_for(events: list[dict], request_id: object) -> dict | None:
     return None
 
 
-def final_text_length(events: list[dict]) -> int:
-    total = 0
+def extract_final_text(events: list[dict]) -> str:
+    chunks: list[str] = []
     for event in events:
         update = (event.get("params") or {}).get("update") or {}
         if update.get("sessionUpdate") == "agent_message_chunk":
             content = update.get("content") or {}
             if content.get("type") == "text":
-                total += len(content.get("text", ""))
-    return total
+                chunks.append(content.get("text", ""))
+    return "".join(chunks)
+
+
+def final_text_length(events: list[dict]) -> int:
+    return len(extract_final_text(events))
+
+
+def parse_error_json_text(text: str) -> str | None:
+    """识别适配器把 HTTP/API 错误 JSON 直接当成正文输出的情况。"""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    while lines and lines[0].startswith("Warning:"):
+        lines.pop(0)
+    candidate = "\n".join(lines).strip()
+    if not (candidate.startswith("{") and candidate.endswith("}")):
+        return None
+    try:
+        obj = json.loads(candidate)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict) or obj.get("type") != "error":
+        return None
+    err = obj.get("error")
+    if not isinstance(err, dict):
+        return None
+    code = err.get("code") or err.get("type") or obj.get("status")
+    sub = err.get("subreason")
+    msg = err.get("message") or ""
+    parts = [str(p) for p in (code, sub) if p]
+    prefix = " / ".join(parts)
+    if prefix and msg:
+        return f"{prefix}: {msg}"
+    return msg or prefix or "structured error payload"
+
+
+def has_system_error(events: list[dict]) -> bool:
+    for event in events:
+        update = (event.get("params") or {}).get("update") or {}
+        meta = update.get("_meta")
+        if not isinstance(meta, dict):
+            continue
+        for val in meta.values():
+            if isinstance(val, dict):
+                ts = val.get("threadStatus")
+                if isinstance(ts, dict) and ts.get("type") == "systemError":
+                    return True
+    return False
+
+
+def extract_failure(
+    events: list[dict],
+    final: dict | None,
+    text: str,
+    stop_reason: str | None,
+    is_smoke: bool,
+) -> str | None:
+    if isinstance(final, dict) and isinstance(final.get("error"), dict):
+        err = final["error"]
+        data = err.get("data") if isinstance(err.get("data"), dict) else {}
+        code = data.get("codexErrorInfo") or data.get("detailCode") or err.get("code")
+        msg = data.get("message") or err.get("message") or ""
+        if code and msg:
+            return f"{code}: {msg}"
+        return str(msg or code or "json-rpc error")
+
+    json_err = parse_error_json_text(text)
+    if has_system_error(events):
+        return json_err or (text.strip()[:200] if text.strip() else "adapter reported systemError")
+    if json_err is not None:
+        return json_err
+
+    if is_smoke and stop_reason == "end_turn":
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        normalized = re.sub(r"""[\s.!。`'"]+$""", "", cleaned).lstrip("""`'\"""").lower()
+        if normalized != "ok":
+            preview = cleaned.replace("\n", " ")[:120] or "(empty)"
+            return f"smoke expected ok, got: {preview}"
+    return None
 
 
 def classify(run_dir: Path, now: float | None = None) -> dict:
@@ -121,7 +199,11 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
                 final = event
                 break
     stop_reason = (final or {}).get("result", {}).get("stopReason") if final else None
-    text_length = final_text_length(events)
+    text = extract_final_text(events)
+    text_length = len(text)
+    failure_reason = extract_failure(
+        events, final, text, stop_reason, bool(status.get("smoke"))
+    )
     cancelled = any(
         event.get("method") == "session/cancel"
         or ((event.get("params") or {}).get("update") or {}).get("sessionUpdate") == "session_cancelled"
@@ -136,6 +218,8 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
 
     if not events:
         state = "not-started"
+    elif failure_reason is not None:
+        state = "failed"
     elif stop_reason == "end_turn" and text_length > 0:
         state = "done"
     elif init_error is not None:
@@ -158,6 +242,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
     actions = {
         "not-started": "委派尚未产生事件流：确认命令是否真的启动（stderr 与退出码）。",
         "done": "回收产出；核对最终文本体量与任务是否相称。",
+        "failed": "受派方报错（认证、模型不可用、配额耗尽或冒烟输出不符）：按「受派方没起来」处置——先核对 error 原因再换候选或等恢复。",
         "timed-out": "按 timeout 处置：已产生部分产出可作输入缩小范围重发一次，否则换人。",
         "cancelled": "被终止（timeout 或手动）。确认截断点后决定重发或换人。",
         "init-error": "初始化或会话建立返回 JSON-RPC error（如未登录/认证失效）：按「受派方没起来」处置——不要重试同一 Endpoint，先探测修复登录态或换候选。",
@@ -170,13 +255,13 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
         "run_dir": str(run_dir),
         "state": state,
         "action": actions[state],
+        "error": failure_reason or init_error,
         "pid": pid,
         "pid_alive": pid_alive,
         "events": len(events),
         "ndjson_bytes": size,
         "final_text_length": text_length,
         "stop_reason": stop_reason,
-        "error": init_error,
         "timed_out": timed_out,
         "endpoint": status.get("endpoint"),
         "model": status.get("model"),
@@ -201,11 +286,11 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"state: {report['state']}")
         print(f"action: {report['action']}")
+        if report.get("error"):
+            print(f"error: {report['error']}")
         print(f"events: {report['events']}  ndjson: {report['ndjson_bytes']}B  final_text: {report['final_text_length']}B")
         if report["stop_reason"]:
             print(f"stop_reason: {report['stop_reason']}")
-        if report.get("error"):
-            print(f"error: {report['error']}")
         print(f"pid: {report['pid']} (alive={report['pid_alive']})")
     return 0
 

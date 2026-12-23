@@ -21,7 +21,7 @@ version: 1.6.0
 
 | 模式 | 一句话 | 模式卡 | 先例 |
 | --- | --- | --- | --- |
-| agent 数据接入 | 应用提供 API Key + 全接口授权 + 设置页话术，agent 经通用操作规范管理应用数据 | [references/agent-api-access.md](references/agent-api-access.md) | 3 处独立落地，详见模式卡 |
+| agent 数据接入 | 应用提供 API Key + 全接口授权 + 设置页话术，agent 经通用操作规范管理应用数据 | [references/agent-api-access.md](references/agent-api-access.md) | 4 处独立落地，详见模式卡 |
 | Agent 友好 API 设计 | 双寻址、局部 patch 与乐观锁、合并式结构操作、原子批量与 dry_run、精准检索与可观测降级、HTTP/MCP 同源与 deny-by-default | [references/agent-friendly-api.md](references/agent-friendly-api.md) | 1 处完整落地 + 跨项目复用，详见模式卡 |
 | 模型供应商管理 | 从 models.dev 加载并多选实例模型，消费端（默认/任务/会话）两级联动选择 | [references/model-provider-management.md](references/model-provider-management.md) | 2 处独立落地，详见模式卡 |
 | 接口访问统计 | 异步有界采集 + 路由归一化 + 5 端点只读统计 + API Key 专项与零明文门禁 | [references/api-access-stats.md](references/api-access-stats.md) | 14 处独立落地，详见模式卡 |

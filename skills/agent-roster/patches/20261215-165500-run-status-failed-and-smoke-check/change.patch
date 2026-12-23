@@ -1,0 +1,325 @@
+diff --git a/skills/agent-roster/scripts/run_status.py b/skills/agent-roster/scripts/run_status.py
+index bfc3841..25c030e 100755
+--- a/skills/agent-roster/scripts/run_status.py
++++ b/skills/agent-roster/scripts/run_status.py
+@@ -2,10 +2,11 @@
+ """run_status.py <run-id|run-dir> [--json] —— acpx 委派运行的确定性状态判定。
+ 
+ 状态指纹（依据 2026-09-24 实测，见 agent-roster 契约「受控执行」）：
+-- done        session/prompt 的 RESULT stopReason=end_turn 且最终文本非空
++- done        session/prompt 的 RESULT stopReason=end_turn 且最终文本非空（smoke 须精确回复 ok）
+               （注意：请求 id 不是固定的 0/1/2——set_config_option（如 acpx 应用
+               --model）会占用一个 id，prompt RESULT 实测落在 id=3。必须按
+               session/prompt 事件的实际 id 匹配，不能硬编码）
++- failed      受派方明确报错（JSON-RPC error、适配器 systemError、结构化错误 JSON 或 smoke 输出非 ok）
+ - stuck       恰好停在 initialize/RESULT/session/new 三事件，无 RESULT(id=1)（会话建立无响应）
+ - cancelled   出现 session/cancel
+ - truncated   prompt 已发、有 update 流，但无 RESULT(id=2)（被截断的半成品）
+@@ -20,6 +21,7 @@ from __future__ import annotations
+ import argparse
+ import json
+ import os
++import re
+ import sys
+ import time
+ from pathlib import Path
+@@ -50,15 +52,93 @@ def result_for(events: list[dict], request_id: object) -> dict | None:
+     return None
+ 
+ 
+-def final_text_length(events: list[dict]) -> int:
+-    total = 0
++def extract_final_text(events: list[dict]) -> str:
++    chunks: list[str] = []
+     for event in events:
+         update = (event.get("params") or {}).get("update") or {}
+         if update.get("sessionUpdate") == "agent_message_chunk":
+             content = update.get("content") or {}
+             if content.get("type") == "text":
+-                total += len(content.get("text", ""))
+-    return total
++                chunks.append(content.get("text", ""))
++    return "".join(chunks)
++
++
++def final_text_length(events: list[dict]) -> int:
++    return len(extract_final_text(events))
++
++
++def parse_error_json_text(text: str) -> str | None:
++    """识别适配器把 HTTP/API 错误 JSON 直接当成正文输出的情况。"""
++    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
++    while lines and lines[0].startswith("Warning:"):
++        lines.pop(0)
++    candidate = "
++".join(lines).strip()
++    if not (candidate.startswith("{") and candidate.endswith("}")):
++        return None
++    try:
++        obj = json.loads(candidate)
++    except json.JSONDecodeError:
++        return None
++    if not isinstance(obj, dict) or obj.get("type") != "error":
++        return None
++    err = obj.get("error")
++    if not isinstance(err, dict):
++        return None
++    code = err.get("code") or err.get("type") or obj.get("status")
++    sub = err.get("subreason")
++    msg = err.get("message") or ""
++    parts = [str(p) for p in (code, sub) if p]
++    prefix = " / ".join(parts)
++    if prefix and msg:
++        return f"{prefix}: {msg}"
++    return msg or prefix or "structured error payload"
++
++
++def has_system_error(events: list[dict]) -> bool:
++    for event in events:
++        update = (event.get("params") or {}).get("update") or {}
++        meta = update.get("_meta")
++        if not isinstance(meta, dict):
++            continue
++        for val in meta.values():
++            if isinstance(val, dict):
++                ts = val.get("threadStatus")
++                if isinstance(ts, dict) and ts.get("type") == "systemError":
++                    return True
++    return False
++
++
++def extract_failure(
++    events: list[dict],
++    final: dict | None,
++    text: str,
++    stop_reason: str | None,
++    is_smoke: bool,
++) -> str | None:
++    if isinstance(final, dict) and isinstance(final.get("error"), dict):
++        err = final["error"]
++        data = err.get("data") if isinstance(err.get("data"), dict) else {}
++        code = data.get("codexErrorInfo") or data.get("detailCode") or err.get("code")
++        msg = data.get("message") or err.get("message") or ""
++        if code and msg:
++            return f"{code}: {msg}"
++        return str(msg or code or "json-rpc error")
++
++    json_err = parse_error_json_text(text)
++    if has_system_error(events):
++        return json_err or (text.strip()[:200] if text.strip() else "adapter reported systemError")
++    if json_err is not None:
++        return json_err
++
++    if is_smoke and stop_reason == "end_turn":
++        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
++        normalized = re.sub(r"[\s.!。`'"]+$", "", cleaned).lstrip("`'"").lower()
++        if normalized != "ok":
++            preview = cleaned.replace("
++", " ")[:120] or "(empty)"
++            return f"smoke expected ok, got: {preview}"
++    return None
+ 
+ 
+ def classify(run_dir: Path, now: float | None = None) -> dict:
+@@ -109,7 +189,11 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+                 final = event
+                 break
+     stop_reason = (final or {}).get("result", {}).get("stopReason") if final else None
+-    text_length = final_text_length(events)
++    text = extract_final_text(events)
++    text_length = len(text)
++    failure_reason = extract_failure(
++        events, final, text, stop_reason, bool(status.get("smoke"))
++    )
+     cancelled = any(
+         event.get("method") == "session/cancel"
+         or ((event.get("params") or {}).get("update") or {}).get("sessionUpdate") == "session_cancelled"
+@@ -124,6 +208,8 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+ 
+     if not events:
+         state = "not-started"
++    elif failure_reason is not None:
++        state = "failed"
+     elif stop_reason == "end_turn" and text_length > 0:
+         state = "done"
+     elif timed_out:
+@@ -144,6 +230,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+     actions = {
+         "not-started": "委派尚未产生事件流：确认命令是否真的启动（stderr 与退出码）。",
+         "done": "回收产出；核对最终文本体量与任务是否相称。",
++        "failed": "受派方报错（认证、模型不可用、配额耗尽或冒烟输出不符）：按「受派方没起来」处置——先核对 error 原因再换候选或等恢复。",
+         "timed-out": "按 timeout 处置：已产生部分产出可作输入缩小范围重发一次，否则换人。",
+         "cancelled": "被终止（timeout 或手动）。确认截断点后决定重发或换人。",
+         "stuck": "会话建立无响应：按「受派方没起来」处置——不要重试同一 Endpoint，先探测再换候选。",
+@@ -155,6 +242,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+         "run_dir": str(run_dir),
+         "state": state,
+         "action": actions[state],
++        "error": failure_reason,
+         "pid": pid,
+         "pid_alive": pid_alive,
+         "events": len(events),
+@@ -185,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
+     else:
+         print(f"state: {report['state']}")
+         print(f"action: {report['action']}")
++        if report.get("error"):
++            print(f"error: {report['error']}")
+         print(f"events: {report['events']}  ndjson: {report['ndjson_bytes']}B  final_text: {report['final_text_length']}B")
+         if report["stop_reason"]:
+             print(f"stop_reason: {report['stop_reason']}")
+diff --git a/skills/agent-roster/scripts/delegate.py b/skills/agent-roster/scripts/delegate.py
+index 74648c9..6fff9ab 100644
+--- a/skills/agent-roster/scripts/delegate.py
++++ b/skills/agent-roster/scripts/delegate.py
+@@ -212,10 +212,10 @@ def main(argv: list[str] | None = None) -> int:
+     deadline = status["started_at"] + args.timeout
+     while time.time() < deadline:
+         report = classify(run_dir)
+-        if report["state"] in ("done", "stuck", "truncated", "cancelled") \
++        if report["state"] in ("done", "failed", "stuck", "truncated", "cancelled") \
+                 and not report["pid_alive"]:
+             break
+-        if proc.poll() is not None and report["state"] in ("done", "stuck", "truncated"):
++        if proc.poll() is not None and report["state"] in ("done", "failed", "stuck", "truncated"):
+             break
+         time.sleep(5)
+ 
+diff --git a/skills/agent-roster/scripts/retry_check.py b/skills/agent-roster/scripts/retry_check.py
+index cc5f473..b38d447 100644
+--- a/skills/agent-roster/scripts/retry_check.py
++++ b/skills/agent-roster/scripts/retry_check.py
+@@ -5,7 +5,7 @@
+ 1. 记录的 PID 已退出（os.kill(pid, 0)，不用 pgrep -f，避开自匹配假等待）
+ 2. 无残留适配器子进程（按 run 的 kind 查 /proc 真实 cmdline，排除自身与祖先）
+ 3. run.ndjson 体积复查两次停涨（前一轮确实死了）
+-4. 失败已归类（run_status 判为 stuck / truncated / timed-out / cancelled，done 不许重发）
++4. 失败已归类（run_status 判为 failed / stuck / truncated / timed-out / cancelled，done 不许重发）
+ 
+ 「同一 Endpoint 只重发一次」的额度核对不由本脚本判断——它不知道历史，交由调用方。
+ """
+@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
+ from run_status import RUNS_ROOT, classify  # noqa: E402
+ 
+-FAILED_STATES = {"stuck", "truncated", "timed-out", "cancelled"}
++FAILED_STATES = {"failed", "stuck", "truncated", "timed-out", "cancelled"}
+ 
+ 
+ def pid_alive(pid: int) -> bool:
+diff --git a/skills/agent-roster/references/delegation-contract.md b/skills/agent-roster/references/delegation-contract.md
+index 527bec9..b61d187 100644
+--- a/skills/agent-roster/references/delegation-contract.md
++++ b/skills/agent-roster/references/delegation-contract.md
+@@ -91,7 +91,7 @@ argv（`Failed to spawn agent command: <argv>`）——拿那个名字去 `which
+ 0. **用入口脚本，不手动拼命令**：`scripts/delegate.py` 把 run 目录创建、decision.md、status.json、timeout 兜底、acpx 启动合成一条命令（全局旗标位置、权限档位映射都在脚本内固定），杜绝手工拼接出错与漏带 timeout；`--env KEY=VAL` 可给委派进程注入认证环境变量。启动后的一切状态判定仍走第 3 条的 run_status.py。
+ 1. **timeout 必填**：契约字段 `timeout` 不是文档摆设。长任务用外层 `timeout <seconds>` 或执行器等价旗标兜底；未设 timeout 的失败只能靠人肉发现。delegate.py 的 `--timeout` 必填即是落地。
+ 2. **PID 监控**：后台委派在启动时记录 PID（`echo $! > run-dir/pid`），之后只用 `ps -p "$(cat run-dir/pid)"` 判断存活。
+-3. **状态判定用脚本**：启动时把 endpoint/model/pid/started_at/timeout_seconds 写进 `run-dir/status.json`；之后用 `scripts/run_status.py <run-id>` 读状态（done / stuck / truncated / cancelled / timed-out / running），不靠肉眼读 NDJSON 或 `pgrep`。
++3. **状态判定用脚本**：启动时把 endpoint/model/pid/started_at/timeout_seconds 写进 `run-dir/status.json`；之后用 `scripts/run_status.py <run-id>` 读状态（done / failed / stuck / truncated / cancelled / timed-out / running），不靠肉眼读 NDJSON 或 `pgrep`。
+ 3a. **冒烟门禁用脚本裁决**：正式委派前用 `scripts/smoke_gate.py <host>/<kind> [model]` 查该组合有无 L3 成功记录——输出 `skip` 可直接委派，`required` 必须先发冒烟。不翻画像靠记忆裁决。
+ 3b. **重试前检查用脚本**：重发前跑 `scripts/retry_check.py <run-id>`（PID 已退出 / 无残留适配器 / ndjson 停涨 / 失败已归类四项），全过才 `retry-allowed`。「同一 Endpoint 只重发一次」的额度核对仍是调用方的责任。
+ 3c. **超时收尸用脚本**：后台 run 超时后进程可能还活着，用 `python3 scripts/delegate.py --kill <run-id>` 按记录的 PID 杀整进程组。
+diff --git a/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+index 064f136..61e1b18 100644
+--- a/skills/agent-roster/tests/test_scripts_reliability.py
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import io
++import json
+ import os
+ import sys
+ import tempfile
+@@ -21,6 +22,7 @@ import list_assignments  # noqa: E402
+ import probe_endpoints  # noqa: E402
+ import resolve_role  # noqa: E402
+ import retry_check  # noqa: E402
++import run_status  # noqa: E402
+ import smoke_gate  # noqa: E402
+ 
+ 
+@@ -160,5 +162,82 @@ class DelegateBoundariesTest(unittest.TestCase):
+             self.assertIn("status.json", err2.getvalue())
+ 
+ 
++
++class RunStatusFailureDetectionTest(unittest.TestCase):
++    def _write_run(self, root: Path, name: str, status: dict, events: list[dict]) -> Path:
++        run_dir = root / name
++        run_dir.mkdir(parents=True)
++        (run_dir / "status.json").write_text(json.dumps(status), encoding="utf-8")
++        (run_dir / "run.ndjson").write_text(
++            "\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n",
++            encoding="utf-8",
++        )
++        return run_dir
++
++    def test_400_error_json_with_end_turn_is_failed_not_done(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            run_dir = self._write_run(
++                Path(tmp),
++                "err-400",
++                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
++                [
++                    {"jsonrpc": "2.0", "id": 0, "result": {}},
++                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
++                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
++                    {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "session_info_update", "_meta": {"codex": {"threadStatus": {"type": "systemError"}}}}}},
++                    {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": 'Warning: fallback\n\n{"type":"error","status":400,"error":{"code":"model_not_found","subreason":"model_not_in_accessible_catalog","message":"unsupported"}}\n'}}}},
++                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
++                ],
++            )
++            report = run_status.classify(run_dir, now=110.0)
++            self.assertEqual(report["state"], "failed")
++            self.assertIn("model_not_found", report["error"])
++
++    def test_jsonrpc_error_takes_precedence_over_timeout(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            run_dir = self._write_run(
++                Path(tmp),
++                "quota",
++                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 60, "smoke": False},
++                [
++                    {"jsonrpc": "2.0", "id": 0, "result": {}},
++                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
++                    {"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {}},
++                    {"jsonrpc": "2.0", "id": 3, "error": {"code": -32603, "message": "Internal error", "data": {"codexErrorInfo": "usageLimitExceeded", "message": "limit hit"}}},
++                ],
++            )
++            report = run_status.classify(run_dir, now=900.0)
++            self.assertEqual(report["state"], "failed")
++            self.assertIn("usageLimitExceeded", report["error"])
++            self.assertIn("failed", retry_check.FAILED_STATES)
++
++    def test_smoke_requires_exact_ok_reply(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            bad = self._write_run(
++                Path(tmp),
++                "smoke-bad",
++                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
++                [
++                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
++                    {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Authentication required"}}}},
++                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
++                ],
++            )
++            self.assertEqual(run_status.classify(bad, now=110.0)["state"], "failed")
++
++            good = self._write_run(
++                Path(tmp),
++                "smoke-good",
++                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
++                [
++                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
++                    {"jsonrpc": "2.0", "method": "session/update", "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "<think>check</think>\nOK."}}}},
++                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
++                ],
++            )
++            rep = run_status.classify(good, now=110.0)
++            self.assertEqual(rep["state"], "done")
++            self.assertIsNone(rep["error"])
++
+ if __name__ == "__main__":
+     unittest.main()

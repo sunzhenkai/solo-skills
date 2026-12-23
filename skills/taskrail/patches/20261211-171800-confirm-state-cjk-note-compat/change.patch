@@ -1,0 +1,46 @@
+diff --git a/skills/taskrail/scripts/task_state.py b/skills/taskrail/scripts/task_state.py
+index 2070ffa..7a9f28d 100644
+--- a/skills/taskrail/scripts/task_state.py
++++ b/skills/taskrail/scripts/task_state.py
+@@ -483,7 +483,7 @@ def intent_confirm_state(task_root: Path) -> str:
+     text = current_md.read_text(encoding="utf-8")
+     match = re.search(r"^##\s+意图\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+     scope = match.group(1) if match else text
+-    status = re.search(r"^\s*[-*]?\s*确认状态\s*[:：]\s*(\S+)", scope, re.M)
++    status = re.search(r"^\s*[-*]?\s*确认状态\s*[:：]\s*([A-Za-z0-9_-]+)", scope, re.M)
+     return status.group(1).strip() if status else "missing"
+ 
+ 
+@@ -495,7 +495,7 @@ def plan_confirm_state(task_root: Path) -> str:
+     match = re.search(r"^##\s+实施确认\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+     if not match:
+         return "missing"
+-    status = re.search(r"^\s*[-*]?\s*状态\s*[:：]\s*(\S+)", match.group(1), re.M)
++    status = re.search(r"^\s*[-*]?\s*状态\s*[:：]\s*([A-Za-z0-9_-]+)", match.group(1), re.M)
+     return status.group(1).strip() if status else "pending"
+ 
+ 
+diff --git a/skills/taskrail/tests/test_task_state.py b/skills/taskrail/tests/test_task_state.py
+index 651286f..2e3b4d1 100644
+--- a/skills/taskrail/tests/test_task_state.py
++++ b/skills/taskrail/tests/test_task_state.py
+@@ -411,5 +411,19 @@ class TaskStateTest(unittest.TestCase):
+         self.assertIn('reopen_reason: "发现边界回归"', txt)
+ 
+ 
++    def test_confirm_state_allows_inline_cjk_parenthetical_note(self) -> None:
++        self.init("cjk-note")
++        root = self.workspace / "tasks" / "ongoing" / "cjk-note"
++        (root / "context" / "current.md").write_text(
++            "# 当前事实与假设\n\n## 意图\n- 确认状态：confirmed（2026-12-11 用户回复「确认」）\n",
++            encoding="utf-8",
++        )
++        (root / "PLAN.md").write_text(
++            "# plan\n\n## 实施确认\n- 状态：confirmed（2026-12-11 用户批准）\n",
++            encoding="utf-8",
++        )
++        res = self.run_state("update", str(self.workspace), "cjk-note", "--current-ref", "execute")
++        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
++
+ if __name__ == "__main__":
+     unittest.main()

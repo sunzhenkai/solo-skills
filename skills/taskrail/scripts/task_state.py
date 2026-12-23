@@ -484,7 +484,7 @@ def intent_confirm_state(task_root: Path) -> str:
     text = current_md.read_text(encoding="utf-8")
     match = re.search(r"^##\s+意图\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
     scope = match.group(1) if match else text
-    status = re.search(r"^\s*[-*]?\s*确认状态\s*[:：]\s*(\S+)", scope, re.M)
+    status = re.search(r"^\s*[-*]?\s*确认状态\s*[:：]\s*([A-Za-z0-9_-]+)", scope, re.M)
     return status.group(1).strip() if status else "missing"
 
 
@@ -496,7 +496,7 @@ def plan_confirm_state(task_root: Path) -> str:
     match = re.search(r"^##\s+实施确认\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
     if not match:
         return "missing"
-    status = re.search(r"^\s*[-*]?\s*状态\s*[:：]\s*(\S+)", match.group(1), re.M)
+    status = re.search(r"^\s*[-*]?\s*状态\s*[:：]\s*([A-Za-z0-9_-]+)", match.group(1), re.M)
     return status.group(1).strip() if status else "pending"
 
 

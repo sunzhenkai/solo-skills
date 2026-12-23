@@ -1,0 +1,13 @@
+diff --git a/skills/ui-kit/references/language.md b/skills/ui-kit/references/language.md
+index 59f15c4..1847a38 100644
+--- a/skills/ui-kit/references/language.md
++++ b/skills/ui-kit/references/language.md
+@@ -104,7 +104,7 @@
+ | collection | 页头（标题、视图切换、筛选、主操作）+ 面板内满宽列表行 |
+ | detail | 主列 + 右侧目录/属性栏；低频信息（元数据、反链、历史）进页头图标弹窗 |
+ | form | 单列，标签在上，主操作在底部右侧 |
+-| settings | 分区即路由（≤5–6 个，同类合并）+ SectionLayout 导航；内容 42rem 居中窄列，行内左标签与说明、右控件 |
++| settings | 分区即路由（≤5–6 个，同类合并）+ SectionLayout 导航；默认 42rem 居中窄列，字段较宽或需加宽时升至 `width="form"`（`max-w-4xl`）而非 `full` 全宽，且全站同类设置页宽度与控件尺寸保持一致，行内左标签与说明、右控件 |
+ | gallery | 居中网格卡片：图标、标题、说明、元信息 |
+ | empty | 居中插图位或图标 + 一句说明 + 一个主操作 |
+ | conversation | 消息流 + 底部输入卡 |

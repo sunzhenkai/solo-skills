@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 import tempfile
@@ -198,8 +199,6 @@ class DelegateBoundariesTest(unittest.TestCase):
 
 
     def test_run_status_classifies_session_new_error_as_init_error_even_when_pid_alive(self) -> None:
-        import json
-
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run-auth-err"
             run_dir.mkdir()
@@ -275,6 +274,132 @@ class DelegateBoundariesTest(unittest.TestCase):
             # 不应进入 5 秒等待循环（最多仅杀进程组时的 3 秒等待）
             for call in sleep_mock.call_args_list:
                 self.assertNotEqual(call.args, (5,))
+
+
+class RunStatusFailureDetectionTest(unittest.TestCase):
+    def _write_run(self, root: Path, name: str, status: dict, events: list[dict]) -> Path:
+        run_dir = root / name
+        run_dir.mkdir(parents=True)
+        (run_dir / "status.json").write_text(json.dumps(status), encoding="utf-8")
+        (run_dir / "run.ndjson").write_text(
+            "\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n",
+            encoding="utf-8",
+        )
+        return run_dir
+
+    def test_400_error_json_with_end_turn_is_failed_not_done(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            err_text = (
+                'Warning: fallback\n\n'
+                '{"type":"error","status":400,"error":{"code":"model_not_found",'
+                '"subreason":"model_not_in_accessible_catalog","message":"unsupported"}}\n'
+            )
+            run_dir = self._write_run(
+                Path(tmp),
+                "err-400",
+                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
+                [
+                    {"jsonrpc": "2.0", "id": 0, "result": {}},
+                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "session_info_update",
+                                "_meta": {"codex": {"threadStatus": {"type": "systemError"}}},
+                            }
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {"type": "text", "text": err_text},
+                            }
+                        },
+                    },
+                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
+                ],
+            )
+            report = run_status.classify(run_dir, now=110.0)
+            self.assertEqual(report["state"], "failed")
+            self.assertIn("model_not_found", report["error"])
+
+    def test_jsonrpc_error_takes_precedence_over_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(
+                Path(tmp),
+                "quota",
+                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 60, "smoke": False},
+                [
+                    {"jsonrpc": "2.0", "id": 0, "result": {}},
+                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
+                    {"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": {}},
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "error": {
+                            "code": -32603,
+                            "message": "Internal error",
+                            "data": {"codexErrorInfo": "usageLimitExceeded", "message": "limit hit"},
+                        },
+                    },
+                ],
+            )
+            report = run_status.classify(run_dir, now=900.0)
+            self.assertEqual(report["state"], "failed")
+            self.assertIn("usageLimitExceeded", report["error"])
+            self.assertIn("failed", retry_check.FAILED_STATES)
+
+    def test_smoke_requires_exact_ok_reply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = self._write_run(
+                Path(tmp),
+                "smoke-bad",
+                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
+                [
+                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {"type": "text", "text": "Authentication required"},
+                            }
+                        },
+                    },
+                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
+                ],
+            )
+            self.assertEqual(run_status.classify(bad, now=110.0)["state"], "failed")
+
+            good = self._write_run(
+                Path(tmp),
+                "smoke-good",
+                {"endpoint": "example-host/codex", "started_at": 100.0, "timeout_seconds": 120, "smoke": True},
+                [
+                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {"type": "text", "text": "<think>check</think>\nOK."},
+                            }
+                        },
+                    },
+                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
+                ],
+            )
+            rep = run_status.classify(good, now=110.0)
+            self.assertEqual(rep["state"], "done")
+            self.assertIsNone(rep["error"])
 
 
 if __name__ == "__main__":

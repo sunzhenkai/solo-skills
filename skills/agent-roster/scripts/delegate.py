@@ -215,10 +215,10 @@ def main(argv: list[str] | None = None) -> int:
         report = classify(run_dir)
         if report["state"] == "init-error":
             break
-        if report["state"] in ("done", "stuck", "truncated", "cancelled") \
+        if report["state"] in ("done", "failed", "stuck", "truncated", "cancelled") \
                 and not report["pid_alive"]:
             break
-        if proc.poll() is not None and report["state"] in ("done", "stuck", "truncated"):
+        if proc.poll() is not None and report["state"] in ("done", "failed", "stuck", "truncated"):
             break
         time.sleep(5)
 
