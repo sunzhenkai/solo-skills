@@ -158,6 +158,15 @@ def tick_plan(path: Path) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+PLAN_FILL = {
+    "明确当前最小实施与验证步骤。": "按子判据实现并跑本仓 unittest。",
+    "验收对照：待填写": "验收对照：criterion 各项 → 步骤 1，unittest 与跨仓集成脚本",
+    "关键前提：待填写": "关键前提：无，接口由本验收脚本自带的两个仓定义",
+    "基线：待填写": "基线：本地 main 初始提交，无远端",
+    "出错后果：待填写": "出错后果：低，临时仓可整体丢弃",
+}
+
+
 def confirm_task_gates(task_dir: Path, *, intent: bool = True, plan: bool = True) -> None:
     if intent:
         current_md = task_dir / "context" / "current.md"
@@ -169,10 +178,10 @@ def confirm_task_gates(task_dir: Path, *, intent: bool = True, plan: bool = True
     if plan:
         plan_md = task_dir / "PLAN.md"
         if plan_md.is_file():
-            plan_md.write_text(
-                plan_md.read_text(encoding="utf-8").replace("状态：pending", "状态：confirmed"),
-                encoding="utf-8",
-            )
+            text = plan_md.read_text(encoding="utf-8").replace("状态：pending", "状态：confirmed")
+            for placeholder, value in PLAN_FILL.items():
+                text = text.replace(placeholder, value)
+            plan_md.write_text(text, encoding="utf-8")
 
 
 def parse_test_count(output: str) -> int:

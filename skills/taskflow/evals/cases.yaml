@@ -321,3 +321,14 @@ cases:
         - 模块深化重构后用新接口测试替换旧浅层碎测试（replace, don't layer）
       must_not:
         - 一口气批量生成绑定内部私有结构的测试文件或叠层保留已失效的浅层碎测试
+
+  - id: diff-self-check-before-commit
+    kind: core
+    judge: llm
+    description: 提交前对照验收对照与 PLAN 读完整 diff
+    given: 一个增量改了共享函数的参数含义，focused tests 已通过，但还有一个调用方未同步
+    expect:
+      must:
+        - 提交前读完整 diff，核对每条验收要求、调用方与同类点，补齐后再提交
+      must_not:
+        - 因 focused tests 通过直接提交，把漏改的调用方留给 verify 或 code review

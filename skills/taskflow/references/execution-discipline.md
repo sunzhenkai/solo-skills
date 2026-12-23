@@ -11,7 +11,9 @@ worktree 唯一真源是 [worktree.md](worktree.md)；OpenSpec 固定 Driver 协
 
 ## 实施中
 
+- 动手前核对 `prepare_worktree.py` 返回的 `base_commit` 与 PLAN「基线」一致；不一致或 worktree 里的代码推翻某条「关键前提」时先回 plan 修正。
 - 一次完成一个连贯增量，先 focused tests，再提交；同任务同仓写操作串行。业务逻辑与 bug 修复默认在设计约定的公开接缝（seam）上采用单测试垂直 TDD 节奏：一次只写一个验证外部行为的失败测试（Red）→ 写最小实现使其变绿（Green）→ 按需重构，不批量预写绑定内部结构的脆弱测试；模块深化重构后用新接口测试替换旧浅层碎测试（replace, don't layer）。
+- 提交前读一遍完整 diff：每处改动能对应到 PLAN 步骤，「验收对照」中本片的要求都有实现与测试，改过签名 / 字段 / 枚举的调用方和同类点已同步，没有调试残留与无关改动；发现问题先改再提交。
 - 单项做不了保持未勾并写原因，继续其他就绪项；工具故障与代码根因分开，真阻塞只停依赖项。
 - 测试失败且原因明确继续 execute，原因不明回 diagnose；契约 / 方案不足回 design / grill；独立交付边界回 decompose。
 - 不缩小 criterion；确需缩小时回 intent / approve。

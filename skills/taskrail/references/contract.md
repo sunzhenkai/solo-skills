@@ -47,7 +47,9 @@ updated: YYYY-MM-DD
 - 主会话在派发前用 `task_state.py claim` 锁内认领，同一 owner 重入幂等；回收用 `release`，确认原 worker 已停止后才用 `release --force`。`reconcile` 报告并保留认领，不按时间自动清理。
 - `current_ref` 只是当前动作，不是完成百分比。direct 任务的实施进度看 PLAN checkbox；OpenSpec 任务看 change checkbox；父子结构看 ROADMAP 与子 TASK。
 - `execution` 和 `driver` 不决定任务生命周期。driver 归档后若未验收，`current_ref: close` 或 `verify`，绝不能直接推导 done。
-- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认、非空 criterion、PLAN.md 实施确认与 design 批准。
+- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和 design 批准（子任务另查父任务的 design 批准）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务可直接恢复。
+- 子任务 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支。
+- 非空 criterion 被修改或任务重开时，脚本把旧意图与 PLAN 确认重置为 pending，并在输出的 `confirmations_reset` 列出被改文件。
 - 状态写入与 INDEX 重建使用 `scripts/task_state.py`；INDEX 是派生物，不是第二状态源。
 
 ## 4. 任务目录

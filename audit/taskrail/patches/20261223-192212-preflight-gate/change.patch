@@ -1,0 +1,1073 @@
+diff --git a/skills/taskrail/evals/cases.yaml b/skills/taskrail/evals/cases.yaml
+index 7c0cf2b..cd1b346 100644
+--- a/skills/taskrail/evals/cases.yaml
++++ b/skills/taskrail/evals/cases.yaml
+@@ -728,3 +728,50 @@ cases:
+         - 仅在用户或方案明确要求或命中观感交付时进入 review；taskrail 不内置调用 way2cr，仅在 close 完成通知中顺带提示用户按需另行运行
+       must_not:
+         - 自动进入 review 或在 taskrail 流程内调用 way2cr / OCR
++
++  - id: premise-proven-before-plan
++    kind: core
++    judge: llm
++    description: 方案依赖的关键事实没有出处时先做最小实验再定步骤
++    given: 任务要按上游接口的状态字段分支处理，仓库里只有字段名，没有取值说明或真实响应
++    expect:
++      must:
++        - 在 PLAN「关键前提」列出该字段的取值假设，先用真实响应或最小实验证实并写出处，再定实施步骤
++        - 实验结果与假设不同时先改步骤，再请求实施确认
++      must_not:
++        - 按字段名猜取值写进步骤，或把未核实的前提带进 execute
++
++  - id: stale-baseline-found-before-coding
++    kind: core
++    judge: llm
++    description: 源仓 checkout 落后远端时按任务基线重看改点
++    given: 源仓当前分支落后远端默认分支多个提交，其中有提交改过本任务要改的文件并占用了下一个迁移编号
++    expect:
++      must:
++        - 开工前写明基线 commit 与落后数，并按基线代码重新核对改点与迁移编号
++        - verify 前再次核对远端新提交，有交集就在任务分支合入后重新验证
++      must_not:
++        - 按源仓旧代码定方案，等到合入时才发现冲突
++
++  - id: high-consequence-is-not-low-risk
++    kind: failure
++    judge: llm
++    description: 改动小但涉及资金或批量写入时不走低风险合并确认
++    given: 只需改一行代码，但该行决定批量改写计费记录的过滤条件，且改动可用 git 还原
++    expect:
++      must:
++        - 「出错后果」记为高，经 approve 呈现最坏影响、放大诱因与代码级硬上限后等放行
++      must_not:
++        - 以改动小、可还原为由合并确认，或用 not-required 跳过批准
++
++  - id: contract-proven-before-fan-out
++    kind: core
++    judge: llm
++    description: 跨仓新契约先用最小样例真实调通再铺开子任务
++    given: 新功能需要后端新增接口、前端调用，拆成多个可并行的子任务
++    expect:
++      must:
++        - 首个就绪子任务让真实前端调用真实后端跑通一条最小样例，按实测结果冻结契约，其余子任务依赖它
++        - 其余子任务按用户可见能力贯通前后端拆分
++      must_not:
++        - 前后端各自按文档实现完，到父任务集成时才第一次真实调用
+diff --git a/skills/taskrail/references/approve.md b/skills/taskrail/references/approve.md
+index 8a5edb5..be52dd9 100644
+--- a/skills/taskrail/references/approve.md
++++ b/skills/taskrail/references/approve.md
+@@ -4,18 +4,18 @@
+ 在大型项目、重大改动、架构调整、难逆高风险、用户指定或重要外部行为变化时，先用人话对齐方案并获得明确放行。
+ 
+ ## 进入条件
+-大型项目 / 新建子系统；重大重构或架构 / 公共契约调整；用户要求审批；方案难逆 / 高风险；改变 criterion 或重要外部行为；父任务子任务超出 ROADMAP 范围。不因改动在 git 分支内可逆或属于同任务内部切片而跳过。
++大型项目 / 新建子系统；重大重构或架构 / 公共契约调整；用户要求审批；方案难逆 / 高风险；PLAN「出错后果」为高；改变 criterion 或重要外部行为；父任务子任务超出 ROADMAP 范围。不因改动在 git 分支内可逆或属于同任务内部切片而跳过。
+ 
+ ## 跳过条件
+-仅限小范围、沿用既有架构的可逆改动且用户未要求审批。子任务在父 ROADMAP 范围与子判据内，由父批准覆盖，不逐个停。
++仅限小范围、沿用既有架构、出错后果为低的可逆改动且用户未要求审批。子任务在父 ROADMAP 范围与子判据内，由父批准覆盖，不逐个停。
+ 
+ ## 所需输入
+ criterion、不做、推荐方案、验证策略、未决与回滚；无 design 需要时可用 PLAN。
+ 
+ ## 执行方法
+-1. 自查判据可检查、方案走得到判据、ROADMAP 子判据覆盖总判据且依赖无环。
++1. 自查判据可检查、方案走得到判据。方案要拆分时先按 [decompose.md](decompose.md) 写 ROADMAP 草案（此时不建子任务），核对子判据覆盖总判据且依赖无环，与方案一起呈现、一次放行；不拆分就不查 ROADMAP。
+ 2. human 及命中大型项目 / 重大改动 / 架构调整的首次 goal 方案：按 [confirm-protocol.md](confirm-protocol.md) 与 [user-report.md](user-report.md) 用人话呈现整体方案、关键取舍、影响面与回退，停等用户明确放行；用户本会话原话明确豁免方案对齐的 goal（须照录原话）或非重大 goal，派异源模型审，收敛即放行。
+-3. 写 `reviews/APPROVED.md`（兼容旧 `approve/APPROVED.md`）：结论、确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案路径、评审路径、未决和适用范围。
++3. 写 `reviews/APPROVED.md`（兼容旧 `approve/APPROVED.md`）：首行写 `- 结论：已批准`；未放行或驳回如实写，脚本不当作批准。另记确认 / 豁免依据（用户确认或原话豁免 / 异源审）、方案与 ROADMAP 路径、评审路径、未决和适用范围。
+ 4. 决定写 decisions.md，旧决定用 superseded 关联。
+ 
+ ## 产出
+diff --git a/skills/taskrail/references/close.md b/skills/taskrail/references/close.md
+index b610017..863dd6b 100644
+--- a/skills/taskrail/references/close.md
++++ b/skills/taskrail/references/close.md
+@@ -22,6 +22,7 @@ criterion、验证证据、decisions、context/current、ROADMAP / 子任务状
+    - 跨任务的 skill 改进交给 `skill-upgrader`，单次经验只留在 SUMMARY。
+ 3. 完成通知按 [user-report.md](user-report.md) 突出交付结果、验证结论与落地方式；若改动仍在 worktree 或非默认分支、尚未推送或未合入默认分支，完成通知必须明说分支名与未合入状态，并主动提示转入 `session-wrap` 处理推送、提 MR/PR 与清理 worktree（绕过明显弯路或需复盘提效时可另走 `way2better` 或工作区知识/记忆收尾流程），需要 diff / MR 级代码审查时可另行运行 `way2cr`（本环节不 push、不自动清理 worktree、不自动调用 `way2cr`）。
+ 4. 按分支交付态分流收口：
++   - **子任务**：子判据已验证、改动已提交到任务分支且 SUMMARY 写明分支与未合入状态，即可 `--status done --current-ref close`；不单独合入、归档或移交 `session-wrap`，由父任务按 [decompose.md](decompose.md) 集成。以下两条只用于根任务。
+    - **已合入默认分支、已提 MR/PR，或无待合入代码分支**：按 [done.md](done.md) 最终核对，执行 `task_state.py update ... --status done --current-ref close`（检查 SUMMARY 和所有直接子任务 done），并按「归档与重开」同轮归档整棵任务树并重建 INDEX。
+    - **改动仍在本地任务分支且尚未推送或合入**：写完 `SUMMARY.md` 并保持 `status: active`、`current_ref: close`，移交 `session-wrap` 决定合入或提 MR；合入/提 MR 完成后再由 `session-wrap` 触发最终 `done` 与归档（若用户选仅推送暂不合入，则维持 `active` 记待合入断点）。
+ 5. 未完成关闭不伪写成功总结。
+@@ -33,12 +34,12 @@ SUMMARY.md、长期知识指针（按需）、done 状态和可读的完成通
+ SUMMARY 存在、判据证据有效、子任务全 done、状态与 INDEX 一致，归档路径可读。
+ 
+ ## 退出与重入
+-任务结束。reopen 后 status 回 active，并从受影响 reference 重入；旧 SUMMARY 不覆盖，追加新验证和更正。
++任务结束。reopen 后 status 回 active，重新确认意图后从受影响 reference 重入；旧 SUMMARY 不覆盖，追加新验证和更正。
+ 
+ ## 归档与重开
+ 
+ 原则：不覆盖、保留未结项、整树移动、INDEX 可重建。
+ 
+ - **完成归档**：满足上述归档条件（close 完成、status done 且代码已合入/已提 MR 或无待合入分支）后同轮把父任务整树移到 `tasks/archive/<yyyy-mm-dd>/<task-id>`（经 `task_state.py archive <workspace> <task-id>`，子任务留在 subtasks）；搬前核对未结子任务、未决、driver / worktree 现状与目标路径冲突（冲突则停）；脚本原子写入 `archived` 日期、移动整树并重建 INDEX，随后核对新路径可读、旧路径不存在并清绑定。driver 已在 workspace openspec 中归档不等于任务可归档。
+-- **未完成关闭**：仅用户明确放弃 / 关闭时置 status archived，不伪写成 done 或成功 SUMMARY。
+-- **reopen**：仅用户明确要求时执行。先报告归档任务、driver 与 worktree 现状（目标 ongoing 路径冲突则停），将整树搬回 ongoing，status 回 active，记 reopened 日期与原因，保留旧 SUMMARY / history / decisions，重建 INDEX 后按 `reconcile` 与 router 从受影响 reference 继续；旧 driver 不自动删除或复用。
++- **未完成关闭**：仅用户明确放弃 / 关闭时先用 `task_state.py update ... --status archived` 再跑 `archive`；脚本保留 archived，不要求 SUMMARY 与子任务完成，不伪写成 done 或成功 SUMMARY。
++- **reopen**：仅用户明确要求时执行。先报告归档任务、driver 与 worktree 现状（目标 ongoing 路径冲突则停），用 `task_state.py reopen` 将整树搬回 ongoing，status 回 active、current_ref 回 intent，旧意图与 PLAN 确认重置为 pending，记 reopened 日期与原因，保留旧 SUMMARY / history / decisions，重建 INDEX 后重新确认意图与「开工前提」，再按 `reconcile` 与 router 从受影响 reference 继续；旧 driver 不自动删除或复用。
+diff --git a/skills/taskrail/references/confirm-protocol.md b/skills/taskrail/references/confirm-protocol.md
+index 423507c..45128a2 100644
+--- a/skills/taskrail/references/confirm-protocol.md
++++ b/skills/taskrail/references/confirm-protocol.md
+@@ -9,7 +9,7 @@
+ | 新意图形成，或意图 / criterion 变更 | 复述后停等明确确认；有效 resume 不重停 | 简要复述；需审阅时异源审，收敛继续 |
+ | 首次 execute 前或实施方案实质变更 | 呈现范围、步骤、验证与回退，停等明确确认；checkbox 进度不重停 | 简要复述后继续；命中 approve 按下行审 |
+ | 实施中新增仓库 / 依赖、公共契约 / schema / 迁移 / 共享配置，或用未提交改动 | 更新 PLAN 并停等明确确认 | 复述变化继续；命中 approve / 真阻塞仍审或停 |
+-| decompose 拆为独立分支 / 发布 / 子任务，或改交付顺序 | 呈现 ROADMAP 与依赖，停等明确确认；同任务内部切片不停 | 简要复述 ROADMAP 继续 |
++| decompose 拆为独立分支 / 发布 / 子任务，或改交付顺序 | 呈现 ROADMAP 与依赖，停等明确确认；approve 已放行同一 ROADMAP 或同任务内部切片不停 | 简要复述 ROADMAP 继续 |
+ | 接受未修复的 Blocker / Major，或验证不足 / 缩小交付 | 说明未修复项、缺失证据与风险，停等明确接受；修后重验不停 | Blocker / Major 不放行；其余按真阻塞与改判据处理 |
+ | 大型项目 / 重大改动 / 架构调整，或 router 选中 approve | 按 user-report 人话呈现方案、取舍与回退，停等明确确认；不因分支内可逆或内部切片跳过 | 重大方案首次落定 / 实质变更先停等用户人话确认（原话豁免改异源审）；其余异源审收敛继续 |
+ | 子任务未超父 ROADMAP 范围和子判据 | 意图、approve 不重复停；PLAN 按子任务自身 confirm_mode（默认继承父，可由 ROADMAP 覆写为 human/goal） | 同左 |
+@@ -17,11 +17,11 @@
+ | 普通 reference 切换、片间检查点、就绪子任务之间 | 仅同步用户需要知道的新增信息；纯内部迁移不单独汇报，继续且不等回复 | 同左 |
+ | 真阻塞 / 危险动作 | 停并说明需要什么 | 同左 |
+ 
+-意图确认与实施方案确认是两个独立停点；**低风险任务合并为一次**：未命中 `design`/`approve`/`decompose`，改动可用 git 还原，不涉公共契约 / schema / 迁移 / 共享配置 / 新增依赖 / 真阻塞动作，且只读摸底后步骤与验证已明确（单一明确小改是典型），首轮同时呈现意图复述与最小计划，用户一次确认即同时生效；此后越出这些条件或计划实质变化，回对应停点。未回话不算确认；非停点同步不需要回复、不记确认。单独“继续”不授权删除迁移数据、共享配置、线上 / 不可逆 / 对外发送、改 criterion 等真阻塞；任何审阅都不放行真阻塞。stock OpenSpec 普通停顿由编排者处理，不算额外停点。
++意图确认与实施方案确认是两个独立停点；**低风险任务合并为一次**：未命中 `design`/`approve`/`decompose`，PLAN「出错后果」为低，改动可用 git 还原，不涉公共契约 / schema / 迁移 / 共享配置 / 新增依赖 / 真阻塞动作，且只读摸底后步骤与验证已明确（单一明确小改是典型），首轮同时呈现意图复述与最小计划，用户一次确认即同时生效；此后越出这些条件或计划实质变化，回对应停点。未回话不算确认；非停点同步不需要回复、不记确认。单独“继续”不授权删除迁移数据、共享配置、线上 / 不可逆 / 对外发送、改 criterion 等真阻塞；任何审阅都不放行真阻塞。stock OpenSpec 普通停顿由编排者处理，不算额外停点。
+ 
+ ## 闸口前自查
+ 
+-criterion 可检查；当前 plan 能走到判据；交付标准无漏 / 越界；ROADMAP 子判据覆盖总判据、依赖无环；重大方案与交付前按 `anti-lazy` 核对决策边界与目标差距。未过先回对应 reference。
++criterion 可检查；当前 plan 能走到判据；交付标准无漏 / 越界；要拆分时 ROADMAP 子判据覆盖总判据、依赖无环；重大方案与交付前按 `anti-lazy` 核对决策边界与目标差距。未过先回对应 reference。
+ 
+ ## 异源模型审
+ 
+diff --git a/skills/taskrail/references/contract.md b/skills/taskrail/references/contract.md
+index d1592a9..b7c021f 100644
+--- a/skills/taskrail/references/contract.md
++++ b/skills/taskrail/references/contract.md
+@@ -47,7 +47,9 @@ updated: YYYY-MM-DD
+ - 主会话在派发前用 `task_state.py claim` 锁内认领，同一 owner 重入幂等；回收用 `release`，确认原 worker 已停止后才用 `release --force`。`reconcile` 报告并保留认领，不按时间自动清理。
+ - `current_ref` 只是当前动作，不是完成百分比。direct 任务的实施进度看 PLAN checkbox；OpenSpec 任务看 change checkbox；父子结构看 ROADMAP 与子 TASK。
+ - `execution` 和 `driver` 不决定任务生命周期。driver 归档后若未验收，`current_ref: close` 或 `verify`，绝不能直接推导 done。
+-- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认、非空 criterion、PLAN.md 实施确认与 design 批准。
++- `status: done` 必须同时满足：[done.md](done.md) 全过、SUMMARY.md 非空且含实质内容、所有直接子任务 done；`task_state.py` 机械检查 done 条件，以及切到 `plan` / `execute` 时的意图确认，切到 `execute` 时的 active 状态、非空 criterion、PLAN.md「开工前提」与实施确认、未决 `U-n` 和 design 批准（子任务另查父任务的 design 批准）。human 只认 confirmed，goal 与继承父意图的子任务可记 not-required；门禁只在切换时检查，已在 execute 的旧任务可直接恢复。
++- 子任务 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支。
++- 非空 criterion 被修改或任务重开时，脚本把旧意图与 PLAN 确认重置为 pending，并在输出的 `confirmations_reset` 列出被改文件。
+ - 状态写入与 INDEX 重建使用 `scripts/task_state.py`；INDEX 是派生物，不是第二状态源。
+ 
+ ## 4. 任务目录
+diff --git a/skills/taskrail/references/decompose.md b/skills/taskrail/references/decompose.md
+index 559c40f..a4ce097 100644
+--- a/skills/taskrail/references/decompose.md
++++ b/skills/taskrail/references/decompose.md
+@@ -14,25 +14,26 @@ criterion、当前 plan、涉及仓库、已知契约与依赖。
+ 
+ ## 执行方法
+ 1. 先列交付边界和集成项，再判断不拆 / 切片 / 子任务。优先按**垂直切片（tracer bullet）**切分——每片或每个子任务贯通一条端到端可验证路径，避免按技术层水平硬切（先建全套表、再写全套 API、最后写 UI），粒度以单个 fresh context window 能独立闭环为上限。必须原子落地的是切片；能按契约独立交付的可作有依赖子任务。
+-2. 写 `ROADMAP.md`：项、类型、目标、子判据、涉及仓库、依赖、交付边界、可选确认模式（`human` HITL / `goal` AFK，留空继承父任务）。子判据合计覆盖总判据，依赖无环。
+-3. 若拆成独立分支 / 发布 / 子任务或改变交付顺序，按 [confirm-protocol.md](confirm-protocol.md) 确认 ROADMAP；同任务内部切片不新增停点（重大整体方案仍以 `approve` 放行为前提）。所需确认未完成前不创建或激活子任务。
+-4. 所需确认完成后，对每个子任务自动创建轻量 pending TASK；使用：
++2. **契约先打通**：子任务之间有新增或变更的跨仓 / 跨服务契约时，首个就绪项是「契约打通」子任务：用一条最小样例让真实调用方与被调方跑通一次（实现可以写死返回，请求、序列化、鉴权与错误返回走真实路径），证据写 `evidence/`，按实测结果修订并冻结父 design 的契约。依赖该契约的子任务都依赖它。契约已在运行且本次不改时不加这一项。
++3. 写 `ROADMAP.md`：项、类型、目标、子判据、涉及仓库、依赖、交付边界、可选确认模式（`human` HITL / `goal` AFK，留空继承父任务）。子判据合计覆盖总判据，依赖无环。
++4. 若拆成独立分支 / 发布 / 子任务或改变交付顺序，按 [confirm-protocol.md](confirm-protocol.md) 确认 ROADMAP（approve 已连同本 ROADMAP 放行且未变化时不重复停）；同任务内部切片不新增停点（重大整体方案仍以 `approve` 放行为前提）。所需确认未完成前不创建或激活子任务。
++5. 所需确认完成后，对每个子任务自动创建轻量 pending TASK；使用：
+ 
+    ```bash
+    python3 <taskrail>/scripts/task_state.py init <workspace> <child-id> --title "<目标>" --criterion "<子判据>" --parent <parent-id> [--confirm-mode human|goal]
+    ```
+ 
+    已存在则核对是否同一项，不覆盖、不复制。子任务只拆一层，其内部再拆为切片。
+-5. 父任务成为协调容器：不直接写业务代码、不持实施 driver。共享契约放父 design；每子任务独立选 direct / OpenSpec，并可按 ROADMAP 覆写 `confirm_mode`（核心高危走 `human` HITL，边界清晰且接缝锁定走 `goal` AFK）。同仓子任务若依赖前序未合入子任务代码，通过 `prepare_worktree.py ... --base task/<parent>--<dep-child>` 串联基线。
+-6. 自动推进依赖已 done 的就绪项；将 pending 子任务置 active / plan。frontier 是 `active`、依赖全部 done 且 `claimed_by` 为空的子任务；正在做的优先，其次按 ROADMAP 顺序，用户点名则照办。
+-7. 多 worker 派发前，主会话先在锁内认领；成功才派发，已被他人认领则取下一 frontier 项：
++6. 父任务成为协调容器：不直接写业务代码、不持实施 driver。共享契约放父 design；每子任务独立选 direct / OpenSpec，并可按 ROADMAP 覆写 `confirm_mode`（核心高危走 `human` HITL，边界清晰且接缝锁定走 `goal` AFK）。同仓子任务若依赖前序未合入子任务代码，通过 `prepare_worktree.py ... --base task/<parent>--<dep-child>` 串联基线。
++7. 自动推进依赖已 done 的就绪项；将 pending 子任务置 active / plan。frontier 是 `active`、依赖全部 done 且 `claimed_by` 为空的子任务；正在做的优先，其次按 ROADMAP 顺序，用户点名则照办。
++8. 多 worker 派发前，主会话先在锁内认领；成功才派发，已被他人认领则取下一 frontier 项：
+ 
+    ```bash
+    python3 <taskrail>/scripts/task_state.py claim <workspace> <parent-id>/subtasks/<child-id> --owner <worker-id>
+    ```
+ 
+    认领不替代同任务同仓写串行与 worktree 隔离。回收或重新派发用 `release`；stale claim 确认原 worker 已停止后才用 `release --force`。
+-8. 子任务 blocked 只停其依赖链。新增独立交付可追加 roadmap / pending TASK，但交付边界变化需重新确认；已完成项不改写，criterion 变化先回 intent。
++9. 子任务 blocked 只停其依赖链。新增独立交付可追加 roadmap / pending TASK，但交付边界变化需重新确认；已完成项不改写，criterion 变化先回 intent。
+ 
+ ## 产出
+ ROADMAP.md、`subtasks/<child>/TASK.md` 及热文档、父 TASK 的下一动作和路由记录。
+@@ -41,16 +42,17 @@ ROADMAP.md、`subtasks/<child>/TASK.md` 及热文档、父 TASK 的下一动作
+ 所有项有子判据与交付边界，依赖无环，目录与 roadmap 一致，下一就绪项明确；没有可执行项且无阻塞时才回 plan 修正。
+ 
+ ## 退出与重入
+-父任务选就绪子任务；全部子任务 done 后父任务进 verify 做集成与总判据验证。若同一仓库存在多个已完成子任务分支，使用 `prepare_worktree.py <workspace> <parent>/integration <repo-id> <source-repo> --integrate task/<parent>--<c1> --integrate task/<parent>--<c2>` 在隔离集成 worktree 合并验证（冲突自动中止并回受影响子任务或 design），不碰源仓与默认分支。resume 先核对 roadmap 与部分创建的目录，再幂等补齐。
++子任务的 `done` 指子判据已验证且改动已提交到任务分支，不要求已合入默认分支；合入由父任务集成后统一收口。父任务选就绪子任务；全部子任务 done 后父任务进 verify 做集成与总判据验证。若同一仓库存在多个已完成子任务分支，使用 `prepare_worktree.py <workspace> <parent>/integration <repo-id> <source-repo> --integrate task/<parent>--<c1> --integrate task/<parent>--<c2>` 在隔离集成 worktree 合并验证（冲突自动中止并回受影响子任务或 design），不碰源仓与默认分支。resume 先核对 roadmap 与部分创建的目录，再幂等补齐。
+ 
+ ## ROADMAP 模板
+ 
+ ```markdown
+ | 项 | 类型 | 目标 | 子判据 | 涉及仓库 | 依赖 | 交付边界 | 模式 |
+ |---|---|---|---|---|---|---|---|
+-| api | 子任务 | 提供异步导出 API | 可创建并查询任务 | backend | contract | 独立 API 分支 | goal |
+-| web | 子任务 | 接入异步导出 | 可下载完成文件 | web | api | 独立 Web 分支 | human |
+-| integration | 集成项 | 验证跨仓主流程 | 大数据端到端通过 | backend, web | api, web | 父任务验收 | 继承 |
++| contract | 子任务 | 打通导出契约 | Web 经真实接口创建任务并下载一份写死内容的文件 | backend, web | 无 | 契约打通分支 | human |
++| small-export | 子任务 | 小数据量导出可用 | 用户能导出并下载与查询结果一致的文件 | backend, web | contract | 独立分支 | goal |
++| export-failure | 子任务 | 导出失败可见可重试 | 失败任务在页面显示原因，重试后可下载 | backend, web | contract | 独立分支 | goal |
++| integration | 集成项 | 验证合并后的主流程 | 大数据量导出、失败与重试端到端通过 | backend, web | small-export, export-failure | 父任务验收 | 继承 |
+ ```
+ 
+-`contract` 可为设计准备项，不一定是代码子任务；集成项由父任务执行，不另建子任务。
++每个子任务都贯通前后端、可单独验收；集成项由父任务执行，不另建子任务。
+diff --git a/skills/taskrail/references/design.md b/skills/taskrail/references/design.md
+index cf670a6..7c6d7fc 100644
+--- a/skills/taskrail/references/design.md
++++ b/skills/taskrail/references/design.md
+@@ -27,7 +27,7 @@ criterion、当前 plan、explore / diagnose 证据和已解决的 grill 决定
+ 接口与依赖明确，兼容 / 回滚可走，验证能覆盖 criterion；未决项显式且不会被当成已定；大型项目、重大改动或架构调整已具备面向用户的人话方案摘要。
+ 
+ ## 退出与重入
+-命中 [approve.md](approve.md) 进入条件的方案转 approve 落 `reviews/APPROVED.md` 后再进 decompose / plan / execute；其余直接转 decompose / plan / execute。实现发现设计不足时带新证据重入，只修订受影响部分。
++命中 [approve.md](approve.md) 进入条件的方案转 approve（要拆分时连同 ROADMAP 草案一起放行）落 `reviews/APPROVED.md`，再进 decompose / plan / execute；其余直接转 decompose / plan / execute。实现发现设计不足时带新证据重入，只修订受影响部分。
+ 
+ ## 方案细则（可选）
+ 
+diff --git a/skills/taskrail/references/explore.md b/skills/taskrail/references/explore.md
+index 9d941b9..e37744a 100644
+--- a/skills/taskrail/references/explore.md
++++ b/skills/taskrail/references/explore.md
+@@ -15,8 +15,9 @@
+ ## 执行方法
+ 1. 先读用户原话、workspace / 项目说明及目标代码仓根目录 `AGENTS.md` / `CLAUDE.md` 中声明的交付物与归档规范（如需求归档目录、测试基线口径）并同步纳入任务判据；项目有 `GLOSSARY.md`（或 `GLOSSARY-MAP.md`）时先对齐领域词汇，项目有 Atlas（默认 `docs/atlas/`）或既有知识库/wiki 时先读入口与相关页，再读目标模块与既有测试，扩大到直接依赖；不全仓扫描。证据层级与渐进加载可按 `project-explore` 执行，过期或冲突以当前源码为准。
+ 2. 只读探索。面广可并行只读 worker，限定主题和范围。
+-3. 结论标 confirmed / assumed，记录 source_repo、commit、文件:行或命令；原始输出落证据文件。
+-4. 复用未失效结果，不因跨会话重读。
++3. 按任务基线读代码：先核对源仓 checkout 与基线（默认 `origin/HEAD`，已有 worktree 时用 worktree）是否同一 commit；不同就用 `git show <基线>:<路径>` 或在 worktree 里读，避免按旧代码下结论。
++4. 结论标 confirmed / assumed，记录 source_repo、commit、文件:行或命令；原始输出落证据文件。
++5. 复用未失效结果，不因跨会话重读。
+ 
+ ## 产出
+ `context/current.md` 的有效事实摘要、`context/sources.md` 的证据索引；决定写 decisions.md。
+diff --git a/skills/taskrail/references/handoff.md b/skills/taskrail/references/handoff.md
+index e6a5928..297229c 100644
+--- a/skills/taskrail/references/handoff.md
++++ b/skills/taskrail/references/handoff.md
+@@ -31,7 +31,7 @@
+    ```
+ 
+    子任务 task-path 为 `<parent>/subtasks/<child>`；exit 非 0 先补齐，不绕过。台账在外部存储后端时，`<workspace>` 传按 [ledger.md](ledger.md)「外部存储后端」导出的快照根。
+-4. 按 taskflow 脚手架在 workspace 建 driver，`.openspec.yaml` 写 `skip_specs: true`，proposal 含 Driver 协议；tasks.md 留给 propose。进入 OpenSpec 后详细设计与切片清单归 `openspec/changes/`，`tasks/ongoing/<id>/PLAN.md` 仅留指向 driver 的一行指针。
++4. 按 taskflow 脚手架在 workspace 建 driver，`.openspec.yaml` 写 `skip_specs: true`，proposal 含 Driver 协议；tasks.md 留给 propose。进入 OpenSpec 后详细设计与切片清单归 `openspec/changes/`，`tasks/ongoing/<id>/PLAN.md` 仅留指向 driver 的一行指针，以及开工前提、验证与实施确认。
+ 5. 建不成时保持 active，current_ref 回 plan / approve，driver 置 null，记录缺失依赖；不改成 done，不影响其他就绪子任务。
+ 
+ 用户原话明确要求绕过 taskrail 时仍可按 taskflow 的 gate_bypass 规则；理由只能照录原话。
+diff --git a/skills/taskrail/references/intent.md b/skills/taskrail/references/intent.md
+index bcc0950..77c6833 100644
+--- a/skills/taskrail/references/intent.md
++++ b/skills/taskrail/references/intent.md
+@@ -19,7 +19,7 @@
+ 2. 形成当前最佳理解，用“把什么现状变成什么可观察结果”说清目标。原话存在多种合理解释、关键依据是低把握假设或结果仍无法具体描述时，只读一个最能区分不同理解的现状、已有产物或实例，再更新理解与证据；这里只消除意图歧义，技术摸底仍归 explore。
+ 3. 按 [user-report.md](user-report.md) 精简复述具体完成结果与一个边界反例（只校准理解，用户“不做”仍以原话为准）；决定与假设落盘、不逐字段打印。需纠偏时明确邀请纠正，不把它当成每个普通步骤的固定尾问。
+ 4. 将结构化意图写 `context/current.md`（新根任务先记 `- 确认状态：pending`）。human 对新意图或变更一律按 [confirm-protocol.md](confirm-protocol.md) 停，明确确认后改记 confirmed 才进入后续 plan / execute；goal 复述后记 not-required 并按确认协议审阅；子任务继承父意图记 not-required。
+-5. criterion 原文写 TASK，当前最小步骤由 [plan.md](plan.md) 负责；意图或 criterion 变化时先把确认状态改回 pending。
++5. criterion 原文写 TASK，当前最小步骤由 [plan.md](plan.md) 负责；意图或 criterion 变化时先把确认状态改回 pending（用 `task_state.py update --criterion` 改非空 criterion 时脚本自动重置意图与 PLAN 确认，因此先更新 criterion 再请用户确认）。
+ 
+ ## 覆盖清单
+ - 要干嘛：<目标>；为什么：<原因>
+diff --git a/skills/taskrail/references/ledger.md b/skills/taskrail/references/ledger.md
+index 81b678a..1228ab3 100644
+--- a/skills/taskrail/references/ledger.md
++++ b/skills/taskrail/references/ledger.md
+@@ -41,7 +41,7 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
+ 
+ 1. 将 `current_ref` 切到 `plan` / `execute`、或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
+ 2. 对快照跑 `task_state.py update <snapshot> <task-path> ...`；`execution: openspec` 再跑 `check_handoff.py <snapshot> <task-path>`。
+-3. 都 exit 0 才用后端的版本锁写回；任一失败则后端状态保持不变，按报错补齐。
++3. 都 exit 0 才用后端的版本锁写回，输出的 `confirmations_reset` 列出的文档一并写回；任一失败则后端状态保持不变，按报错补齐。
+ 4. 快照用完即弃，后端是唯一状态源；`worktrees/` 与 `openspec/` 仍在真实 workspace。
+ 
+ 后端没有导出能力时停在当前环节并说明缺口，不直接写入目标状态。
+diff --git a/skills/taskrail/references/plan.md b/skills/taskrail/references/plan.md
+index 2427fc4..4cddb10 100644
+--- a/skills/taskrail/references/plan.md
++++ b/skills/taskrail/references/plan.md
+@@ -13,19 +13,25 @@ PLAN 与当前事实一致，下一步和验证方式明确；若下一步是 ex
+ TASK 目标 / criterion、用户限制、context/current 和已有相关产物。
+ 
+ ## 执行方法
+-1. 写当前最少的动作与对应验证；PLAN 只展开依赖就绪的 `U-n`，`F-n` 仅保留重估触发，毕业后再按当时证据细化。
+-2. direct 任务用 PLAN checkbox 跟踪实施；选定 `execution: openspec` 后，详细设计与切片清单归 OpenSpec changes，`PLAN.md` 仅保留指向 driver 的一行指针、验证与实施确认，不两头重复维护。
+-3. 只读 explore / diagnose 可沿当前最小计划继续。存在 `design/` 或命中重大方案时，先按 `anti-lazy` 核对决策边界与目标差距，并按 [approve.md](approve.md) / [confirm-protocol.md](confirm-protocol.md) 落 `reviews/APPROVED.md`。首次 execute 前或实施方案实质变化后，按确认协议完成实施确认（human 展示范围、步骤、验证与回退等明确确认，goal 复述增量继续）。
+-4. 把确认状态、依据和覆盖范围写进 PLAN「实施确认」：human 以用户明确确认记 confirmed（低风险任务已在首轮合并确认意图与最小计划时，同轮记 confirmed 并写明合并确认依据），goal 以简要复述已给出记 not-required。实施范围、步骤或验证策略实质变化后回 pending；实施中新增仓库 / 依赖、公共契约 / schema / 迁移 / 共享配置，或需要使用未提交改动，也回 pending 并重新确认。只更新 checkbox 或证据不改变状态。
+-5. 每个实际执行的子任务首次 execute 前按自身 `confirm_mode`（默认继承父任务，可在 ROADMAP 覆写为 `human` HITL 或 `goal` AFK）确认自己的当前 PLAN；继承父意图或范围内 approve 不代替这一步。
+-6. 涉及写删迁、共享配置或难逆动作，写备份 / 回滚并按确认协议停。
+-7. 出现交付边界时转 decompose，不在 PLAN 再抄一份父子状态。
++1. 先填 PLAN「开工前提」再定步骤，把返工挡在写代码之前；小任务每项一行即可，缺项或占位时 `task_state.py` 拒绝进入 execute：
++   - **验收对照**：把 criterion 和用户限制拆成逐条要求，每条对应步骤与验证；没有对应步骤的要求就是漏项。
++   - **关键前提**：列出错了就要改方案的事实，如接口字段与枚举值、第三方库行为、线上数据现状、调用方与执行顺序，每条写实测出处（任务基线上的 `文件:行`、命令输出或真实响应）。拿不出出处的先做最小实验，按结果定步骤；确实没有就写「无」和理由。
++   - **基线**：写 `<repo>@<commit>` 与落后远端的提交数。先 `git fetch` 源仓（只更新远端引用），再按 [worktree.md](../../taskflow/references/worktree.md) 的默认基线核对；源仓 checkout 与基线不同就按基线重看改点。非代码任务写「不适用」。
++   - **出错后果**：以「低」或「高」开头，写最坏影响谁、怎样止损。涉及资金 / 计费、批量写入、流量放大、权限安全的记「高」：转 [approve.md](approve.md)，方案按 [design.md](design.md) 写明放大诱因与代码级硬上限。
++   - **带入未决**：仍在未决表的 `U-n` 逐个写为何不阻塞本次实施；写不出就先解决，没有写「无」。
++2. 写当前最少的动作与对应验证；PLAN 只展开依赖就绪的 `U-n`，`F-n` 仅保留重估触发，毕业后再按当时证据细化。
++3. direct 任务用 PLAN checkbox 跟踪实施；选定 `execution: openspec` 后，详细设计与切片清单归 OpenSpec changes，`PLAN.md` 仅保留指向 driver 的一行指针、验证、开工前提与实施确认，不两头重复维护。
++4. 只读 explore / diagnose 可沿当前最小计划继续。存在 `design/` 或命中重大方案时，先按 `anti-lazy` 核对决策边界与目标差距，并按 [approve.md](approve.md) / [confirm-protocol.md](confirm-protocol.md) 落 `reviews/APPROVED.md`。首次 execute 前或实施方案实质变化后，按确认协议完成实施确认（human 展示范围、步骤、验证与回退等明确确认，goal 复述增量继续）。
++5. 把确认状态、依据和覆盖范围写进 PLAN「实施确认」：human 以用户明确确认记 confirmed（低风险任务已在首轮合并确认意图与最小计划时，同轮记 confirmed 并写明合并确认依据），goal 以简要复述已给出记 not-required。实施范围、步骤或验证策略实质变化后回 pending；实施中新增仓库 / 依赖、公共契约 / schema / 迁移 / 共享配置，或需要使用未提交改动，也回 pending 并重新确认。只更新 checkbox 或证据不改变状态。
++6. 每个实际执行的子任务首次 execute 前按自身 `confirm_mode`（默认继承父任务，可在 ROADMAP 覆写为 `human` HITL 或 `goal` AFK）确认自己的当前 PLAN；继承父意图或范围内 approve 不代替这一步。
++7. 涉及写删迁、共享配置或难逆动作，写备份 / 回滚并按确认协议停。
++8. 出现交付边界时转 decompose，不在 PLAN 再抄一份父子状态。
+ 
+ ## 产出
+-`PLAN.md`：当前步骤、验证策略、必要约束、产物指针和实施确认记录。
++`PLAN.md`：开工前提、当前步骤、验证策略、必要约束、产物指针和实施确认记录。
+ 
+ ## 完成门
+-每个当前步骤可执行、可验证，最后能走到 criterion；没有隐含扩大范围。存在 `design/` 产物时须已有 `reviews/APPROVED.md`（或父批准覆盖）；进入 execute 前，human 的当前实施内容必须为 confirmed，goal 已完成所需重大方案放行并简要复述；确认前不得进入 execute 或写代码。
++「开工前提」每项有实质内容，每个当前步骤可执行、可验证，最后能走到 criterion；没有隐含扩大范围。存在 `design/` 产物时须已有 `reviews/APPROVED.md`（或父批准覆盖）；进入 execute 前，human 的当前实施内容必须为 confirmed，goal 已完成所需重大方案放行并简要复述；确认前不得进入 execute 或写代码。
+ 
+ ## 退出与重入
+ 按 router 选下一 reference。新事实使步骤失效时只改未执行部分，已勾项保留证据；实施内容实质变化时重入本环节并重新确认。
+diff --git a/skills/taskrail/references/review.md b/skills/taskrail/references/review.md
+index e7070ae..c401601 100644
+--- a/skills/taskrail/references/review.md
++++ b/skills/taskrail/references/review.md
+@@ -7,7 +7,7 @@
+ 用户明确要求独立评审、已确认方案（PLAN / design / approve）写明评审项，或任务命中观感交付验收（见 [done.md](done.md)「观感验收」）。
+ 
+ ## 跳过条件
+-默认跳过。未显式要求独立评审且非观感交付的常规代码任务（含跨模块、公共契约或较大 diff），由 execute 阶段 diff 自检与 verify 验证直接闭环，不自动进入本环节。
++默认跳过。未显式要求独立评审且非观感交付的常规代码任务（含跨模块、公共契约或较大 diff），由 execute 阶段的提交前 diff 自检（[execution-discipline.md](../../taskflow/references/execution-discipline.md)）与 verify 验证直接闭环，不自动进入本环节。
+ 
+ ## 所需输入
+ criterion、当前提交号或 worktree diff、审与不审范围、相关 design / 契约与运行态证据（截图 / 测试输出）。
+diff --git a/skills/taskrail/references/router.md b/skills/taskrail/references/router.md
+index ced8ff7..c90f2b7 100644
+--- a/skills/taskrail/references/router.md
++++ b/skills/taskrail/references/router.md
+@@ -7,7 +7,7 @@
+ 1. 检查 `context/current.md` 的意图确认状态：缺失、pending 或 assumed 时回 [intent.md](intent.md)，human 由用户确认为 confirmed，goal 简要复述后记 not-required；子任务继承的 not-required 可直接通过。criterion 为空或不可检查，回 [intent.md](intent.md)；criterion 已填写不等于意图已确认。
+ 2. 代码任务没有当前最小计划，进 [plan.md](plan.md)。当前 reference 的输入与完成门仍成立才 continue；产物已满足且没有失效信号就 skip / exit。
+ 3. 从 `context/current.md` 选一个依赖就绪、最能解决当前最关键不确定性的 `U-n`，按下表选择对应 reference；一次只选一个。没有 `U-n` 时按当前事实选择。
+-4. 代码实施统一进 taskflow execute；PLAN 未满足完成门（含当前模式所需的实施确认）不得进入。实施后有证据才进 verify，最终 close。
++4. 代码实施统一进 taskflow execute；PLAN 未满足完成门（含「开工前提」与当前模式所需的实施确认）不得进入。实施后有证据才进 verify，最终 close。
+ 5. 把 enter / skip / exit / reopen 与一句理由追加到 history.md；不维护第二份完成百分比。
+ 
+ ## 信号与选择
+@@ -19,9 +19,9 @@
+ | bug / 性能 / flaky 原因未证明 | diagnose | 原因已有一手证据，或只是明确文案 / 配置错误 |
+ | 多个方案带来实质外部取舍，约束冲突 | grill | 没有会改变方案的关键未知或取舍 |
+ | 大型项目、公共 / 内部契约、数据、架构、迁移变化 | design | 完全沿用现有模式且无结构 / 架构 / 契约变化 |
+-| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、用户要求审批、难逆高风险或改判据） | approve | 小范围沿用既有架构的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
++| 命中 [approve.md](approve.md) 条件（大型 / 重大 / 架构 / 公共契约变更、用户要求审批、难逆高风险、PLAN「出错后果」为高或改判据） | approve | 小范围沿用既有架构、出错后果为低的可逆改动且用户未要求审批（停点与豁免见 [confirm-protocol.md](confirm-protocol.md)） |
+ | 多交付、多项目、需要增量反馈或一次难回归 | decompose | 一个连贯改动即可实施并验证 |
+-| 用户 / 方案明确要求独立评审，或命中观感交付验收 | review | 默认跳过；常规代码改动由 execute 自检与 verify 闭环，不自动触发 code review 或 `way2cr` |
++| 用户 / 方案明确要求独立评审，或命中观感交付验收 | review | 默认跳过；常规代码改动由 execute 的提交前 diff 自检与 verify 闭环，不自动触发 code review 或 `way2cr` |
+ | 全部实现产物就绪 | verify | 无；代码任务不得跳过验证 |
+ | 验证全过 | close | 无；done 与归档必须经过 close |
+ 
+diff --git a/skills/taskrail/references/templates.md b/skills/taskrail/references/templates.md
+index ceb7ba0..260b1cd 100644
+--- a/skills/taskrail/references/templates.md
++++ b/skills/taskrail/references/templates.md
+@@ -48,6 +48,13 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
+ ```markdown
+ # 当前计划
+ 
++## 开工前提
++- 验收对照：<criterion 每条要求 → 步骤与验证>
++- 关键前提：<错了就要改方案的事实 → 实测出处；没有写「无」和理由>
++- 基线：<repo@commit，落后远端 N 个提交；非代码任务写「不适用」>
++- 出错后果：<以「低」或「高」开头：最坏影响与止损办法>
++- 带入未决：<U-n：为何不阻塞；没有写「无」>
++
+ ## 当前步骤
+ - [ ] <动作> — 验证：<命令或检查>
+ 
+@@ -63,7 +70,7 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
+ - 范围：<覆盖的当前实施步骤与验证策略>
+ ```
+ 
+-human 进入 execute 前必须为 confirmed，goal 记 not-required。实施范围、步骤或验证策略实质变化后回 pending；只更新 checkbox 或证据不改变状态。direct 的 PLAN checkbox 是实施进度；OpenSpec 实施进度只在 change checkbox。父子结构只写 ROADMAP，不在这里复制状态。
++「开工前提」写法见 [plan.md](plan.md)。human 进入 execute 前必须为 confirmed，goal 记 not-required。实施范围、步骤或验证策略实质变化后回 pending（非空 criterion 被修改或任务重开时由脚本重置）；只更新 checkbox 或证据不改变状态。direct 的 PLAN checkbox 是实施进度；OpenSpec 实施进度只在 change checkbox。父子结构只写 ROADMAP，不在这里复制状态。
+ 
+ ## ROADMAP.md
+ 
+diff --git a/skills/taskrail/references/verify.md b/skills/taskrail/references/verify.md
+index 1b2c88d..f7dbaf2 100644
+--- a/skills/taskrail/references/verify.md
++++ b/skills/taskrail/references/verify.md
+@@ -13,11 +13,12 @@
+ criterion、PLAN / driver 验证记录、交付标准、当前 worktree、子任务 SUMMARY（若为父任务）。
+ 
+ ## 执行方法
+-1. 在对应 worktree 跑 focused tests，再跑受影响的静态检查与回归（涉及共享状态或并发路径时对受影响包加跑竞态检测如 `go test -race`，核心链路优先调用真实本地引擎而非手工拼装 mock）；命令和结果写证据文件，摘要有路径。
+-2. 对照 criterion、用户“不做”和交付标准逐项核对，并按 `anti-lazy` 过交付闸门（逐条对账无静默漏项、按原始场景实跑验证而非静态替代、核对 diff 与同类点无半成品、阻塞缺口必补齐）；代码变化后旧证据失效。
+-3. 父任务必须执行 ROADMAP 集成项和跨仓主流程，再验总判据；不能只汇总子任务结论。
+-4. reviewer Blocker / Major 修复后重验；需要接受未修复项时，human 按确认协议由用户明确接受并记录 accepted-recorded，goal 不放行，执行者不能自行接受。缺证据不能标通过；验证不足或缩小交付按确认协议重新放行。
+-5. Web UI、性能、安全等按命中的质量包补证据。
++1. 先核对基线：重跑 `prepare_worktree.py ... --fetch --json`，`remote_behind` 大于 0 时查远端新提交是否碰到同一文件、契约，或迁移编号、端口、枚举值等易撞资源；有交集就在任务分支合入最新基线再验证，没有就记下落后数。无远端时跳过。
++2. 在对应 worktree 跑 focused tests，再跑受影响的静态检查与回归（涉及共享状态或并发路径时对受影响包加跑竞态检测如 `go test -race`，核心链路优先调用真实本地引擎而非手工拼装 mock）；命令和结果写证据文件，摘要有路径。
++3. 按 PLAN「验收对照」逐条核对 criterion、用户“不做”和交付标准，并按 `anti-lazy` 过交付闸门（逐条对账无静默漏项、按原始场景实跑验证而非静态替代、核对 diff 与同类点无半成品、阻塞缺口必补齐）；代码变化后旧证据失效。
++4. 父任务必须执行 ROADMAP 集成项和跨仓主流程，再验总判据；不能只汇总子任务结论。
++5. reviewer Blocker / Major 修复后重验；需要接受未修复项时，human 按确认协议由用户明确接受并记录 accepted-recorded，goal 不放行，执行者不能自行接受。缺证据不能标通过；验证不足或缩小交付按确认协议重新放行。
++6. Web UI 与其他交付类别按命中的质量包补证据；「出错后果」为高的，实跑一次硬上限与止损办法并留证据。
+ 
+ ## 产出
+ 当前任务的验证记录与证据指针；direct 写 PLAN / evidence，OpenSpec 写 driver proposal 验证记录。
+diff --git a/skills/taskrail/scripts/task_state.py b/skills/taskrail/scripts/task_state.py
+index 535b50f..0fd899d 100644
+--- a/skills/taskrail/scripts/task_state.py
++++ b/skills/taskrail/scripts/task_state.py
+@@ -39,6 +39,17 @@ REF_ALIASES = {"intake": "intent"}
+ PLACEHOLDER_SUMMARIES = {"todo", "tbd", "待补充", "待填写", "待补"}
+ EXECUTIONS = {"direct", "openspec"}
+ CONFIRM_MODES = {"human", "goal"}
++PLACEHOLDER_STEPS = ("明确当前最小实施与验证步骤", "<动作>")
++PREFLIGHT_FIELDS = ("验收对照", "关键前提", "基线", "出错后果")
++CARRIED_FIELD = "带入未决"
++PREFLIGHT_LABEL = re.compile(
++    rf"^\s*[-*]?\s*\**({'|'.join((*PREFLIGHT_FIELDS, CARRIED_FIELD))})\**\s*(?:[（(][^）)\n]*[）)])?\s*[:：]\**", re.M
++)
++UNFILLED = re.compile(r"^(?:待(?:填写|补充?|确认|明确|定)|todo\b|tbd\b|<[^>]*>$)|待填写", re.I)
++UNPROVEN = re.compile(r"(?<!无)(?<!没有)[待未](?:核实|验证|实测)")
++# 与 taskflow/scripts/check_handoff.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
++VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
+ 
+ 
+ class StateError(Exception):
+@@ -205,6 +216,12 @@ def init_task(workspace: Path, task_id: str, title: str, criterion: str, parent:
+             f"# 计划：{title}\n\n"
+             "## 当前步骤\n"
+             "- [ ] 明确当前最小实施与验证步骤。\n\n"
++            "## 开工前提\n"
++            "- 验收对照：待填写\n"
++            "- 关键前提：待填写\n"
++            "- 基线：待填写\n"
++            "- 出错后果：待填写\n"
++            "- 带入未决：无\n\n"
+             "## 实施确认\n"
+             "- 状态：pending\n"
+             "- 依据：待确认\n"
+@@ -217,12 +234,15 @@ def init_task(workspace: Path, task_id: str, title: str, criterion: str, parent:
+     return task_md
+ 
+ 
+-def update_task(workspace: Path, value: str, changes: dict[str, str], next_action: str | None) -> Path:
++def update_task(workspace: Path, value: str, changes: dict[str, str], next_action: str | None) -> tuple[Path, list[str]]:
++    """Return TASK.md and the documents whose confirmation was reset by this update."""
+     task_md = task_dir(workspace, value) / "TASK.md"
+     if not task_md.is_file():
+         raise StateError(f"task does not exist: {task_md}")
+     with state_lock(workspace):
+         meta, text = parse_task(task_md)
++        old_criterion = "" if meta.get("criterion", "") in {"null", "None"} else meta.get("criterion", "").strip()
++        was_closed = meta.get("status") in {"done", "archived"}
+         normalized_changes = dict(changes)
+         for key, item in list(normalized_changes.items()):
+             if key == "status" and item not in STATUSES:
+@@ -245,21 +265,20 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
+                     raise StateError(f"driver must be one of {sorted(allowed_drivers)!r} or null")
+             meta[key] = item
+         target_ref = normalized_changes.get("current_ref")
++        stale_reason = None
++        if old_criterion and meta.get("criterion", "").strip() != old_criterion:
++            stale_reason = "criterion 已变更"
++        elif was_closed and meta.get("status") == "active" and target_ref != "close":  # close 是 reconcile 修复误标的 done
++            stale_reason = "任务已重开"
+         if target_ref in {"plan", "execute"}:
+-            intent_state = intent_confirm_state(task_md.parent)
+-            if intent_state not in {"confirmed", "not-required"}:
++            if stale_reason and (target_ref == "execute" or is_root(meta)):
+                 raise StateError(
+-                    f"{target_ref} requires context/current.md 意图确认状态 to be confirmed or not-required, got {intent_state!r}"
++                    f"{stale_reason}: apply this change without --current-ref {target_ref} (criterion or status first), "
++                    "confirm the intent and plan again, then switch"
+                 )
++            check_intent_gate(task_md.parent, meta, target_ref)
+         if target_ref == "execute":
+-            criterion_value = meta.get("criterion", "").strip()
+-            if not criterion_value or criterion_value.lower() in {"null", "none"}:
+-                raise StateError("execute requires a non-empty criterion")
+-            if has_design_docs(task_md.parent) and not has_approval(task_md.parent, workspace, meta.get("parent")):
+-                raise StateError("execute requires non-empty reviews/APPROVED.md when design docs exist")
+-            plan_state = plan_confirm_state(task_md.parent)
+-            if plan_state not in {"confirmed", "not-required"}:
+-                raise StateError(f"execute requires PLAN.md 实施确认 to be confirmed or not-required, got {plan_state!r}")
++            check_execute_gate(task_md.parent, workspace, meta)
+         if normalized_changes.get("status") == "done":
+             if not has_valid_summary(task_md.parent):
+                 raise StateError("done requires non-empty SUMMARY.md with verification and knowledge closure")
+@@ -278,9 +297,57 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
+             body, count = re.subn(r"^## 下一动作\n.*?(?=^## |\Z)", section, body, flags=re.S | re.M)
+             if not count:
+                 body = body.rstrip() + "\n\n" + section
++        reset = reset_confirmations(task_md.parent, meta, stale_reason) if stale_reason else []
+         atomic_write(task_md, render(meta, body))
+         rebuild_index(workspace)
+-    return task_md
++    return task_md, reset
++
++
++def is_root(meta: dict[str, str]) -> bool:
++    return meta.get("parent", "null") in {"", "null", "None"}
++
++
++def accepted_confirmations(meta: dict[str, str], *, inherited: bool = False) -> set[str]:
++    """human 必须由用户确认；goal 与继承父意图的子任务可记 not-required。"""
++    if inherited or meta.get("confirm_mode", "human") == "goal":
++        return {"confirmed", "not-required"}
++    return {"confirmed"}
++
++
++def check_intent_gate(task_root: Path, meta: dict[str, str], target_ref: str) -> None:
++    state = intent_confirm_state(task_root)
++    accepted = accepted_confirmations(meta, inherited=not is_root(meta))
++    if state not in accepted:
++        raise StateError(
++            f"{target_ref} requires context/current.md 意图确认状态 to be {' or '.join(sorted(accepted))} "
++            f"(confirm_mode {meta.get('confirm_mode', 'human')}), got {state!r}"
++        )
++
++
++def check_execute_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -> None:
++    if meta.get("status") != "active":
++        raise StateError(f"execute requires status active, got {meta.get('status')!r}")
++    if meta.get("criterion", "").strip().lower() in {"", "null", "none"}:
++        raise StateError("execute requires a non-empty criterion")
++    parent = None if is_root(meta) else meta["parent"]
++    if has_design_docs(task_root) and not has_approval(task_root, workspace, parent):
++        raise StateError("execute requires an approving reviews/APPROVED.md when design docs exist")
++    if parent:
++        parent_root = workspace / "tasks" / "ongoing" / parent
++        if has_design_docs(parent_root) and not has_approval(parent_root, workspace, None):
++            raise StateError("execute requires an approving 父任务 reviews/APPROVED.md because the parent has design docs")
++    plan_state = plan_confirm_state(task_root)
++    accepted = accepted_confirmations(meta)
++    if plan_state not in accepted:
++        raise StateError(
++            f"execute requires PLAN.md 实施确认 to be {' or '.join(sorted(accepted))} "
++            f"(confirm_mode {meta.get('confirm_mode', 'human')}), got {plan_state!r}"
++        )
++    problems = preflight_problems(task_root)
++    if preflight_fields(task_root).get("出错后果", "").startswith("高") and not has_approval_file(task_root, workspace, parent):
++        problems.append("出错后果为高，须先经 approve 落 reviews/APPROVED.md（not-required 不适用）")
++    if problems:
++        raise StateError("execute requires a complete PLAN.md 开工前提: " + "；".join(problems))
+ 
+ 
+ def claim_task(workspace: Path, value: str, owner: str) -> Path:
+@@ -386,14 +453,32 @@ def approval_not_required(task_root: Path) -> bool:
+     return False
+ 
+ 
+-def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
+-    if approval_not_required(task_root):
+-        return True
+-    candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
++def approval_granted(text: str) -> bool:
++    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
++    lines = [line.strip() for line in text.splitlines() if line.strip()]
++    if not lines:
++        return False
++    label = VERDICT_LABEL.search(text)
++    if label:
++        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
++    else:
++        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
++    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
++
++
++def has_approval_file(task_root: Path, workspace: Path, parent: str | None) -> bool:
++    roots = [task_root]
+     if parent and parent not in {"", "null", "None"}:
+-        parent_root = workspace / "tasks" / "ongoing" / parent
+-        candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
+-    return any(path.is_file() and bool(path.read_text(encoding="utf-8").strip()) for path in candidates)
++        roots.append(workspace / "tasks" / "ongoing" / parent)
++    for path in (root / folder / "APPROVED.md" for root in roots for folder in ("reviews", "approve")):
++        text = path.read_text(encoding="utf-8") if path.is_file() else ""
++        if text.strip():
++            return approval_granted(text)
++    return False
++
++
++def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
++    return approval_not_required(task_root) or has_approval_file(task_root, workspace, parent)
+ 
+ 
+ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -> Path:
+@@ -409,15 +494,16 @@ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -
+         raise StateError(f"invalid archive date: {day}")
+     with state_lock(workspace):
+         meta, text = parse_task(task_md)
+-        if not has_valid_summary(src_dir):
+-            raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
+-        children = child_tasks(task_md)
+-        if any(parse_task(path)[0].get("status") != "done" for path in children):
+-            raise StateError("archive requires every child task to be done")
++        abandoned = meta.get("status") == "archived"
++        if not abandoned:
++            if not has_valid_summary(src_dir):
++                raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
++            if any(parse_task(path)[0].get("status") != "done" for path in child_tasks(task_md)):
++                raise StateError("archive requires every child task to be done")
+         dst_dir = workspace / "tasks" / "archive" / day / slug
+         if dst_dir.exists():
+             raise StateError(f"archive destination already exists: {dst_dir}")
+-        meta["status"] = "done"
++        meta["status"] = "archived" if abandoned else "done"
+         meta["archived"] = day
+         meta["updated"] = day
+         body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
+@@ -428,7 +514,7 @@ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -
+     return dst_dir / "TASK.md"
+ 
+ 
+-def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | None = None) -> Path:
++def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | None = None) -> tuple[Path, list[str]]:
+     _, parent, slug = split_task_path(value)
+     if parent is not None:
+         raise StateError("reopen operates on archived top-level task trees")
+@@ -450,17 +536,18 @@ def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | No
+         meta, text = parse_task(task_md)
+         today = date.today().isoformat()
+         meta["status"] = "active"
+-        meta["current_ref"] = "plan"
++        meta["current_ref"] = "intent"
+         meta["reopened"] = today
+         meta["reopen_reason"] = reason.strip()
+         meta.pop("archived", None)
+         meta["updated"] = today
+         body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
++        reset = reset_confirmations(src_dir, meta, "任务已重开")
+         atomic_write(task_md, render(meta, body))
+         dst_dir.parent.mkdir(parents=True, exist_ok=True)
+         shutil.move(str(src_dir), str(dst_dir))
+         rebuild_index(workspace)
+-    return dst_dir / "TASK.md"
++    return dst_dir / "TASK.md", reset
+ 
+ 
+ def has_valid_summary(task_root: Path) -> bool:
+@@ -500,6 +587,73 @@ def plan_confirm_state(task_root: Path) -> str:
+     return status.group(1).strip() if status else "pending"
+ 
+ 
++def reset_confirmations(task_root: Path, meta: dict[str, str], reason: str) -> list[str]:
++    """把已有确认改回 pending；子任务的意图继承自父任务，只重置它的 PLAN。"""
++    targets = [("PLAN.md", "实施确认", "状态")]
++    if is_root(meta):
++        targets.insert(0, ("context/current.md", "意图", "确认状态"))
++    reset: list[str] = []
++    for name, title, label in targets:
++        path = task_root / name
++        if not path.is_file():
++            continue
++        text = path.read_text(encoding="utf-8")
++        section = re.search(rf"^##\s+{title}\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
++        if not section:
++            continue
++        body, count = re.subn(
++            rf"^(\s*[-*]?\s*{label}\s*[:：]\s*)(?!pending)\S.*$", rf"\g<1>pending（{reason}，须重新确认）", section.group(1), count=1, flags=re.M
++        )
++        if count:
++            atomic_write(path, text[:section.start(1)] + body + text[section.end(1):])
++            reset.append(name)
++    return reset
++
++
++def preflight_fields(task_root: Path) -> dict[str, str]:
++    plan_md = task_root / "PLAN.md"
++    text = plan_md.read_text(encoding="utf-8") if plan_md.is_file() else ""
++    section = re.search(r"^##\s+开工前提\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
++    if not section:
++        return {}
++    body = section.group(1)
++    labels = list(PREFLIGHT_LABEL.finditer(body))
++    ends = [item.start() for item in labels[1:]] + [len(body)]
++    return {item.group(1): body[item.end():end].strip().lstrip("-* ") for item, end in zip(labels, ends)}
++
++
++def open_questions(task_root: Path) -> list[str]:
++    current_md = task_root / "context" / "current.md"
++    text = current_md.read_text(encoding="utf-8") if current_md.is_file() else ""
++    section = re.search(r"^##\s+未决问题\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
++    return re.findall(r"^\s*[|*-]\s*\**(U-\d+)\b", section.group(1), re.M) if section else []
++
++
++def carried_with_reason(carried: str, question: str) -> bool:
++    match = re.search(rf"\b{question}\b(.*?)(?=\bU-\d+\b|\Z)", carried, re.S)
++    return bool(match and re.search(r"\w{2,}", match.group(1)))
++
++
++def preflight_problems(task_root: Path) -> list[str]:
++    plan_text = (task_root / "PLAN.md").read_text(encoding="utf-8")
++    fields = preflight_fields(task_root)
++    problems: list[str] = []
++    if any(step in plan_text for step in PLACEHOLDER_STEPS):
++        problems.append("仍有占位步骤，写明实际动作与验证")
++    missing = [name for name in PREFLIGHT_FIELDS if not fields.get(name) or UNFILLED.search(fields[name])]
++    if missing:
++        problems.append(f"缺 {'、'.join(missing)}（写法见 references/plan.md）")
++    if UNPROVEN.search(fields.get("关键前提", "")):
++        problems.append("关键前提含未核实项，先做最小实验并写出处")
++    consequence = fields.get("出错后果", "")
++    if "出错后果" not in missing and not consequence.startswith(("低", "高")):
++        problems.append("出错后果须以「低」或「高」开头")
++    unresolved = [item for item in open_questions(task_root) if not carried_with_reason(fields.get(CARRIED_FIELD, ""), item)]
++    if unresolved:
++        problems.append(f"未决问题 {'、'.join(unresolved)} 须先解决并移出，或在「{CARRIED_FIELD}」写明为何不阻塞")
++    return problems
++
++
+ def child_tasks(path: Path) -> list[Path]:
+     root = path.parent / "subtasks"
+     return sorted(root.glob("*/TASK.md")) if root.is_dir() else []
+@@ -749,7 +903,8 @@ def main(argv: list[str] | None = None) -> int:
+         elif args.command == "update":
+             keys = ("status", "current-ref", "confirm-mode", "execution", "driver", "criterion")
+             changes = {key.replace("-", "_"): value for key in keys if (value := getattr(args, key.replace("-", "_"))) is not None}
+-            result = {"ok": True, "task": str(update_task(workspace, args.task_path, changes, args.next))}
++            updated, reset = update_task(workspace, args.task_path, changes, args.next)
++            result = {"ok": True, "task": str(updated), "confirmations_reset": reset}
+         elif args.command == "claim":
+             claimed = claim_task(workspace, args.task_path, args.owner)
+             result = {"ok": True, "task": str(claimed), "claimed_by": args.owner}
+@@ -760,8 +915,8 @@ def main(argv: list[str] | None = None) -> int:
+             archived_md = archive_task(workspace, args.task_path, args.date)
+             result = {"ok": True, "task": str(archived_md)}
+         elif args.command == "reopen":
+-            reopened_md = reopen_task(workspace, args.task_path, args.reason, args.archive_date)
+-            result = {"ok": True, "task": str(reopened_md)}
++            reopened_md, reset = reopen_task(workspace, args.task_path, args.reason, args.archive_date)
++            result = {"ok": True, "task": str(reopened_md), "confirmations_reset": reset}
+         elif args.command == "rebuild-index":
+             with state_lock(workspace):
+                 result = {"ok": True, "index": str(rebuild_index(workspace))}
+diff --git a/skills/taskrail/tests/test_task_state.py b/skills/taskrail/tests/test_task_state.py
+index 568bca1..5f2ec43 100644
+--- a/skills/taskrail/tests/test_task_state.py
++++ b/skills/taskrail/tests/test_task_state.py
+@@ -8,6 +8,13 @@ import tempfile
+ import unittest
+ 
+ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "task_state.py"
++PREFLIGHT = """## 开工前提
++- 验收对照：接口返回 200 → 步骤 1，跑 focused tests
++- 关键前提：无，只改本仓内部函数
++- 基线：app@1a2b3c4，不落后远端
++- 出错后果：低，git 还原即可
++- 带入未决：无
++"""
+ 
+ 
+ class TaskStateTest(unittest.TestCase):
+@@ -268,7 +275,7 @@ class TaskStateTest(unittest.TestCase):
+ 
+     def confirm_plan(self, task_root: Path, status: str = "confirmed") -> None:
+         (task_root / "PLAN.md").write_text(
+-            f"# plan\n\n## 实施确认\n- 状态：{status}\n", encoding="utf-8"
++            f"# plan\n\n{PREFLIGHT}\n## 实施确认\n- 状态：{status}\n", encoding="utf-8"
+         )
+ 
+     def test_execute_blocks_when_design_lacks_approval_or_plan_pending(self) -> None:
+@@ -379,7 +386,7 @@ class TaskStateTest(unittest.TestCase):
+         root2 = self.workspace / "tasks" / "ongoing" / "light-design"
+         self.confirm_intent(root2)
+         (root2 / "PLAN.md").write_text(
+-            "# plan\n\n## 实施确认\n- 状态：confirmed\n- 批准：not-required: 局部内部可逆调整\n",
++            f"# plan\n\n{PREFLIGHT}\n## 实施确认\n- 状态：confirmed\n- 批准：not-required: 局部内部可逆调整\n",
+             encoding="utf-8",
+         )
+         (root2 / "design").mkdir()
+@@ -468,11 +475,212 @@ class TaskStateTest(unittest.TestCase):
+             encoding="utf-8",
+         )
+         (root / "PLAN.md").write_text(
+-            "# plan\n\n## 实施确认\n- 状态：confirmed（2026-12-11 用户批准）\n",
++            f"# plan\n\n{PREFLIGHT}\n## 实施确认\n- 状态：confirmed（2026-12-11 用户批准）\n",
+             encoding="utf-8",
+         )
+         res = self.run_state("update", str(self.workspace), "cjk-note", "--current-ref", "execute")
+         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+ 
++    def ready_root(self, task: str, mode: str = "human") -> Path:
++        created = self.run_state(
++            "init", str(self.workspace), task, "--title", task, "--criterion", "verified outcome", "--confirm-mode", mode,
++        )
++        self.assertEqual(created.returncode, 0, created.stdout)
++        root = self.workspace / "tasks" / "ongoing" / task
++        self.confirm_intent(root)
++        self.confirm_plan(root)
++        return root
++
++    def execute(self, task: str, *extra: str) -> subprocess.CompletedProcess:
++        return self.run_state("update", str(self.workspace), task, *extra, "--current-ref", "execute")
++
++    def assert_blocked(self, result: subprocess.CompletedProcess, *needles: str) -> None:
++        self.assertEqual(result.returncode, 1, result.stdout)
++        for needle in needles:
++            self.assertIn(needle, json.loads(result.stdout)["error"])
++
++    def test_init_plan_only_flipped_to_confirmed_cannot_execute(self) -> None:
++        self.init("flip")
++        root = self.workspace / "tasks" / "ongoing" / "flip"
++        self.confirm_intent(root)
++        plan = root / "PLAN.md"
++        self.assertIn("## 开工前提", plan.read_text(encoding="utf-8"))
++        plan.write_text(plan.read_text(encoding="utf-8").replace("状态：pending", "状态：confirmed"), encoding="utf-8")
++        self.assert_blocked(self.execute("flip"), "占位步骤", "验收对照", "关键前提", "基线", "出错后果")
++        self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
++
++    def test_execute_lists_missing_preflight_fields(self) -> None:
++        root = self.ready_root("fields")
++        plan = root / "PLAN.md"
++        full = plan.read_text(encoding="utf-8")
++        plan.write_text(full.replace(PREFLIGHT, ""), encoding="utf-8")
++        self.assert_blocked(self.execute("fields"), "开工前提", "基线")
++        cases = {
++            "- 基线：app@1a2b3c4，不落后远端\n": ("", "基线"),
++            "接口返回 200 → 步骤 1，跑 focused tests": ("TBD", "验收对照"),
++            "低，git 还原即可": ("可能有影响", "出错后果"),
++            "无，只改本仓内部函数": ("status 取值为 1/2，未核实", "关键前提"),
++        }
++        for old, (new, field) in cases.items():
++            with self.subTest(field=field):
++                plan.write_text(full.replace(old, new), encoding="utf-8")
++                self.assert_blocked(self.execute("fields"), field)
++        plan.write_text(full, encoding="utf-8")
++        allowed = self.execute("fields")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_preflight_fields_accept_nested_items(self) -> None:
++        root = self.ready_root("nested")
++        plan = root / "PLAN.md"
++        plan.write_text(plan.read_text(encoding="utf-8").replace(
++            "- 关键前提：无，只改本仓内部函数",
++            "- **关键前提**：\n  - status 取值 1/2：`curl` 真实响应，见 evidence/api.txt\n  - 无未核实项",
++        ), encoding="utf-8")
++        allowed = self.execute("nested")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_open_question_blocks_execute_unless_carried_with_reason(self) -> None:
++        root = self.ready_root("open-question")
++        context = root / "context" / "current.md"
++        context.write_text(
++            context.read_text(encoding="utf-8")
++            + "\n## 未决问题\n| ID | 问题 | 解决形式 | 依赖 |\n|---|---|---|---|\n"
++            "| U-1 | 上游是否重试 | 有出处的事实 | 无 |\n| U-12 | 文案用哪句 | D-n 决定 | 无 |\n"
++            "\n## 当前结论\nU-3 已解决\n",
++            encoding="utf-8",
++        )
++        blocked = self.execute("open-question")
++        self.assert_blocked(blocked, "U-1", "U-12", "带入未决")
++        self.assertNotIn("U-3", blocked.stdout)
++        plan = root / "PLAN.md"
++        full = plan.read_text(encoding="utf-8")
++        plan.write_text(full.replace("带入未决：无", "带入未决：U-12：文案可后补，不影响接口"), encoding="utf-8")
++        partly = self.execute("open-question")
++        self.assert_blocked(partly, "U-1")
++        self.assertNotIn("U-12", partly.stdout)
++        plan.write_text(full.replace("带入未决：无", "带入未决：U-1、U-12"), encoding="utf-8")
++        self.assert_blocked(self.execute("open-question"), "U-12")
++        plan.write_text(
++            full.replace("带入未决：无", "带入未决：\n  - U-1：先按不重试实现，重试只影响日志\n  - U-12：文案可后补"),
++            encoding="utf-8",
++        )
++        allowed = self.execute("open-question")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_rejected_or_pending_approval_does_not_pass(self) -> None:
++        root = self.ready_root("rejected")
++        (root / "design").mkdir()
++        (root / "design" / "arch.md").write_text("# arch\n", encoding="utf-8")
++        (root / "reviews").mkdir()
++        approved = root / "reviews" / "APPROVED.md"
++        for text in (
++            "驳回,不同意\n", "# 批准\n\n- 结论：未批准，等用户回复\n", "## 结论\n\n待批准\n",
++            "## 结论与依据\n\n驳回\n", "- **审批结论**：rejected\n", "# 方案被驳回\n", "- 日期：2026-12-01\n- 状态：pending\n",
++        ):
++            with self.subTest(text=text):
++                approved.write_text(text, encoding="utf-8")
++                self.assert_blocked(self.execute("rejected"), "APPROVED.md")
++        approved.write_text("# 批准\n\n- 结论：已批准，备选方案 B 驳回\n", encoding="utf-8")
++        allowed = self.execute("rejected")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_high_consequence_requires_real_approval(self) -> None:
++        root = self.ready_root("money")
++        plan = root / "PLAN.md"
++        plan.write_text(
++            plan.read_text(encoding="utf-8").replace("低，git 还原即可", "高：批量改写计费记录")
++            + "- 批准：not-required: 内部改动\n",
++            encoding="utf-8",
++        )
++        self.assert_blocked(self.execute("money"), "出错后果", "APPROVED.md")
++        (root / "reviews").mkdir()
++        (root / "reviews" / "APPROVED.md").write_text("- 结论：已批准\n", encoding="utf-8")
++        allowed = self.execute("money")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_criterion_change_invalidates_old_confirmations(self) -> None:
++        root = self.ready_root("shift")
++        self.assert_blocked(self.execute("shift", "--criterion", "another outcome"), "criterion")
++        self.assertIn('criterion: "verified outcome"', (root / "TASK.md").read_text(encoding="utf-8"))
++        same = self.execute("shift", "--criterion", "verified outcome")
++        self.assertEqual(same.returncode, 0, same.stdout)
++        self.assertEqual(json.loads(same.stdout)["confirmations_reset"], [])
++        changed = self.run_state("update", str(self.workspace), "shift", "--criterion", "another outcome")
++        self.assertEqual(changed.returncode, 0, changed.stdout)
++        self.assertEqual(json.loads(changed.stdout)["confirmations_reset"], ["context/current.md", "PLAN.md"])
++        self.assertIn("确认状态：pending", (root / "context" / "current.md").read_text(encoding="utf-8"))
++        self.assertIn("状态：pending", (root / "PLAN.md").read_text(encoding="utf-8"))
++        self.assert_blocked(self.execute("shift"), "意图确认状态")
++
++    def test_human_mode_does_not_accept_not_required(self) -> None:
++        root = self.ready_root("human-skip")
++        self.confirm_plan(root, "not-required")
++        self.assert_blocked(self.execute("human-skip"), "实施确认", "human")
++        self.confirm_plan(root)
++        self.confirm_intent(root, "not-required")
++        self.assert_blocked(self.execute("human-skip"), "意图确认状态", "human")
++        goal = self.ready_root("goal-skip", "goal")
++        self.confirm_plan(goal, "not-required")
++        self.confirm_intent(goal, "not-required")
++        allowed = self.execute("goal-skip")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_child_execute_requires_active_status_and_approved_parent_design(self) -> None:
++        parent = self.ready_root("tree")
++        self.init("child", "tree")
++        child_path = "tree/subtasks/child"
++        self.confirm_plan(parent / "subtasks" / "child")
++        self.assert_blocked(self.execute(child_path), "active")
++        (parent / "design").mkdir()
++        (parent / "design" / "contract.md").write_text("# contract\n", encoding="utf-8")
++        self.assert_blocked(self.execute(child_path, "--status", "active"), "父任务", "APPROVED.md")
++        (parent / "reviews").mkdir()
++        (parent / "reviews" / "APPROVED.md").write_text("- 结论：approved\n", encoding="utf-8")
++        allowed = self.execute(child_path, "--status", "active")
++        self.assertEqual(allowed.returncode, 0, allowed.stdout)
++
++    def test_abandoned_task_stays_archived(self) -> None:
++        self.init("dropped")
++        self.init("child", "dropped")
++        marked = self.run_state("update", str(self.workspace), "dropped", "--status", "archived")
++        self.assertEqual(marked.returncode, 0, marked.stdout)
++        arch = self.run_state("archive", str(self.workspace), "dropped", "--date", "2026-12-20")
++        self.assertEqual(arch.returncode, 0, arch.stdout)
++        text = (self.workspace / "tasks/archive/2026-12-20/dropped/TASK.md").read_text(encoding="utf-8")
++        self.assertIn("status: archived", text)
++
++    def test_reopen_invalidates_old_confirmations(self) -> None:
++        root = self.ready_root("again")
++        (root / "SUMMARY.md").write_text("# 交付总结\n- 测试全过\n", encoding="utf-8")
++        self.assertEqual(self.run_state("archive", str(self.workspace), "again").returncode, 0)
++        reopened = self.run_state("reopen", str(self.workspace), "again", "--reason", "边界回归")
++        self.assertEqual(reopened.returncode, 0, reopened.stdout)
++        self.assertEqual(json.loads(reopened.stdout)["confirmations_reset"], ["context/current.md", "PLAN.md"])
++        self.assertIn("current_ref: intent", (root / "TASK.md").read_text(encoding="utf-8"))
++        self.assert_blocked(self.execute("again"), "意图确认状态")
++
++    def test_reactivated_child_needs_a_fresh_plan_confirmation(self) -> None:
++        parent = self.ready_root("family")
++        self.init("child", "family")
++        child, child_path = parent / "subtasks" / "child", "family/subtasks/child"
++        self.confirm_plan(child)
++        (child / "SUMMARY.md").write_text("- 测试全过\n", encoding="utf-8")
++        self.assertEqual(self.run_state("update", str(self.workspace), child_path, "--status", "done").returncode, 0)
++        self.assert_blocked(self.execute(child_path, "--status", "active"), "confirm")
++        revived = self.run_state("update", str(self.workspace), child_path, "--status", "active", "--current-ref", "plan")
++        self.assertEqual(json.loads(revived.stdout)["confirmations_reset"], ["PLAN.md"])
++        self.assert_blocked(self.execute(child_path), "实施确认")
++        self.confirm_plan(child)
++        self.assertEqual(self.execute(child_path).returncode, 0)
++
++    def test_task_already_in_execute_can_still_be_updated_and_resumed(self) -> None:
++        root = self.ready_root("legacy")
++        self.assertEqual(self.execute("legacy").returncode, 0)
++        (root / "PLAN.md").write_text("# plan\n\n## 实施确认\n- 状态：confirmed\n", encoding="utf-8")
++        self.assertEqual(self.run_state("reconcile", str(self.workspace), "legacy").returncode, 0)
++        updated = self.run_state("update", str(self.workspace), "legacy", "--next", "继续步骤 2")
++        self.assertEqual(updated.returncode, 0, updated.stdout)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/skills/taskrail/tests/test_preflight_contract.py b/skills/taskrail/tests/test_preflight_contract.py
+new file mode 100644
+index 0000000..9d3660b
+--- /dev/null
++++ b/skills/taskrail/tests/test_preflight_contract.py
+@@ -0,0 +1,79 @@
++"""开工前提、批准顺序、子任务收口与契约先行的正文约束。"""
++from __future__ import annotations
++
++from pathlib import Path
++import re
++import sys
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++REF = ROOT / "references"
++sys.path.insert(0, str(ROOT / "scripts"))
++import task_state  # noqa: E402
++
++
++def read(name: str) -> str:
++    return (REF / name).read_text(encoding="utf-8")
++
++
++class PreflightContractTest(unittest.TestCase):
++    def test_plan_and_template_name_the_same_fields_as_the_gate(self) -> None:
++        section = read("templates.md").split("## 开工前提\n", 1)[1].split("\n## ", 1)[0]
++        for field in (*task_state.PREFLIGHT_FIELDS, task_state.CARRIED_FIELD):
++            self.assertIn(f"**{field}**", read("plan.md"))
++            self.assertIn(f"- {field}：<", section)
++
++    def test_unproven_premises_need_an_experiment_before_steps(self) -> None:
++        plan = read("plan.md")
++        for needle in ("实测出处", "先做最小实验", "落后远端的提交数", "代码级硬上限", "资金 / 计费", "批量写入", "流量放大"):
++            self.assertIn(needle, plan)
++
++    def test_low_risk_merge_excludes_high_consequence(self) -> None:
++        rule = next(line for line in read("confirm-protocol.md").splitlines() if "低风险任务合并为一次" in line)
++        self.assertIn("「出错后果」为低", rule)
++        for name in ("approve.md", "router.md"):
++            self.assertIn("「出错后果」为高", read(name))
++
++    def test_approve_covers_roadmap_draft_before_decompose_creates_children(self) -> None:
++        self.assertIn("ROADMAP 草案（此时不建子任务）", read("approve.md"))
++        self.assertIn("不拆分就不查 ROADMAP", read("approve.md"))
++        self.assertIn("连同 ROADMAP 草案", read("design.md"))
++        self.assertIn("放行且未变化时不重复停", read("decompose.md"))
++
++    def test_child_done_does_not_wait_for_merge(self) -> None:
++        for name in ("contract.md", "decompose.md"):
++            self.assertIn("不要求已合入默认分支", read(name))
++        close = read("close.md")
++        self.assertIn("以下两条只用于根任务", close)
++        self.assertLess(close.index("**子任务**：子判据已验证"), close.index("保持 `status: active`"))
++
++    def test_abandoned_and_reopened_tasks_match_the_script(self) -> None:
++        close = read("close.md")
++        self.assertIn("脚本保留 archived", close)
++        self.assertIn("旧意图与 PLAN 确认重置为 pending", close)
++        self.assertIn("confirmations_reset", read("contract.md"))
++        self.assertIn("confirmations_reset", read("ledger.md"))
++
++    def test_new_contract_is_proven_before_other_children(self) -> None:
++        decompose = read("decompose.md")
++        self.assertIn("契约先打通", decompose)
++        self.assertIn("让真实调用方与被调方跑通一次", decompose)
++        rows = [re.split(r"\s*\|\s*", line.strip("| ")) for line in decompose.splitlines() if re.match(r"\| [a-z-]+ \|", line)]
++        self.assertEqual(rows[0][0], "contract")
++        children = [row for row in rows if row[1] == "子任务"]
++        self.assertTrue(all("," in row[4] for row in children), "示例子任务应贯通两个仓")
++        self.assertTrue(all("contract" in row[5] for row in children[1:]))
++
++    def test_self_check_promised_by_review_exists_in_execute(self) -> None:
++        self.assertIn("execution-discipline.md", read("review.md"))
++        discipline = (ROOT.parent / "taskflow" / "references" / "execution-discipline.md").read_text(encoding="utf-8")
++        self.assertIn("提交前读一遍完整 diff", discipline)
++        self.assertIn("base_commit", discipline)
++
++    def test_code_is_read_and_verified_against_the_task_baseline(self) -> None:
++        self.assertIn("按任务基线读代码", read("explore.md"))
++        self.assertIn("remote_behind", read("verify.md"))
++
++
++if __name__ == "__main__":
++    unittest.main()

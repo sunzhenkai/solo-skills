@@ -48,6 +48,13 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
 ```markdown
 # 当前计划
 
+## 开工前提
+- 验收对照：<criterion 每条要求 → 步骤与验证>
+- 关键前提：<错了就要改方案的事实 → 实测出处；没有写「无」和理由>
+- 基线：<repo@commit，落后远端 N 个提交；非代码任务写「不适用」>
+- 出错后果：<以「低」或「高」开头：最坏影响与止损办法>
+- 带入未决：<U-n：为何不阻塞；没有写「无」>
+
 ## 当前步骤
 - [ ] <动作> — 验证：<命令或检查>
 
@@ -63,7 +70,7 @@ TASK 只保留恢复所需热信息；路由历史、长决定、原始证据分
 - 范围：<覆盖的当前实施步骤与验证策略>
 ```
 
-human 进入 execute 前必须为 confirmed，goal 记 not-required。实施范围、步骤或验证策略实质变化后回 pending；只更新 checkbox 或证据不改变状态。direct 的 PLAN checkbox 是实施进度；OpenSpec 实施进度只在 change checkbox。父子结构只写 ROADMAP，不在这里复制状态。
+「开工前提」写法见 [plan.md](plan.md)。human 进入 execute 前必须为 confirmed，goal 记 not-required。实施范围、步骤或验证策略实质变化后回 pending（非空 criterion 被修改或任务重开时由脚本重置）；只更新 checkbox 或证据不改变状态。direct 的 PLAN checkbox 是实施进度；OpenSpec 实施进度只在 change checkbox。父子结构只写 ROADMAP，不在这里复制状态。
 
 ## ROADMAP.md
 

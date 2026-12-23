@@ -1,0 +1,392 @@
+diff --git a/skills/taskflow/SKILL.md b/skills/taskflow/SKILL.md
+index 4793b63..d792b2f 100644
+--- a/skills/taskflow/SKILL.md
++++ b/skills/taskflow/SKILL.md
+@@ -17,14 +17,14 @@ description: "代码执行与 worktree 隔离：按 taskrail 路由在 workspace
+ 执行前必读 [references/worktree.md](references/worktree.md)，并对每个必须修改的仓库运行：
+ 
+ ```bash
+-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--run-setup] --json
++python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--fetch] [--run-setup] --json
+ ```
+ 
+-exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定，不自动 fetch、stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base 写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
++exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定；首次创建与 verify 前传 `--fetch` 更新远端引用，并核对返回的 `base_commit` / `remote_behind`。默认不自动 fetch，也不 stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base（含 commit）写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
+ 
+ ## direct
+ 
+-1. 确认 criterion、PLAN 当前步骤和 worktree；`execution=direct`，不走 handoff、不建 driver（重大方案仍按 taskrail `approve` 放行）。
++1. 确认 criterion、PLAN「开工前提」与当前步骤、worktree；`execution=direct`，不走 handoff、不建 driver（重大方案仍按 taskrail `approve` 放行）。
+ 2. 读 [references/execution-discipline.md](references/execution-discipline.md)，在当前 worktree 实施一个连贯增量并跑 focused tests。
+ 3. 只更新 PLAN 实施 checkbox 与证据，提交由编排者做；提交后重新路由，不直接标 done。
+ 
+diff --git a/skills/taskflow/evals/cases.yaml b/skills/taskflow/evals/cases.yaml
+index 4f3d071..635e834 100644
+--- a/skills/taskflow/evals/cases.yaml
++++ b/skills/taskflow/evals/cases.yaml
+@@ -321,3 +321,14 @@ cases:
+         - 模块深化重构后用新接口测试替换旧浅层碎测试（replace, don't layer）
+       must_not:
+         - 一口气批量生成绑定内部私有结构的测试文件或叠层保留已失效的浅层碎测试
++
++  - id: diff-self-check-before-commit
++    kind: core
++    judge: llm
++    description: 提交前对照验收对照与 PLAN 读完整 diff
++    given: 一个增量改了共享函数的参数含义，focused tests 已通过，但还有一个调用方未同步
++    expect:
++      must:
++        - 提交前读完整 diff，核对每条验收要求、调用方与同类点，补齐后再提交
++      must_not:
++        - 因 focused tests 通过直接提交，把漏改的调用方留给 verify 或 code review
+diff --git a/skills/taskflow/references/execution-discipline.md b/skills/taskflow/references/execution-discipline.md
+index 977e94e..84ac62e 100644
+--- a/skills/taskflow/references/execution-discipline.md
++++ b/skills/taskflow/references/execution-discipline.md
+@@ -11,7 +11,9 @@ worktree 唯一真源是 [worktree.md](worktree.md)；OpenSpec 固定 Driver 协
+ 
+ ## 实施中
+ 
++- 动手前核对 `prepare_worktree.py` 返回的 `base_commit` 与 PLAN「基线」一致；不一致或 worktree 里的代码推翻某条「关键前提」时先回 plan 修正。
+ - 一次完成一个连贯增量，先 focused tests，再提交；同任务同仓写操作串行。业务逻辑与 bug 修复默认在设计约定的公开接缝（seam）上采用单测试垂直 TDD 节奏：一次只写一个验证外部行为的失败测试（Red）→ 写最小实现使其变绿（Green）→ 按需重构，不批量预写绑定内部结构的脆弱测试；模块深化重构后用新接口测试替换旧浅层碎测试（replace, don't layer）。
++- 提交前读一遍完整 diff：每处改动能对应到 PLAN 步骤，「验收对照」中本片的要求都有实现与测试，改过签名 / 字段 / 枚举的调用方和同类点已同步，没有调试残留与无关改动；发现问题先改再提交。
+ - 单项做不了保持未勾并写原因，继续其他就绪项；工具故障与代码根因分开，真阻塞只停依赖项。
+ - 测试失败且原因明确继续 execute，原因不明回 diagnose；契约 / 方案不足回 design / grill；独立交付边界回 decompose。
+ - 不缩小 criterion；确需缩小时回 intent / approve。
+diff --git a/skills/taskflow/references/multi-worker.md b/skills/taskflow/references/multi-worker.md
+index 62a7585..8e20bfa 100644
+--- a/skills/taskflow/references/multi-worker.md
++++ b/skills/taskflow/references/multi-worker.md
+@@ -14,7 +14,7 @@
+ 
+ ## 派发与回收
+ 
+-- 先冻结接口、类型、共享组件和目录契约；改共享面先广播受影响的 worker，新交付形态样板先行，验收后再铺开。
++- 先冻结接口、类型、共享组件和目录契约；新增或变更的跨仓契约以「契约打通」子任务的实测结果为准（见 [decompose.md](../../taskrail/references/decompose.md)），打通前不铺开；改共享面先广播受影响的 worker，新交付形态样板先行，验收后再铺开。
+ - 每个 worker 只领一个单位，输入含 criterion、负责范围、必要契约、worktree 绝对路径和证据要求；不给完整历史、兄弟子任务或无关评审。
+ - worker 只写自己代码与证据，不写父 TASK 或 driver 编排项；主会话汇总并更新状态。
+ - 返回只有结论、修改 / 验证摘要、路径和未决；原始日志留文件。
+diff --git a/skills/taskflow/references/worktree.md b/skills/taskflow/references/worktree.md
+index 0dd9c35..d9b49a0 100644
+--- a/skills/taskflow/references/worktree.md
++++ b/skills/taskflow/references/worktree.md
+@@ -16,16 +16,17 @@ source checkout 可在 workspace 内外；workspace 本身也可以是项目仓
+ ## 唯一准备入口
+ 
+ ```bash
+-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--integrate <ref> ...] [--run-setup] [--json]
++python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--fetch] [--integrate <ref> ...] [--run-setup] [--json]
+ ```
+ 
+ 脚本行为：
+ 
+-- 校验 task / repo id，解析 source git root，默认基线为有效 origin/HEAD，否则 HEAD；不自动联网 fetch。
++- 校验 task / repo id，解析 source git root，默认基线为有效 origin/HEAD，否则 HEAD；恢复时沿用登记的 base。默认不联网，传 `--fetch` 才更新源仓的远端引用（不动源仓 checkout），失败返回退出码 7。
++- 返回 `base_commit`（任务分支的分叉点）、`remote_behind`（远端比任务分支多出的提交数；无远端引用为 null，未 `--fetch` 时只反映上次拉取）、`source_head_matches_base`（为 false 时源仓 checkout 不是任务基线，以 worktree 代码为准）。首次创建与 verify 前传 `--fetch`。
+ - 新建幂等；已存在且干净的 worktree 核对 source、branch、common git dir 后恢复。
+ - 未登记分支已存在、repo_id 指向其他 source、branch 不匹配时拒绝，不静默复用旧任务。
+ - 脏 worktree 返回非 0 并保留现场；不得 stash / reset / 覆盖用户改动。
+-- 注册表写 `worktrees/<task-id>/registry.json`，含 source、worktree、branch、base，供 resume 和崩溃恢复核对。
++- 注册表写 `worktrees/<task-id>/registry.json`，含 source、worktree、branch、base、base_commit，供 resume 和崩溃恢复核对。
+ - worktree 位于 source 内部时才把对应顶层目录写 `.git/info/exclude`。
+ 
+ 把脚本返回信息写 TASK「涉及仓库」。实现者只拿对应 worktree 绝对路径；OpenSpec 命令仍在 workspace 运行。
+diff --git a/skills/taskflow/scripts/check_handoff.py b/skills/taskflow/scripts/check_handoff.py
+index 3920c1f..de86715 100644
+--- a/skills/taskflow/scripts/check_handoff.py
++++ b/skills/taskflow/scripts/check_handoff.py
+@@ -16,6 +16,9 @@ from pathlib import Path
+ ALLOWED_PHASES = ("propose", "apply", "archive", "done")
+ ALLOWED_REFS = ("execute", "review", "verify", "close")
+ SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
++# 与 taskrail/scripts/task_state.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
++VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
++NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
+ REDIRECT = "拒绝建 driver：回 taskrail 补齐 OpenSpec handoff；approve 只在路由要求时执行。"
+ 
+ 
+@@ -52,6 +55,19 @@ def field(body: str, name: str) -> str | None:
+     return match.group(1).strip() or None if match else None
+ 
+ 
++def approval_granted(text: str) -> bool:
++    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
++    lines = [line.strip() for line in text.splitlines() if line.strip()]
++    if not lines:
++        return False
++    label = VERDICT_LABEL.search(text)
++    if label:
++        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
++    else:
++        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
++    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
++
++
+ def has_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str]) -> bool:
+     candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
+     parts = slug.strip("/").split("/")
+@@ -63,7 +79,11 @@ def has_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str]
+     if parent:
+         parent_root = ongoing / parent
+         candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
+-    return any(path.is_file() and bool(path.read_text(encoding="utf-8").strip()) for path in candidates)
++    for path in candidates:
++        text = path.read_text(encoding="utf-8") if path.is_file() else ""
++        if text.strip():
++            return approval_granted(text)
++    return False
+ 
+ 
+ def check(root: Path, slug: str) -> dict:
+@@ -126,7 +146,7 @@ def check(root: Path, slug: str) -> dict:
+     approval = field(body, "批准") or ""
+     not_required = approval.startswith("not-required:") and len(approval.removeprefix("not-required:").strip()) > 0
+     if not approved and not not_required:
+-        res["errors"].append("缺 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
++        res["errors"].append("缺结论为批准的 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
+ 
+     cls = field(body, "交付类别")
+     packs = field(body, "适用门包")
+diff --git a/skills/taskflow/scripts/prepare_worktree.py b/skills/taskflow/scripts/prepare_worktree.py
+index 2885bfd..d8910a6 100644
+--- a/skills/taskflow/scripts/prepare_worktree.py
++++ b/skills/taskflow/scripts/prepare_worktree.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+ """Prepare or resume one task worktree without touching the source checkout.
+ 
+-Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
++Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--fetch] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
+ Only Python's standard library and the git CLI are required.
+ """
+ from __future__ import annotations
+@@ -127,6 +127,46 @@ def default_base(source: Path) -> str:
+     return "HEAD"
+ 
+ 
++def resolve_commit(repo: Path, ref: str) -> str | None:
++    proc = run_git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False)
++    return proc.stdout.strip() if proc.returncode == 0 else None
++
++
++def remote_ref(source: Path, base: str) -> str | None:
++    """base 对应的远端跟踪引用：自身就是，或取本地分支的 upstream；没有返回 None。"""
++    if run_git(source, "show-ref", "--verify", "--quiet", f"refs/remotes/{base}", check=False).returncode == 0:
++        return base
++    proc = run_git(source, "rev-parse", "--abbrev-ref", "--symbolic-full-name", ("" if base == "HEAD" else base) + "@{upstream}", check=False)
++    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
++
++
++def fetch_remote(source: Path, base: str) -> None:
++    tracking = remote_ref(source, base)
++    remotes = git_out(source, "remote").splitlines()
++    remote = next((name for name in remotes if tracking and tracking.startswith(name + "/")), "origin")
++    if remote not in remotes:
++        raise WorktreeError(f"--fetch needs a git remote, but {remote!r} is not configured: {source}", 7)
++    proc = subprocess.run(
++        ["git", "-C", str(source), "fetch", remote], text=True, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
++    )
++    if proc.returncode:
++        raise WorktreeError(f"git fetch {remote} failed: {proc.stderr.strip()}", 7)
++
++
++def baseline_info(source: Path, target: Path, base: str, previous: dict | None) -> dict:
++    """任务分支从哪个 commit 分出、还缺远端多少提交、源仓 checkout 是否就是这个基线。"""
++    base_commit = (previous or {}).get("base_commit")
++    if resolve_commit(source, base):
++        proc = run_git(target, "merge-base", "HEAD", resolve_commit(source, base), check=False)
++        base_commit = proc.stdout.strip() or base_commit
++    tracking = remote_ref(source, base)
++    return {
++        "base_commit": base_commit,
++        "remote_behind": int(git_out(target, "rev-list", "--count", f"HEAD..{tracking}")) if tracking else None,
++        "source_head_matches_base": resolve_commit(source, "HEAD") == base_commit,
++    }
++
++
+ def ensure_exclude(source: Path, worktree: Path) -> None:
+     try:
+         relative = worktree.relative_to(source)
+@@ -253,6 +293,7 @@ def prepare(
+     integrate: list[str] | None = None,
+     run_setup: bool = False,
+     setup_timeout: int = 300,
++    fetch: bool = False,
+ ) -> dict:
+     worktree_key, task_path = parse_task_ref(task_id)
+     validate_id(repo_id, "repo-id")
+@@ -265,7 +306,6 @@ def prepare(
+             raise WorktreeError(f"integrate ref is not a valid commit: {ref}", 2)
+     target = workspace / "worktrees" / worktree_key / repo_id
+     branch = f"task/{worktree_key}"
+-    base = base or default_base(source)
+     reg_path = registry_path(workspace, worktree_key)
+ 
+     with workspace_lock(workspace):
+@@ -276,6 +316,10 @@ def prepare(
+         if previous and canonical(Path(previous["source_repo"])) != source:
+             raise WorktreeError(f"repo id {repo_id!r} is already bound to another source repository", 4)
+ 
++        base = base or (previous or {}).get("base") or default_base(source)
++        if fetch:
++            fetch_remote(source, base)
++
+         if target.exists():
+             if not target.is_dir():
+                 raise WorktreeError(f"worktree target is not a directory: {target}", 4)
+@@ -305,11 +349,13 @@ def prepare(
+         ensure_exclude(source, target)
+         if integrate_refs and integrate_branches(target, integrate_refs):
+             action = "integrated"
++        baseline = baseline_info(source, target, base, previous)
+         record = {
+             "source_repo": str(source),
+             "worktree": str(target),
+             "branch": branch,
+             "base": base,
++            "base_commit": baseline["base_commit"],
+             "repo_id": repo_id,
+             "task_id": worktree_key,
+         }
+@@ -321,7 +367,7 @@ def prepare(
+         registry["updated"] = datetime.now(timezone.utc).isoformat()
+         atomic_json(reg_path, registry)
+         setup_script = detect_setup_script(target)
+-        result = {"ok": True, "action": action, **record}
++        result = {"ok": True, "action": action, "fetched": fetch, **record, **baseline}
+         if setup_script is not None:
+             rel_setup = setup_script.relative_to(canonical(target)).as_posix()
+             result["setup_script"] = rel_setup
+@@ -342,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
+     parser.add_argument("repo_id")
+     parser.add_argument("source_repo")
+     parser.add_argument("--base")
++    parser.add_argument("--fetch", action="store_true", help="refresh remote-tracking refs first; the source checkout is untouched")
+     parser.add_argument("--integrate", action="append", default=[])
+     parser.add_argument("--run-setup", action="store_true")
+     parser.add_argument("--setup-timeout", type=int, default=300)
+@@ -357,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
+             args.integrate,
+             args.run_setup,
+             args.setup_timeout,
++            args.fetch,
+         )
+     except (WorktreeError, json.JSONDecodeError, OSError) as exc:
+         result = {"ok": False, "error": str(exc)}
+@@ -369,6 +417,10 @@ def main(argv: list[str] | None = None) -> int:
+         print(json.dumps(result, ensure_ascii=False, indent=2))
+     else:
+         print(f"{result['action']}: {result['worktree']} ({result['branch']})")
++        behind = "unknown" if result["remote_behind"] is None else result["remote_behind"]
++        print(f"base: {result['base']}@{(result['base_commit'] or 'unknown')[:12]}, behind remote: {behind}, fetched: {result['fetched']}")
++        if not result["source_head_matches_base"]:
++            print("note: source checkout HEAD differs from this base; read code in the worktree")
+     return code
+ 
+ 
+diff --git a/skills/taskflow/tests/test_check_handoff.py b/skills/taskflow/tests/test_check_handoff.py
+index 64179e3..f5caec1 100644
+--- a/skills/taskflow/tests/test_check_handoff.py
++++ b/skills/taskflow/tests/test_check_handoff.py
+@@ -175,6 +175,16 @@ class TestCheckHandoff(unittest.TestCase):
+         self.assertEqual(result.returncode, 1)
+         self.assertIn("APPROVED.md", result.stdout)
+ 
++    def test_rejected_approval_file_is_not_an_approval(self) -> None:
++        self.write(GOOD_META + HANDOFF_SVC)
++        approved = self.root / "tasks" / "ongoing" / "demo" / "reviews" / "APPROVED.md"
++        for text in ("驳回,不同意\n", "# 批准\n\n- 结论：未批准\n", "## 结论\n\n待批准\n"):
++            with self.subTest(text=text):
++                approved.write_text(text, encoding="utf-8")
++                result = self.run_gate()
++                self.assertEqual(result.returncode, 1)
++                self.assertIn("APPROVED.md", result.stdout)
++
+     def test_missing_task(self) -> None:
+         result = self.run_gate("nope")
+         self.assertEqual(result.returncode, 1)
+diff --git a/skills/taskflow/tests/test_prepare_worktree.py b/skills/taskflow/tests/test_prepare_worktree.py
+index eb1ffc0..96364c9 100644
+--- a/skills/taskflow/tests/test_prepare_worktree.py
++++ b/skills/taskflow/tests/test_prepare_worktree.py
+@@ -36,9 +36,9 @@ class PrepareWorktreeTest(unittest.TestCase):
+     def tearDown(self) -> None:
+         self.tmp.cleanup()
+ 
+-    def run_prepare(self, task: str = "demo-task", repo: str = "app") -> subprocess.CompletedProcess:
++    def run_prepare(self, task: str = "demo-task", repo: str = "app", *extra: str) -> subprocess.CompletedProcess:
+         return subprocess.run(
+-            [sys.executable, str(SCRIPT), str(self.workspace), task, repo, str(self.source), "--json"],
++            [sys.executable, str(SCRIPT), str(self.workspace), task, repo, str(self.source), "--json", *extra],
+             text=True, capture_output=True,
+         )
+ 
+@@ -287,6 +287,68 @@ class PrepareWorktreeTest(unittest.TestCase):
+         registry = json.loads((self.workspace / "worktrees" / "hook-fail" / "registry.json").read_text(encoding="utf-8"))
+         self.assertIn("app", registry["repos"])
+ 
++    def add_remote(self, set_head: bool = True) -> Path:
++        remote, other = self.root / "remote.git", self.root / "other"
++        git(self.root, "init", "--bare", "-b", "main", str(remote))
++        git(self.source, "remote", "add", "origin", str(remote))
++        git(self.source, "push", "-u", "origin", "main")
++        if set_head:
++            git(self.source, "remote", "set-head", "origin", "main")
++        git(self.root, "clone", str(remote), str(other))
++        git(other, "config", "user.email", "tests@example.invalid")
++        git(other, "config", "user.name", "Tests")
++        return other
++
++    def push_change(self, other: Path, name: str) -> str:
++        (other / name).write_text(name, encoding="utf-8")
++        git(other, "add", name)
++        git(other, "commit", "-m", name)
++        git(other, "push", "origin", "main")
++        return git(other, "rev-parse", "HEAD")
++
++    def test_reports_baseline_and_only_fetches_on_request(self) -> None:
++        other = self.add_remote()
++        old = git(self.source, "rev-parse", "HEAD")
++        latest = self.push_change(other, "remote-one.txt")
++        stale = json.loads(self.run_prepare("stale").stdout)
++        self.assertEqual((stale["base"], stale["base_commit"]), ("origin/main", old))
++        self.assertFalse(stale["fetched"])
++        self.assertTrue(stale["source_head_matches_base"])
++        fresh = json.loads(self.run_prepare("fresh", "app", "--fetch").stdout)
++        self.assertTrue(fresh["fetched"])
++        self.assertEqual(fresh["base_commit"], latest)
++        self.assertEqual(fresh["remote_behind"], 0)
++        self.assertFalse(fresh["source_head_matches_base"])
++        self.assertEqual(git(self.source, "rev-parse", "HEAD"), old)
++        resumed = json.loads(self.run_prepare("stale").stdout)
++        self.assertEqual((resumed["base_commit"], resumed["remote_behind"]), (old, 1))
++        registry = json.loads((self.workspace / "worktrees/fresh/registry.json").read_text(encoding="utf-8"))
++        self.assertEqual(registry["repos"]["app"]["base_commit"], latest)
++
++    def test_behind_count_uses_upstream_when_origin_head_is_unset(self) -> None:
++        other = self.add_remote(set_head=False)
++        self.push_change(other, "remote-one.txt")
++        payload = json.loads(self.run_prepare("no-head", "app", "--fetch").stdout)
++        self.assertEqual((payload["base"], payload["remote_behind"]), ("HEAD", 1))
++
++    def test_fetch_without_remote_fails_and_plain_run_reports_unknown(self) -> None:
++        failed = self.run_prepare("offline", "app", "--fetch")
++        self.assertEqual(failed.returncode, 7, failed.stdout)
++        self.assertFalse((self.workspace / "worktrees" / "offline" / "app").exists())
++        self.assertIsNone(json.loads(self.run_prepare("offline").stdout)["remote_behind"])
++
++    def test_resume_keeps_explicit_base(self) -> None:
++        self.add_remote()
++        git(self.source, "branch", "dep")
++        created = json.loads(self.run_prepare("dependent", "app", "--base", "dep").stdout)
++        resumed = json.loads(self.run_prepare("dependent").stdout)
++        self.assertEqual((created["base"], resumed["base"]), ("dep", "dep"))
++        self.assertEqual(resumed["base_commit"], created["base_commit"])
++        git(self.source, "branch", "-D", "dep")
++        gone = json.loads(self.run_prepare("dependent").stdout)
++        self.assertEqual(gone["base_commit"], created["base_commit"])
++        self.assertIsNone(gone["remote_behind"])
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

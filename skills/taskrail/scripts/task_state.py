@@ -39,6 +39,17 @@ REF_ALIASES = {"intake": "intent"}
 PLACEHOLDER_SUMMARIES = {"todo", "tbd", "待补充", "待填写", "待补"}
 EXECUTIONS = {"direct", "openspec"}
 CONFIRM_MODES = {"human", "goal"}
+PLACEHOLDER_STEPS = ("明确当前最小实施与验证步骤", "<动作>")
+PREFLIGHT_FIELDS = ("验收对照", "关键前提", "基线", "出错后果")
+CARRIED_FIELD = "带入未决"
+PREFLIGHT_LABEL = re.compile(
+    rf"^\s*[-*]?\s*\**({'|'.join((*PREFLIGHT_FIELDS, CARRIED_FIELD))})\**\s*(?:[（(][^）)\n]*[）)])?\s*[:：]\**", re.M
+)
+UNFILLED = re.compile(r"^(?:待(?:填写|补充?|确认|明确|定)|todo\b|tbd\b|<[^>]*>$)|待填写", re.I)
+UNPROVEN = re.compile(r"(?<!无)(?<!没有)[待未](?:核实|验证|实测)")
+# 与 taskflow/scripts/check_handoff.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
+VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
+NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
 
 
 class StateError(Exception):
@@ -205,6 +216,12 @@ def init_task(workspace: Path, task_id: str, title: str, criterion: str, parent:
             f"# 计划：{title}\n\n"
             "## 当前步骤\n"
             "- [ ] 明确当前最小实施与验证步骤。\n\n"
+            "## 开工前提\n"
+            "- 验收对照：待填写\n"
+            "- 关键前提：待填写\n"
+            "- 基线：待填写\n"
+            "- 出错后果：待填写\n"
+            "- 带入未决：无\n\n"
             "## 实施确认\n"
             "- 状态：pending\n"
             "- 依据：待确认\n"
@@ -217,12 +234,15 @@ def init_task(workspace: Path, task_id: str, title: str, criterion: str, parent:
     return task_md
 
 
-def update_task(workspace: Path, value: str, changes: dict[str, str], next_action: str | None) -> Path:
+def update_task(workspace: Path, value: str, changes: dict[str, str], next_action: str | None) -> tuple[Path, list[str]]:
+    """Return TASK.md and the documents whose confirmation was reset by this update."""
     task_md = task_dir(workspace, value) / "TASK.md"
     if not task_md.is_file():
         raise StateError(f"task does not exist: {task_md}")
     with state_lock(workspace):
         meta, text = parse_task(task_md)
+        old_criterion = "" if meta.get("criterion", "") in {"null", "None"} else meta.get("criterion", "").strip()
+        was_closed = meta.get("status") in {"done", "archived"}
         normalized_changes = dict(changes)
         for key, item in list(normalized_changes.items()):
             if key == "status" and item not in STATUSES:
@@ -245,21 +265,20 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
                     raise StateError(f"driver must be one of {sorted(allowed_drivers)!r} or null")
             meta[key] = item
         target_ref = normalized_changes.get("current_ref")
+        stale_reason = None
+        if old_criterion and meta.get("criterion", "").strip() != old_criterion:
+            stale_reason = "criterion 已变更"
+        elif was_closed and meta.get("status") == "active" and target_ref != "close":  # close 是 reconcile 修复误标的 done
+            stale_reason = "任务已重开"
         if target_ref in {"plan", "execute"}:
-            intent_state = intent_confirm_state(task_md.parent)
-            if intent_state not in {"confirmed", "not-required"}:
+            if stale_reason and (target_ref == "execute" or is_root(meta)):
                 raise StateError(
-                    f"{target_ref} requires context/current.md 意图确认状态 to be confirmed or not-required, got {intent_state!r}"
+                    f"{stale_reason}: apply this change without --current-ref {target_ref} (criterion or status first), "
+                    "confirm the intent and plan again, then switch"
                 )
+            check_intent_gate(task_md.parent, meta, target_ref)
         if target_ref == "execute":
-            criterion_value = meta.get("criterion", "").strip()
-            if not criterion_value or criterion_value.lower() in {"null", "none"}:
-                raise StateError("execute requires a non-empty criterion")
-            if has_design_docs(task_md.parent) and not has_approval(task_md.parent, workspace, meta.get("parent")):
-                raise StateError("execute requires non-empty reviews/APPROVED.md when design docs exist")
-            plan_state = plan_confirm_state(task_md.parent)
-            if plan_state not in {"confirmed", "not-required"}:
-                raise StateError(f"execute requires PLAN.md 实施确认 to be confirmed or not-required, got {plan_state!r}")
+            check_execute_gate(task_md.parent, workspace, meta)
         if normalized_changes.get("status") == "done":
             if not has_valid_summary(task_md.parent):
                 raise StateError("done requires non-empty SUMMARY.md with verification and knowledge closure")
@@ -278,9 +297,57 @@ def update_task(workspace: Path, value: str, changes: dict[str, str], next_actio
             body, count = re.subn(r"^## 下一动作\n.*?(?=^## |\Z)", section, body, flags=re.S | re.M)
             if not count:
                 body = body.rstrip() + "\n\n" + section
+        reset = reset_confirmations(task_md.parent, meta, stale_reason) if stale_reason else []
         atomic_write(task_md, render(meta, body))
         rebuild_index(workspace)
-    return task_md
+    return task_md, reset
+
+
+def is_root(meta: dict[str, str]) -> bool:
+    return meta.get("parent", "null") in {"", "null", "None"}
+
+
+def accepted_confirmations(meta: dict[str, str], *, inherited: bool = False) -> set[str]:
+    """human 必须由用户确认；goal 与继承父意图的子任务可记 not-required。"""
+    if inherited or meta.get("confirm_mode", "human") == "goal":
+        return {"confirmed", "not-required"}
+    return {"confirmed"}
+
+
+def check_intent_gate(task_root: Path, meta: dict[str, str], target_ref: str) -> None:
+    state = intent_confirm_state(task_root)
+    accepted = accepted_confirmations(meta, inherited=not is_root(meta))
+    if state not in accepted:
+        raise StateError(
+            f"{target_ref} requires context/current.md 意图确认状态 to be {' or '.join(sorted(accepted))} "
+            f"(confirm_mode {meta.get('confirm_mode', 'human')}), got {state!r}"
+        )
+
+
+def check_execute_gate(task_root: Path, workspace: Path, meta: dict[str, str]) -> None:
+    if meta.get("status") != "active":
+        raise StateError(f"execute requires status active, got {meta.get('status')!r}")
+    if meta.get("criterion", "").strip().lower() in {"", "null", "none"}:
+        raise StateError("execute requires a non-empty criterion")
+    parent = None if is_root(meta) else meta["parent"]
+    if has_design_docs(task_root) and not has_approval(task_root, workspace, parent):
+        raise StateError("execute requires an approving reviews/APPROVED.md when design docs exist")
+    if parent:
+        parent_root = workspace / "tasks" / "ongoing" / parent
+        if has_design_docs(parent_root) and not has_approval(parent_root, workspace, None):
+            raise StateError("execute requires an approving 父任务 reviews/APPROVED.md because the parent has design docs")
+    plan_state = plan_confirm_state(task_root)
+    accepted = accepted_confirmations(meta)
+    if plan_state not in accepted:
+        raise StateError(
+            f"execute requires PLAN.md 实施确认 to be {' or '.join(sorted(accepted))} "
+            f"(confirm_mode {meta.get('confirm_mode', 'human')}), got {plan_state!r}"
+        )
+    problems = preflight_problems(task_root)
+    if preflight_fields(task_root).get("出错后果", "").startswith("高") and not has_approval_file(task_root, workspace, parent):
+        problems.append("出错后果为高，须先经 approve 落 reviews/APPROVED.md（not-required 不适用）")
+    if problems:
+        raise StateError("execute requires a complete PLAN.md 开工前提: " + "；".join(problems))
 
 
 def claim_task(workspace: Path, value: str, owner: str) -> Path:
@@ -386,14 +453,32 @@ def approval_not_required(task_root: Path) -> bool:
     return False
 
 
-def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
-    if approval_not_required(task_root):
-        return True
-    candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
+def approval_granted(text: str) -> bool:
+    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    label = VERDICT_LABEL.search(text)
+    if label:
+        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
+    else:
+        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
+    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
+
+
+def has_approval_file(task_root: Path, workspace: Path, parent: str | None) -> bool:
+    roots = [task_root]
     if parent and parent not in {"", "null", "None"}:
-        parent_root = workspace / "tasks" / "ongoing" / parent
-        candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
-    return any(path.is_file() and bool(path.read_text(encoding="utf-8").strip()) for path in candidates)
+        roots.append(workspace / "tasks" / "ongoing" / parent)
+    for path in (root / folder / "APPROVED.md" for root in roots for folder in ("reviews", "approve")):
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if text.strip():
+            return approval_granted(text)
+    return False
+
+
+def has_approval(task_root: Path, workspace: Path, parent: str | None) -> bool:
+    return approval_not_required(task_root) or has_approval_file(task_root, workspace, parent)
 
 
 def archive_task(workspace: Path, value: str, archive_date: str | None = None) -> Path:
@@ -409,15 +494,16 @@ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -
         raise StateError(f"invalid archive date: {day}")
     with state_lock(workspace):
         meta, text = parse_task(task_md)
-        if not has_valid_summary(src_dir):
-            raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
-        children = child_tasks(task_md)
-        if any(parse_task(path)[0].get("status") != "done" for path in children):
-            raise StateError("archive requires every child task to be done")
+        abandoned = meta.get("status") == "archived"
+        if not abandoned:
+            if not has_valid_summary(src_dir):
+                raise StateError("archive requires non-empty SUMMARY.md with verification and knowledge closure")
+            if any(parse_task(path)[0].get("status") != "done" for path in child_tasks(task_md)):
+                raise StateError("archive requires every child task to be done")
         dst_dir = workspace / "tasks" / "archive" / day / slug
         if dst_dir.exists():
             raise StateError(f"archive destination already exists: {dst_dir}")
-        meta["status"] = "done"
+        meta["status"] = "archived" if abandoned else "done"
         meta["archived"] = day
         meta["updated"] = day
         body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
@@ -428,7 +514,7 @@ def archive_task(workspace: Path, value: str, archive_date: str | None = None) -
     return dst_dir / "TASK.md"
 
 
-def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | None = None) -> Path:
+def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | None = None) -> tuple[Path, list[str]]:
     _, parent, slug = split_task_path(value)
     if parent is not None:
         raise StateError("reopen operates on archived top-level task trees")
@@ -450,17 +536,18 @@ def reopen_task(workspace: Path, value: str, reason: str, archive_date: str | No
         meta, text = parse_task(task_md)
         today = date.today().isoformat()
         meta["status"] = "active"
-        meta["current_ref"] = "plan"
+        meta["current_ref"] = "intent"
         meta["reopened"] = today
         meta["reopen_reason"] = reason.strip()
         meta.pop("archived", None)
         meta["updated"] = today
         body = text[re.match(r"^---\s*\n(.*?)\n---\s*(\n|$)", text, re.S).end():]
+        reset = reset_confirmations(src_dir, meta, "任务已重开")
         atomic_write(task_md, render(meta, body))
         dst_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src_dir), str(dst_dir))
         rebuild_index(workspace)
-    return dst_dir / "TASK.md"
+    return dst_dir / "TASK.md", reset
 
 
 def has_valid_summary(task_root: Path) -> bool:
@@ -498,6 +585,73 @@ def plan_confirm_state(task_root: Path) -> str:
         return "missing"
     status = re.search(r"^\s*[-*]?\s*状态\s*[:：]\s*([A-Za-z0-9_-]+)", match.group(1), re.M)
     return status.group(1).strip() if status else "pending"
+
+
+def reset_confirmations(task_root: Path, meta: dict[str, str], reason: str) -> list[str]:
+    """把已有确认改回 pending；子任务的意图继承自父任务，只重置它的 PLAN。"""
+    targets = [("PLAN.md", "实施确认", "状态")]
+    if is_root(meta):
+        targets.insert(0, ("context/current.md", "意图", "确认状态"))
+    reset: list[str] = []
+    for name, title, label in targets:
+        path = task_root / name
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        section = re.search(rf"^##\s+{title}\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+        if not section:
+            continue
+        body, count = re.subn(
+            rf"^(\s*[-*]?\s*{label}\s*[:：]\s*)(?!pending)\S.*$", rf"\g<1>pending（{reason}，须重新确认）", section.group(1), count=1, flags=re.M
+        )
+        if count:
+            atomic_write(path, text[:section.start(1)] + body + text[section.end(1):])
+            reset.append(name)
+    return reset
+
+
+def preflight_fields(task_root: Path) -> dict[str, str]:
+    plan_md = task_root / "PLAN.md"
+    text = plan_md.read_text(encoding="utf-8") if plan_md.is_file() else ""
+    section = re.search(r"^##\s+开工前提\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+    if not section:
+        return {}
+    body = section.group(1)
+    labels = list(PREFLIGHT_LABEL.finditer(body))
+    ends = [item.start() for item in labels[1:]] + [len(body)]
+    return {item.group(1): body[item.end():end].strip().lstrip("-* ") for item, end in zip(labels, ends)}
+
+
+def open_questions(task_root: Path) -> list[str]:
+    current_md = task_root / "context" / "current.md"
+    text = current_md.read_text(encoding="utf-8") if current_md.is_file() else ""
+    section = re.search(r"^##\s+未决问题\s*$(.*?)(?=^##\s|\Z)", text, re.S | re.M)
+    return re.findall(r"^\s*[|*-]\s*\**(U-\d+)\b", section.group(1), re.M) if section else []
+
+
+def carried_with_reason(carried: str, question: str) -> bool:
+    match = re.search(rf"\b{question}\b(.*?)(?=\bU-\d+\b|\Z)", carried, re.S)
+    return bool(match and re.search(r"\w{2,}", match.group(1)))
+
+
+def preflight_problems(task_root: Path) -> list[str]:
+    plan_text = (task_root / "PLAN.md").read_text(encoding="utf-8")
+    fields = preflight_fields(task_root)
+    problems: list[str] = []
+    if any(step in plan_text for step in PLACEHOLDER_STEPS):
+        problems.append("仍有占位步骤，写明实际动作与验证")
+    missing = [name for name in PREFLIGHT_FIELDS if not fields.get(name) or UNFILLED.search(fields[name])]
+    if missing:
+        problems.append(f"缺 {'、'.join(missing)}（写法见 references/plan.md）")
+    if UNPROVEN.search(fields.get("关键前提", "")):
+        problems.append("关键前提含未核实项，先做最小实验并写出处")
+    consequence = fields.get("出错后果", "")
+    if "出错后果" not in missing and not consequence.startswith(("低", "高")):
+        problems.append("出错后果须以「低」或「高」开头")
+    unresolved = [item for item in open_questions(task_root) if not carried_with_reason(fields.get(CARRIED_FIELD, ""), item)]
+    if unresolved:
+        problems.append(f"未决问题 {'、'.join(unresolved)} 须先解决并移出，或在「{CARRIED_FIELD}」写明为何不阻塞")
+    return problems
 
 
 def child_tasks(path: Path) -> list[Path]:
@@ -749,7 +903,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "update":
             keys = ("status", "current-ref", "confirm-mode", "execution", "driver", "criterion")
             changes = {key.replace("-", "_"): value for key in keys if (value := getattr(args, key.replace("-", "_"))) is not None}
-            result = {"ok": True, "task": str(update_task(workspace, args.task_path, changes, args.next))}
+            updated, reset = update_task(workspace, args.task_path, changes, args.next)
+            result = {"ok": True, "task": str(updated), "confirmations_reset": reset}
         elif args.command == "claim":
             claimed = claim_task(workspace, args.task_path, args.owner)
             result = {"ok": True, "task": str(claimed), "claimed_by": args.owner}
@@ -760,8 +915,8 @@ def main(argv: list[str] | None = None) -> int:
             archived_md = archive_task(workspace, args.task_path, args.date)
             result = {"ok": True, "task": str(archived_md)}
         elif args.command == "reopen":
-            reopened_md = reopen_task(workspace, args.task_path, args.reason, args.archive_date)
-            result = {"ok": True, "task": str(reopened_md)}
+            reopened_md, reset = reopen_task(workspace, args.task_path, args.reason, args.archive_date)
+            result = {"ok": True, "task": str(reopened_md), "confirmations_reset": reset}
         elif args.command == "rebuild-index":
             with state_lock(workspace):
                 result = {"ok": True, "index": str(rebuild_index(workspace))}

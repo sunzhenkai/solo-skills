@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare or resume one task worktree without touching the source checkout.
 
-Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
+Usage: prepare_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> <repo-id> <source-repo> [--base REF] [--fetch] [--integrate REF ...] [--run-setup] [--setup-timeout SEC] [--json]
 Only Python's standard library and the git CLI are required.
 """
 from __future__ import annotations
@@ -125,6 +125,46 @@ def default_base(source: Path) -> str:
         if run_git(source, "rev-parse", "--verify", candidate + "^{commit}", check=False).returncode == 0:
             return candidate
     return "HEAD"
+
+
+def resolve_commit(repo: Path, ref: str) -> str | None:
+    proc = run_git(repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def remote_ref(source: Path, base: str) -> str | None:
+    """base 对应的远端跟踪引用：自身就是，或取本地分支的 upstream；没有返回 None。"""
+    if run_git(source, "show-ref", "--verify", "--quiet", f"refs/remotes/{base}", check=False).returncode == 0:
+        return base
+    proc = run_git(source, "rev-parse", "--abbrev-ref", "--symbolic-full-name", ("" if base == "HEAD" else base) + "@{upstream}", check=False)
+    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def fetch_remote(source: Path, base: str) -> None:
+    tracking = remote_ref(source, base)
+    remotes = git_out(source, "remote").splitlines()
+    remote = next((name for name in remotes if tracking and tracking.startswith(name + "/")), "origin")
+    if remote not in remotes:
+        raise WorktreeError(f"--fetch needs a git remote, but {remote!r} is not configured: {source}", 7)
+    proc = subprocess.run(
+        ["git", "-C", str(source), "fetch", remote], text=True, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    )
+    if proc.returncode:
+        raise WorktreeError(f"git fetch {remote} failed: {proc.stderr.strip()}", 7)
+
+
+def baseline_info(source: Path, target: Path, base: str, previous: dict | None) -> dict:
+    """任务分支从哪个 commit 分出、还缺远端多少提交、源仓 checkout 是否就是这个基线。"""
+    base_commit = (previous or {}).get("base_commit")
+    if resolve_commit(source, base):
+        proc = run_git(target, "merge-base", "HEAD", resolve_commit(source, base), check=False)
+        base_commit = proc.stdout.strip() or base_commit
+    tracking = remote_ref(source, base)
+    return {
+        "base_commit": base_commit,
+        "remote_behind": int(git_out(target, "rev-list", "--count", f"HEAD..{tracking}")) if tracking else None,
+        "source_head_matches_base": resolve_commit(source, "HEAD") == base_commit,
+    }
 
 
 def ensure_exclude(source: Path, worktree: Path) -> None:
@@ -253,6 +293,7 @@ def prepare(
     integrate: list[str] | None = None,
     run_setup: bool = False,
     setup_timeout: int = 300,
+    fetch: bool = False,
 ) -> dict:
     worktree_key, task_path = parse_task_ref(task_id)
     validate_id(repo_id, "repo-id")
@@ -265,7 +306,6 @@ def prepare(
             raise WorktreeError(f"integrate ref is not a valid commit: {ref}", 2)
     target = workspace / "worktrees" / worktree_key / repo_id
     branch = f"task/{worktree_key}"
-    base = base or default_base(source)
     reg_path = registry_path(workspace, worktree_key)
 
     with workspace_lock(workspace):
@@ -275,6 +315,10 @@ def prepare(
         previous = registry.get("repos", {}).get(repo_id)
         if previous and canonical(Path(previous["source_repo"])) != source:
             raise WorktreeError(f"repo id {repo_id!r} is already bound to another source repository", 4)
+
+        base = base or (previous or {}).get("base") or default_base(source)
+        if fetch:
+            fetch_remote(source, base)
 
         if target.exists():
             if not target.is_dir():
@@ -305,11 +349,13 @@ def prepare(
         ensure_exclude(source, target)
         if integrate_refs and integrate_branches(target, integrate_refs):
             action = "integrated"
+        baseline = baseline_info(source, target, base, previous)
         record = {
             "source_repo": str(source),
             "worktree": str(target),
             "branch": branch,
             "base": base,
+            "base_commit": baseline["base_commit"],
             "repo_id": repo_id,
             "task_id": worktree_key,
         }
@@ -321,7 +367,7 @@ def prepare(
         registry["updated"] = datetime.now(timezone.utc).isoformat()
         atomic_json(reg_path, registry)
         setup_script = detect_setup_script(target)
-        result = {"ok": True, "action": action, **record}
+        result = {"ok": True, "action": action, "fetched": fetch, **record, **baseline}
         if setup_script is not None:
             rel_setup = setup_script.relative_to(canonical(target)).as_posix()
             result["setup_script"] = rel_setup
@@ -342,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("repo_id")
     parser.add_argument("source_repo")
     parser.add_argument("--base")
+    parser.add_argument("--fetch", action="store_true", help="refresh remote-tracking refs first; the source checkout is untouched")
     parser.add_argument("--integrate", action="append", default=[])
     parser.add_argument("--run-setup", action="store_true")
     parser.add_argument("--setup-timeout", type=int, default=300)
@@ -357,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
             args.integrate,
             args.run_setup,
             args.setup_timeout,
+            args.fetch,
         )
     except (WorktreeError, json.JSONDecodeError, OSError) as exc:
         result = {"ok": False, "error": str(exc)}
@@ -369,6 +417,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print(f"{result['action']}: {result['worktree']} ({result['branch']})")
+        behind = "unknown" if result["remote_behind"] is None else result["remote_behind"]
+        print(f"base: {result['base']}@{(result['base_commit'] or 'unknown')[:12]}, behind remote: {behind}, fetched: {result['fetched']}")
+        if not result["source_head_matches_base"]:
+            print("note: source checkout HEAD differs from this base; read code in the worktree")
     return code
 
 

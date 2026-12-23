@@ -17,14 +17,14 @@ description: "代码执行与 worktree 隔离：按 taskrail 路由在 workspace
 执行前必读 [references/worktree.md](references/worktree.md)，并对每个必须修改的仓库运行：
 
 ```bash
-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--run-setup] --json
+python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--fetch] [--run-setup] --json
 ```
 
-exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定，不自动 fetch、stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base 写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
+exit 非 0 时不写代码；脏 worktree、身份或分支冲突保留现场并说明。`<task-id>` 也接受 `<parent>/subtasks/<child>`（映射为 `worktrees/<parent>--<child>/<repo-id>/` 与 `task/<parent>--<child>`）及父级集成路径 `<parent>/integration`（配合 `--integrate <ref>` 合并多子任务分支验证）。基线可用 `--base` 显式指定；首次创建与 verify 前传 `--fetch` 更新远端引用，并核对返回的 `base_commit` / `remote_behind`。默认不自动 fetch，也不 stash、reset、切源仓分支或清理用户改动。把返回的 repo / worktree / branch / base（含 commit）写进 TASK 涉及仓库表。任务合入或获确认撤场需要移除 worktree 时，统一走 `python3 <taskflow>/scripts/cleanup_worktree.py <workspace> <task-id> [repo-id] [--delete-branch] [--json]`，同步清理 `registry.json`、空父目录与源仓 `git worktree prune`。
 
 ## direct
 
-1. 确认 criterion、PLAN 当前步骤和 worktree；`execution=direct`，不走 handoff、不建 driver（重大方案仍按 taskrail `approve` 放行）。
+1. 确认 criterion、PLAN「开工前提」与当前步骤、worktree；`execution=direct`，不走 handoff、不建 driver（重大方案仍按 taskrail `approve` 放行）。
 2. 读 [references/execution-discipline.md](references/execution-discipline.md)，在当前 worktree 实施一个连贯增量并跑 focused tests。
 3. 只更新 PLAN 实施 checkbox 与证据，提交由编排者做；提交后重新路由，不直接标 done。
 

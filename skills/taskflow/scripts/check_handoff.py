@@ -16,6 +16,9 @@ from pathlib import Path
 ALLOWED_PHASES = ("propose", "apply", "archive", "done")
 ALLOWED_REFS = ("execute", "review", "verify", "close")
 SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+# 与 taskrail/scripts/task_state.py 的同名规则保持一致：skill 各自独立安装，不互相 import。
+VERDICT_LABEL = re.compile(r"^[#\s>*-]*(?:审批|批准|评审)?(?:结论|状态|结果)\**[ \t]*(?:[:：]\**[ \t]*(.*))?$", re.M)
+NOT_APPROVED = re.compile(r"驳回|拒绝|不同意|[未不待](?:获)?(?:批准|放行|通过|确认|审批)|reject|not\s+approved|pending", re.I)
 REDIRECT = "拒绝建 driver：回 taskrail 补齐 OpenSpec handoff；approve 只在路由要求时执行。"
 
 
@@ -52,6 +55,19 @@ def field(body: str, name: str) -> str | None:
     return match.group(1).strip() or None if match else None
 
 
+def approval_granted(text: str) -> bool:
+    """有结论行就看结论首句，否则看首个正文行；明确驳回或待定的不算批准。"""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    label = VERDICT_LABEL.search(text)
+    if label:
+        verdict = (label.group(1) or "").strip() or next((line.strip() for line in text[label.end():].splitlines() if line.strip()), "")
+    else:
+        verdict = next((line for line in lines if not line.startswith("#")), lines[0])
+    return not NOT_APPROVED.search(re.split(r"[，,。；;（(]", verdict, maxsplit=1)[0])
+
+
 def has_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str]) -> bool:
     candidates = [task_root / "reviews" / "APPROVED.md", task_root / "approve" / "APPROVED.md"]
     parts = slug.strip("/").split("/")
@@ -63,7 +79,11 @@ def has_approval(task_root: Path, ongoing: Path, slug: str, meta: dict[str, str]
     if parent:
         parent_root = ongoing / parent
         candidates += [parent_root / "reviews" / "APPROVED.md", parent_root / "approve" / "APPROVED.md"]
-    return any(path.is_file() and bool(path.read_text(encoding="utf-8").strip()) for path in candidates)
+    for path in candidates:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if text.strip():
+            return approval_granted(text)
+    return False
 
 
 def check(root: Path, slug: str) -> dict:
@@ -126,7 +146,7 @@ def check(root: Path, slug: str) -> dict:
     approval = field(body, "批准") or ""
     not_required = approval.startswith("not-required:") and len(approval.removeprefix("not-required:").strip()) > 0
     if not approved and not not_required:
-        res["errors"].append("缺 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
+        res["errors"].append("缺结论为批准的 reviews/APPROVED.md 或 approve/APPROVED.md；router 判定无需 approve 时须在交接节写 `批准：not-required: <理由>`")
 
     cls = field(body, "交付类别")
     packs = field(body, "适用门包")

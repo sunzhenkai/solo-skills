@@ -86,7 +86,7 @@ taskrail list                  # 查看任务索引
 
 “把按钮文案‘提交’改成‘保存’，并跑相关测试。”
 
-默认 human 的可能路径：只读目标处 → 复述意图与 criterion 并等确认 → 写最小 PLAN 并等实施确认 → 跳过 explore / diagnose / grill / design / approve / decompose → 在任务 worktree 走 direct → 验证 → close。不会仅因步骤少就跳过测试，也不会创建 driver。
+默认 human 的可能路径：只读目标处 → 写三四行「开工前提」和最小 PLAN，与意图、criterion 一起复述，等一次确认 → 跳过 explore / diagnose / grill / design / approve / decompose → 在任务 worktree 走 direct → 验证 → close。不会仅因步骤少就跳过测试，也不会创建 driver。
 
 ### 例 B：原因不明的失败，先 diagnose
 
@@ -98,7 +98,7 @@ taskrail list                  # 查看任务索引
 
 “让 Web 可以下载后台异步生成的报表，两边分别验收，最后跑通主流程。”
 
-可能路径：先明确共享契约和总判据 → `decompose` 写 ROADMAP，立即创建 API、Web 等轻量 pending 子任务和父集成项 → 按依赖激活就绪项 → 每个子任务独立选择 direct 或 OpenSpec、各自有 worktree → 全部子任务 done 后父任务做跨仓集成和总判据验证。
+可能路径：先明确共享契约和总判据 → `decompose` 写 ROADMAP，按用户可见的能力拆出 pending 子任务和父集成项 → 首个子任务用最小样例在两个仓之间真实调通契约，按实测结果冻结 → 再按依赖激活其余子任务 → 每个子任务独立选择 direct 或 OpenSpec、各自有 worktree → 全部子任务 done 后父任务做跨仓集成和总判据验证。
 
 有代码依赖不必然只能切片：必须同次原子落地的放在同一任务分支做切片；能按冻结契约独立交付的可作为有依赖子任务。子任务内部再拆只能是切片。
 
@@ -114,7 +114,7 @@ taskrail list                  # 查看任务索引
 | bug、性能或 flaky 原因未证明 | diagnose；明确文案 / 配置错误可跳过 |
 | 多个方案有实质外部取舍或约束冲突 | grill；普通可逆选择直接决定 |
 | 契约、数据、架构或迁移变化 | design；完全沿用现有模式可跳过 |
-| 用户要求审批、难逆高风险或重要外部行为变化 | approve；普通可逆且用户未要求可跳过 |
+| 用户要求审批、难逆高风险、出错后果为高或重要外部行为变化 | approve；普通可逆且用户未要求可跳过 |
 | 多交付、多项目、增量反馈或一次难回归 | decompose；一个连贯改动可跳过 |
 | 用户 / 方案明确要求独立评审，或观感交付验收 | review；常规代码任务默认跳过，不自动触发 code review 或 way2cr |
 | 实施产物就绪 | verify，代码任务不可跳过 |
@@ -122,17 +122,31 @@ taskrail list                  # 查看任务索引
 
 每个 reference 都有进入条件、跳过条件、所需输入、产出、完成门和重入规则。重入只修订受影响产物；相同输入没有新证据时不得重复完整动作。
 
+### 开工前提
+
+进入 execute 前，PLAN「开工前提」要写清五件事；小任务每项一行。缺项、占位、未核实的前提或未处理的 `U-n` 都会被 `task_state.py` 拒绝：
+
+| 项 | 要回答的问题 |
+|---|---|
+| 验收对照 | criterion 的每条要求由哪一步实现、怎么验证 |
+| 关键前提 | 哪些事实错了就要改方案，实测出处在哪；没有出处先做最小实验 |
+| 基线 | 按哪个 commit 设计和修改，落后远端多少 |
+| 出错后果 | 低还是高；涉及资金 / 计费、批量写入、流量放大、权限安全的为高，须先经 approve |
+| 带入未决 | 仍未解决的 `U-n` 为何不阻塞本次实施 |
+
+写法见 [plan](../../skills/taskrail/references/plan.md)。脚本只能检查是否填写，内容是否真实仍靠执行者给出出处。
+
 ## 6. worktree 的实际行为
 
 每个必须修改的仓库都由同一入口准备：
 
 ```bash
-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--json]
+python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--fetch] [--json]
 ```
 
 - 分支为 `task/<task-id>`，每个仓库各有一个同名但相互独立的任务分支；传入子任务路径 `<parent>/subtasks/<child>` 时映射为目录 `worktrees/<parent>--<child>/<repo-id>/` 与分支 `task/<parent>--<child>`，避免跨父任务同名子任务撞车与 git 分支前缀冲突；传入 `<parent>/integration` 与多个 `--integrate <branch>` 时，在 `worktrees/<parent>--integration/<repo-id>/` 隔离合并多子任务分支验收（冲突自动 `merge --abort` 并返回冲突文件）。
 - 新建 worktree 不包含源仓 gitignored 的 `.env`、`node_modules` / `.venv`；运行测试前检查缺口并按项目脚本初始化，不自动复制源仓未提交改动。
-- 默认基线是有效 `origin/HEAD`，否则 `HEAD`；不自动 fetch。
+- 默认基线是有效 `origin/HEAD`，否则 `HEAD`；默认不联网，首次创建与 verify 前传 `--fetch` 更新远端引用。返回基线 commit、落后远端的提交数，以及源仓 checkout 是否就是该基线。
 - 注册表在 `worktrees/<task-id>/registry.json`，用于多仓登记和崩溃恢复。
 - 干净已有 worktree 可恢复；脏 worktree、source / branch 身份冲突、未登记同名分支会非零退出并保留现场。
 - 源 checkout 的分支和未提交修改保持原样；未提交输入不会自动复制。
@@ -145,7 +159,7 @@ python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <
 
 ### direct
 
-按 TASK / PLAN 的当前步骤实施，不建 driver，不走 handoff 门。适合不需要正式 OpenSpec 产物的任务；仍需 worktree、验证和 close，命中大型项目 / 重大改动 / 架构调整时同样须经 approve 放行（`task_state.py` 机械检查 `design/` 批准与 `PLAN.md` 实施确认）。human 进入实施前当前 PLAN 必须已确认，goal 需已简要复述。
+按 TASK / PLAN 的当前步骤实施，不建 driver，不走 handoff 门。适合不需要正式 OpenSpec 产物的任务；仍需 worktree、验证和 close，命中大型项目 / 重大改动 / 架构调整时同样须经 approve 放行（`task_state.py` 机械检查 `design/` 批准、`PLAN.md` 开工前提与实施确认）。human 进入实施前当前 PLAN 必须已确认，goal 需已简要复述。
 
 ### OpenSpec
 
@@ -161,7 +175,7 @@ driver 和子 changes 都在 workspace；子 change 按依赖滚动展开，全�
 
 ## 8. human、goal 与停点
 
-- human：新意图形成或变更后等明确确认；首次 execute 前或实施方案实质变化后再次等明确确认；低风险任务（未命中 design / approve / decompose、可用 git 还原、不涉公共契约 / schema / 迁移 / 共享配置 / 新增依赖 / 真阻塞动作）在首轮合并呈现意图复述与最小计划，用户一次确认即同时生效。router 选中 approve 时也等放行。有效且已确认的 resume 不重复停。
+- human：新意图形成或变更后等明确确认；首次 execute 前或实施方案实质变化后再次等明确确认；低风险任务（未命中 design / approve / decompose、出错后果为低、可用 git 还原、不涉公共契约 / schema / 迁移 / 共享配置 / 新增依赖 / 真阻塞动作）在首轮合并呈现意图复述与最小计划，用户一次确认即同时生效。router 选中 approve 时也等放行。有效且已确认的 resume 不重复停。
 - goal：意图与普通 PLAN 简要复述且不等用户；遇到大型项目 / 重大改动 / 架构调整时，首次方案落定或实质变更前仍先停等用户人话确认（仅本会话原话豁免时改为异源审），放行后后续切片与非重大 approve 由另一个模型审阅收敛，派不出时记录降级自审，不能宣称异源通过。
 - 未命中停点的 reference 切换、片间检查点和就绪子任务之间，两种模式都仅在用户认知有增量时同步并继续且不等回复；复述不算用户确认。
 - 两种模式都不会自动放行删除迁移数据、共享配置、线上 / 不可逆 / 对外发送、改 criterion、缺凭据等真阻塞。
@@ -179,7 +193,7 @@ driver 和子 changes 都在 workspace；子 change 按依赖滚动展开，全�
 
 用户改目标或新证据推翻认知时：
 
-1. 回 intent 按确认协议重新确认意图 / criterion，并使受影响的 PLAN 确认失效。
+1. 回 intent 按确认协议重新确认意图 / criterion，并使受影响的 PLAN 确认失效；用脚本修改非空 criterion 或重开任务时，旧确认自动回到 pending。
 2. 旧认知标 `refuted` / `superseded`，保留当前结论与证据。
 3. 只使受影响的计划、设计和未勾项失效，不重写无关历史。
 4. 已归档 OpenSpec 历史不改；需要时新增修订子 change。
@@ -188,7 +202,7 @@ TASK 约 6 KB、`context/current.md` 约 8 KB 是压缩软预算；超出后下�
 
 ## 10. 完成与旧任务恢复
 
-`status: done` 必须同时满足：当前代码证据证明 criterion、用户限制与交付标准满足、评审处置完毕、所有直接子任务 done、父集成与总判据通过、SUMMARY 完整。完成后发一次通知并同轮归档任务整树；不会自动 push 或合并。
+`status: done` 必须同时满足：当前代码证据证明 criterion、用户限制与交付标准满足、评审处置完毕、所有直接子任务 done、父集成与总判据通过、SUMMARY 完整。子任务验证通过并提交到任务分支即可 done，由父任务集成；用户放弃的任务归档后保持 `archived`。根任务完成后发一次通知并同轮归档任务整树；不会自动 push 或合并。
 
 旧任务里的 `phase/tier/status` 只作为历史元信息按现有产物兼容理解，不映射回固定双流程。伪造 `done` 缺 SUMMARY 或子任务未完成时，`reconcile --repair` 会修回 `active / close`；driver 已归档本身绝不会推出任务 done。
 

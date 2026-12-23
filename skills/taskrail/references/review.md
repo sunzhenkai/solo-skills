@@ -7,7 +7,7 @@
 用户明确要求独立评审、已确认方案（PLAN / design / approve）写明评审项，或任务命中观感交付验收（见 [done.md](done.md)「观感验收」）。
 
 ## 跳过条件
-默认跳过。未显式要求独立评审且非观感交付的常规代码任务（含跨模块、公共契约或较大 diff），由 execute 阶段 diff 自检与 verify 验证直接闭环，不自动进入本环节。
+默认跳过。未显式要求独立评审且非观感交付的常规代码任务（含跨模块、公共契约或较大 diff），由 execute 阶段的提交前 diff 自检（[execution-discipline.md](../../taskflow/references/execution-discipline.md)）与 verify 验证直接闭环，不自动进入本环节。
 
 ## 所需输入
 criterion、当前提交号或 worktree diff、审与不审范围、相关 design / 契约与运行态证据（截图 / 测试输出）。

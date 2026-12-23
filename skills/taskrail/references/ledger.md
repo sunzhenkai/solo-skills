@@ -41,7 +41,7 @@ python3 <taskrail>/scripts/task_state.py release <workspace> <task-path> --force
 
 1. 将 `current_ref` 切到 `plan` / `execute`、或把 `status` 置为 `done` 之前，把该任务连同父任务与直接子任务导出成临时快照根，结构与 [contract.md](contract.md) 相同：`<snapshot>/tasks/ongoing/<task-path>/`。
 2. 对快照跑 `task_state.py update <snapshot> <task-path> ...`；`execution: openspec` 再跑 `check_handoff.py <snapshot> <task-path>`。
-3. 都 exit 0 才用后端的版本锁写回；任一失败则后端状态保持不变，按报错补齐。
+3. 都 exit 0 才用后端的版本锁写回，输出的 `confirmations_reset` 列出的文档一并写回；任一失败则后端状态保持不变，按报错补齐。
 4. 快照用完即弃，后端是唯一状态源；`worktrees/` 与 `openspec/` 仍在真实 workspace。
 
 后端没有导出能力时停在当前环节并说明缺口，不直接写入目标状态。

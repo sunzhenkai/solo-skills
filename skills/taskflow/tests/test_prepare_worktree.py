@@ -36,9 +36,9 @@ class PrepareWorktreeTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def run_prepare(self, task: str = "demo-task", repo: str = "app") -> subprocess.CompletedProcess:
+    def run_prepare(self, task: str = "demo-task", repo: str = "app", *extra: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(SCRIPT), str(self.workspace), task, repo, str(self.source), "--json"],
+            [sys.executable, str(SCRIPT), str(self.workspace), task, repo, str(self.source), "--json", *extra],
             text=True, capture_output=True,
         )
 
@@ -286,6 +286,68 @@ class PrepareWorktreeTest(unittest.TestCase):
         self.assertTrue(Path(payload["worktree"]).is_dir())
         registry = json.loads((self.workspace / "worktrees" / "hook-fail" / "registry.json").read_text(encoding="utf-8"))
         self.assertIn("app", registry["repos"])
+
+    def add_remote(self, set_head: bool = True) -> Path:
+        remote, other = self.root / "remote.git", self.root / "other"
+        git(self.root, "init", "--bare", "-b", "main", str(remote))
+        git(self.source, "remote", "add", "origin", str(remote))
+        git(self.source, "push", "-u", "origin", "main")
+        if set_head:
+            git(self.source, "remote", "set-head", "origin", "main")
+        git(self.root, "clone", str(remote), str(other))
+        git(other, "config", "user.email", "tests@example.invalid")
+        git(other, "config", "user.name", "Tests")
+        return other
+
+    def push_change(self, other: Path, name: str) -> str:
+        (other / name).write_text(name, encoding="utf-8")
+        git(other, "add", name)
+        git(other, "commit", "-m", name)
+        git(other, "push", "origin", "main")
+        return git(other, "rev-parse", "HEAD")
+
+    def test_reports_baseline_and_only_fetches_on_request(self) -> None:
+        other = self.add_remote()
+        old = git(self.source, "rev-parse", "HEAD")
+        latest = self.push_change(other, "remote-one.txt")
+        stale = json.loads(self.run_prepare("stale").stdout)
+        self.assertEqual((stale["base"], stale["base_commit"]), ("origin/main", old))
+        self.assertFalse(stale["fetched"])
+        self.assertTrue(stale["source_head_matches_base"])
+        fresh = json.loads(self.run_prepare("fresh", "app", "--fetch").stdout)
+        self.assertTrue(fresh["fetched"])
+        self.assertEqual(fresh["base_commit"], latest)
+        self.assertEqual(fresh["remote_behind"], 0)
+        self.assertFalse(fresh["source_head_matches_base"])
+        self.assertEqual(git(self.source, "rev-parse", "HEAD"), old)
+        resumed = json.loads(self.run_prepare("stale").stdout)
+        self.assertEqual((resumed["base_commit"], resumed["remote_behind"]), (old, 1))
+        registry = json.loads((self.workspace / "worktrees/fresh/registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(registry["repos"]["app"]["base_commit"], latest)
+
+    def test_behind_count_uses_upstream_when_origin_head_is_unset(self) -> None:
+        other = self.add_remote(set_head=False)
+        self.push_change(other, "remote-one.txt")
+        payload = json.loads(self.run_prepare("no-head", "app", "--fetch").stdout)
+        self.assertEqual((payload["base"], payload["remote_behind"]), ("HEAD", 1))
+
+    def test_fetch_without_remote_fails_and_plain_run_reports_unknown(self) -> None:
+        failed = self.run_prepare("offline", "app", "--fetch")
+        self.assertEqual(failed.returncode, 7, failed.stdout)
+        self.assertFalse((self.workspace / "worktrees" / "offline" / "app").exists())
+        self.assertIsNone(json.loads(self.run_prepare("offline").stdout)["remote_behind"])
+
+    def test_resume_keeps_explicit_base(self) -> None:
+        self.add_remote()
+        git(self.source, "branch", "dep")
+        created = json.loads(self.run_prepare("dependent", "app", "--base", "dep").stdout)
+        resumed = json.loads(self.run_prepare("dependent").stdout)
+        self.assertEqual((created["base"], resumed["base"]), ("dep", "dep"))
+        self.assertEqual(resumed["base_commit"], created["base_commit"])
+        git(self.source, "branch", "-D", "dep")
+        gone = json.loads(self.run_prepare("dependent").stdout)
+        self.assertEqual(gone["base_commit"], created["base_commit"])
+        self.assertIsNone(gone["remote_behind"])
 
 
 if __name__ == "__main__":

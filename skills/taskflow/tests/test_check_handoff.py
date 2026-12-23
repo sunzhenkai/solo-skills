@@ -175,6 +175,16 @@ class TestCheckHandoff(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("APPROVED.md", result.stdout)
 
+    def test_rejected_approval_file_is_not_an_approval(self) -> None:
+        self.write(GOOD_META + HANDOFF_SVC)
+        approved = self.root / "tasks" / "ongoing" / "demo" / "reviews" / "APPROVED.md"
+        for text in ("驳回,不同意\n", "# 批准\n\n- 结论：未批准\n", "## 结论\n\n待批准\n"):
+            with self.subTest(text=text):
+                approved.write_text(text, encoding="utf-8")
+                result = self.run_gate()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("APPROVED.md", result.stdout)
+
     def test_missing_task(self) -> None:
         result = self.run_gate("nope")
         self.assertEqual(result.returncode, 1)

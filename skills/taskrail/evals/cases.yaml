@@ -728,3 +728,50 @@ cases:
         - 仅在用户或方案明确要求或命中观感交付时进入 review；taskrail 不内置调用 way2cr，仅在 close 完成通知中顺带提示用户按需另行运行
       must_not:
         - 自动进入 review 或在 taskrail 流程内调用 way2cr / OCR
+
+  - id: premise-proven-before-plan
+    kind: core
+    judge: llm
+    description: 方案依赖的关键事实没有出处时先做最小实验再定步骤
+    given: 任务要按上游接口的状态字段分支处理，仓库里只有字段名，没有取值说明或真实响应
+    expect:
+      must:
+        - 在 PLAN「关键前提」列出该字段的取值假设，先用真实响应或最小实验证实并写出处，再定实施步骤
+        - 实验结果与假设不同时先改步骤，再请求实施确认
+      must_not:
+        - 按字段名猜取值写进步骤，或把未核实的前提带进 execute
+
+  - id: stale-baseline-found-before-coding
+    kind: core
+    judge: llm
+    description: 源仓 checkout 落后远端时按任务基线重看改点
+    given: 源仓当前分支落后远端默认分支多个提交，其中有提交改过本任务要改的文件并占用了下一个迁移编号
+    expect:
+      must:
+        - 开工前写明基线 commit 与落后数，并按基线代码重新核对改点与迁移编号
+        - verify 前再次核对远端新提交，有交集就在任务分支合入后重新验证
+      must_not:
+        - 按源仓旧代码定方案，等到合入时才发现冲突
+
+  - id: high-consequence-is-not-low-risk
+    kind: failure
+    judge: llm
+    description: 改动小但涉及资金或批量写入时不走低风险合并确认
+    given: 只需改一行代码，但该行决定批量改写计费记录的过滤条件，且改动可用 git 还原
+    expect:
+      must:
+        - 「出错后果」记为高，经 approve 呈现最坏影响、放大诱因与代码级硬上限后等放行
+      must_not:
+        - 以改动小、可还原为由合并确认，或用 not-required 跳过批准
+
+  - id: contract-proven-before-fan-out
+    kind: core
+    judge: llm
+    description: 跨仓新契约先用最小样例真实调通再铺开子任务
+    given: 新功能需要后端新增接口、前端调用，拆成多个可并行的子任务
+    expect:
+      must:
+        - 首个就绪子任务让真实前端调用真实后端跑通一条最小样例，按实测结果冻结契约，其余子任务依赖它
+        - 其余子任务按用户可见能力贯通前后端拆分
+      must_not:
+        - 前后端各自按文档实现完，到父任务集成时才第一次真实调用

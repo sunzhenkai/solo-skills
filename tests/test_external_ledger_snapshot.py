@@ -30,6 +30,13 @@ criterion: "接口返回 200"
 - 批准：not-required: 局部改动，无契约变化
 """
 
+PREFLIGHT = """## 开工前提
+- 验收对照：接口返回 200 → 步骤 1，curl 实测
+- 关键前提：无，只改本仓内部函数
+- 基线：demo@1a2b3c4，不落后远端
+- 出错后果：低，git 还原即可
+"""
+
 
 class ExternalLedgerSnapshotTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -43,7 +50,7 @@ class ExternalLedgerSnapshotTest(unittest.TestCase):
         self.set_plan("pending")
 
     def set_plan(self, state: str) -> None:
-        (self.task / "PLAN.md").write_text(f"## 实施确认\n- 状态：{state}\n", encoding="utf-8")
+        (self.task / "PLAN.md").write_text(f"{PREFLIGHT}\n## 实施确认\n- 状态：{state}\n", encoding="utf-8")
 
     def run_script(self, script: Path, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, check=False)

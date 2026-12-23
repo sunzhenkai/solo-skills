@@ -27,7 +27,7 @@ criterion、当前 plan、explore / diagnose 证据和已解决的 grill 决定�
 接口与依赖明确，兼容 / 回滚可走，验证能覆盖 criterion；未决项显式且不会被当成已定；大型项目、重大改动或架构调整已具备面向用户的人话方案摘要。
 
 ## 退出与重入
-命中 [approve.md](approve.md) 进入条件的方案转 approve 落 `reviews/APPROVED.md` 后再进 decompose / plan / execute；其余直接转 decompose / plan / execute。实现发现设计不足时带新证据重入，只修订受影响部分。
+命中 [approve.md](approve.md) 进入条件的方案转 approve（要拆分时连同 ROADMAP 草案一起放行）落 `reviews/APPROVED.md`，再进 decompose / plan / execute；其余直接转 decompose / plan / execute。实现发现设计不足时带新证据重入，只修订受影响部分。
 
 ## 方案细则（可选）
 

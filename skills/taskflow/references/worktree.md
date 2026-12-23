@@ -16,16 +16,17 @@ source checkout 可在 workspace 内外；workspace 本身也可以是项目仓�
 ## 唯一准备入口
 
 ```bash
-python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--integrate <ref> ...] [--run-setup] [--json]
+python3 <taskflow>/scripts/prepare_worktree.py <workspace> <task-id> <repo-id> <source-repo> [--base <ref>] [--fetch] [--integrate <ref> ...] [--run-setup] [--json]
 ```
 
 脚本行为：
 
-- 校验 task / repo id，解析 source git root，默认基线为有效 origin/HEAD，否则 HEAD；不自动联网 fetch。
+- 校验 task / repo id，解析 source git root，默认基线为有效 origin/HEAD，否则 HEAD；恢复时沿用登记的 base。默认不联网，传 `--fetch` 才更新源仓的远端引用（不动源仓 checkout），失败返回退出码 7。
+- 返回 `base_commit`（任务分支的分叉点）、`remote_behind`（远端比任务分支多出的提交数；无远端引用为 null，未 `--fetch` 时只反映上次拉取）、`source_head_matches_base`（为 false 时源仓 checkout 不是任务基线，以 worktree 代码为准）。首次创建与 verify 前传 `--fetch`。
 - 新建幂等；已存在且干净的 worktree 核对 source、branch、common git dir 后恢复。
 - 未登记分支已存在、repo_id 指向其他 source、branch 不匹配时拒绝，不静默复用旧任务。
 - 脏 worktree 返回非 0 并保留现场；不得 stash / reset / 覆盖用户改动。
-- 注册表写 `worktrees/<task-id>/registry.json`，含 source、worktree、branch、base，供 resume 和崩溃恢复核对。
+- 注册表写 `worktrees/<task-id>/registry.json`，含 source、worktree、branch、base、base_commit，供 resume 和崩溃恢复核对。
 - worktree 位于 source 内部时才把对应顶层目录写 `.git/info/exclude`。
 
 把脚本返回信息写 TASK「涉及仓库」。实现者只拿对应 worktree 绝对路径；OpenSpec 命令仍在 workspace 运行。
