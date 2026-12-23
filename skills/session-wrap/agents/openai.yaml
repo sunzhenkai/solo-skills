@@ -1,0 +1,4 @@
+interface:
+  display_name: "Session Wrap"
+  short_description: "会话收尾：先判完成度与验收时效，第一轮只读列清单等确认再收口"
+  default_prompt: "用 $session-wrap 做会话收尾：第 0 步核对目标与验收时效，未完成抛继续/暂停/放弃，已完成只读盘点交付、合入、生效、清理与遗留，经确认后执行并给放手结论。"

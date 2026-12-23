@@ -11,6 +11,8 @@
 
 **工具命令优先**：先跑 `pnpm create vite` / `create-next-app` / `shadcn init` / Storybook init。官方 CLI 可用时不要手写 `package.json`、Vite / Next 或 Tailwind 配置来「等价生成」。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
 
+**目录**：[分层](#分层) · [建议 → init 行为](#建议--init-行为) · [Worktree / Playbook / CI](#worktree-自举playbook-与两级-ci两条路径共用) · [Vite 路径（默认）](#vite-路径默认) · [Next.js 路径](#nextjs-路径)
+
 ## 分层
 
 「建议」列决定 init 是否默认装入（见下节）。

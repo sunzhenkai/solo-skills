@@ -15,6 +15,8 @@
 
 关系（某实体采用某概念）用正文和 `[[wikilink]]` 表达，不要做成第三种页面类型，也不要把双方名字拼进概念标题。
 
+**目录**：[Frontmatter](#frontmatter) · [坑与排查模式](#坑与排查模式) · [实体 vs 概念](#实体-vs-概念) · [项目 Atlas 入口](#项目-atlas-入口) · [模板](#模板init-时写入-wikitemplates) · [链接](#链接)
+
 ## Frontmatter
 
 业务页：

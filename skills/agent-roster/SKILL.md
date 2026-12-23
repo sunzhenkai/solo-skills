@@ -1,7 +1,7 @@
 ---
 id: agent-roster
 name: agent-roster
-description: agent 名册与受控委派（本机执行、多机登记）：按 Role 默认 Endpoint 委派计划/评审/实施、探测查询名册，或按 Stage 编排多 agent 工作流（flow 模式，原 agent-roster-flow）。
+description: agent 名册与受控委派（本机执行、多机登记）：按 Role 默认 Endpoint 委派计划/评审/实施、探测查询名册，或按 Stage 编排多 agent 工作流（flow 模式，原 agent-roster-flow）。需委派外部 agent、查管名册或跨模型编排时使用。
 ---
 
 # Agent Roster

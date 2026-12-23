@@ -2,6 +2,8 @@
 
 `layout_flow.py`、`validate_flow.py`、`render_flow.py` 与 `build_atlas.py` 共同消费同一份 JSON 文件。
 
+**目录**：[档位模式](#档位模式metamode) · [顶层结构](#顶层结构) · [字段说明](#字段说明)（[configs](#configs去重真实全量配置仓库) / [spine](#spine顶部主干阶段导览推荐) / [lanes](#lanes) / [services](#services虚线边界) / [nodes](#nodes) / [flow & sample](#结构化-flow-与步骤级数据样例sample) / [edges](#edges) / [concepts](#concepts) / [logicExplainers](#logicexplainers顶栏核心逻辑解读-多-tab-白话面板)） · [伪代码规范](#伪代码规范pseudocode-强制标准)
+
 ## 档位模式（`meta.mode`）
 
 | 维度 | `standard`（默认，快速出图与评审） | `deep`（详尽梳理 / 归档 Markdown 知识库） |

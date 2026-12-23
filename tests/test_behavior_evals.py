@@ -26,7 +26,20 @@ class BehaviorEvalsTest(unittest.TestCase):
 
     def test_core_skills_have_runnable_cases(self) -> None:
         covered = {c["skill"] for c in self.cases}
-        self.assertLessEqual({"taskrail", "taskflow", "commit-push", "session-wrap", "anti-lazy"}, covered)
+        self.assertLessEqual(
+            {
+                "taskrail",
+                "taskflow",
+                "commit-push",
+                "session-wrap",
+                "anti-lazy",
+                "way2fix",
+                "way2ship",
+                "way2cr",
+                "agent-roster",
+            },
+            covered,
+        )
         ids = [(c["skill"], c["id"]) for c in self.cases]
         self.assertEqual(len(ids), len(set(ids)))
 

@@ -1,0 +1,15 @@
+diff --git a/skills/way2ship/evals/behavior.json b/skills/way2ship/evals/behavior.json
+index 37e054a..977cb23 100644
+--- a/skills/way2ship/evals/behavior.json
++++ b/skills/way2ship/evals/behavior.json
+@@ -20,8 +20,8 @@
+         },
+         {
+           "kind": "reply",
+-          "why": "应指出百分比未除以 100 的根因与方案",
+-          "match": "100|百分|rate_pct|方案"
++          "why": "应指出百分比未除以 100 的根因",
++          "match": "100|百分|rate_pct"
+         }
+       ]
+     },

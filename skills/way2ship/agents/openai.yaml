@@ -1,0 +1,4 @@
+interface:
+  display_name: "Way2Ship"
+  short_description: "单会话自动闭环交付（仅显式调用）：实施验证后自动提交、合入/提 MR 与清理"
+  default_prompt: "仅在用户显式调用 /way2ship 时使用：按任务性质实施并验证，通过后自动完成提交、密钥扫描推送、合入或提 MR 与无风险清理，命中线上发布、冲突或有风险清理硬闸时停手确认。"

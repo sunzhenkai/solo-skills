@@ -1,0 +1,26 @@
+diff --git a/skills/project-init/references/frontend.md b/skills/project-init/references/frontend.md
+index d528a32..9545bff 100644
+--- a/skills/project-init/references/frontend.md
++++ b/skills/project-init/references/frontend.md
+@@ -11,6 +11,8 @@
+ 
+ **工具命令优先**：先跑 `pnpm create vite` / `create-next-app` / `shadcn init` / Storybook init。官方 CLI 可用时不要手写 `package.json`、Vite / Next 或 Tailwind 配置来「等价生成」。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
+ 
++**目录**：[分层](#分层) · [建议 → init 行为](#建议--init-行为) · [Worktree / Playbook / CI](#worktree-自举playbook-与两级-ci两条路径共用) · [Vite 路径（默认）](#vite-路径默认) · [Next.js 路径](#nextjs-路径)
++
+ ## 分层
+ 
+ 「建议」列决定 init 是否默认装入（见下节）。
+diff --git a/skills/project-init/references/python-api.md b/skills/project-init/references/python-api.md
+index 4b86c86..93a9e53 100644
+--- a/skills/project-init/references/python-api.md
++++ b/skills/project-init/references/python-api.md
+@@ -4,6 +4,8 @@
+ 
+ **工具命令优先**：项目骨架用 `uv init`、`uv add`、`django-admin startproject` 等官方命令生成，由官方 CLI 产出 `pyproject.toml` 与初始目录树。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
+ 
++**目录**：[分层](#分层) · [建议 → init 行为](#建议--init-行为) · [需求 → 选层](#需求--选层) · [共用约定](#共用所有-python-api-路径) · [FastAPI](#fastapi默认) · [Django](#django特定场景) · [Flask](#flask用户点名) · [Litestar](#litestar用户点名) · [可选层](#可选层按需不预装) · [align 对照](#align-对照)
++
+ ## 分层
+ 
+ 「建议」列决定 init 是否默认装入（见下节）。

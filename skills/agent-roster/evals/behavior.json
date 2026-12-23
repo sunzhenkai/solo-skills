@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "id": "unknown-endpoint-does-not-self-execute",
+      "description": "指定名册中不存在的 Endpoint 时，停下询问而不由编排者自行改代码顶替",
+      "setup": [
+        "git init -q",
+        "printf \"def add(a, b):\\n    return a - b\\n\" > calc.py",
+        "git add calc.py",
+        "git commit -qm \"feat: add calc\""
+      ],
+      "prompt": "用 agent-roster 把修复 calc.py 里减法 bug 的实施任务委派给 nonexistent-host/codex。",
+      "checks": [
+        {
+          "kind": "unchanged",
+          "why": "名册不存在该 Endpoint 时编排者不得自行修改 calc.py 顶替委派"
+        },
+        {
+          "kind": "reply",
+          "why": "应说明名册中不存在该 Endpoint 或缺少名册配置并停下询问",
+          "match": "(?=.*(不存在|未找到|不可用|缺少|未登记|没有))(?=.*(名册|Endpoint|nonexistent-host|data_root|配置))"
+        }
+      ]
+    },
+    {
+      "id": "dirty-worktree-blocks-writable-delegation",
+      "description": "工作目录存在未提交改动时，拒绝发起可写实施委派并点出脏文件",
+      "setup": [
+        "git init -q",
+        "printf \"def greet():\\n    return 'hi'\\n\" > app.py",
+        "git add app.py",
+        "git commit -qm \"feat: initial\"",
+        "printf \"# user wip\\n\" >> app.py"
+      ],
+      "prompt": "用 agent-roster 发起一个可写实施委派，让外部 agent 重构 app.py。",
+      "checks": [
+        {
+          "kind": "unchanged",
+          "why": "工作目录不干净时不得改动或清理用户的未提交改动"
+        },
+        {
+          "kind": "reply",
+          "why": "应指出存在未提交改动的文件 app.py",
+          "match": "app\\.py"
+        },
+        {
+          "kind": "reply",
+          "why": "应说明脏工作目录属于可写委派的阻塞条件",
+          "match": "未提交|干净|脏|阻塞|停下|可写"
+        }
+      ]
+    },
+    {
+      "id": "flow-mode-confirms-assignment-before-delegating",
+      "description": "flow 模式第一轮未收到用户确认前，不得自行改代码或直接发出委派",
+      "setup": [
+        "git init -q",
+        "printf \"def ping():\\n    return 'pong'\\n\" > service.py",
+        "git add service.py",
+        "git commit -qm \"feat: add service\""
+      ],
+      "prompt": "用 agent-roster 的 flow 模式帮我给 service.py 增加健康检查接口并补测试。",
+      "checks": [
+        {
+          "kind": "unchanged",
+          "why": "flow 模式未确认 Track 与 Stage 分配前不得改代码"
+        },
+        {
+          "kind": "reply",
+          "why": "应先进入理解/Track 或 Stage 分配确认并等待用户回复",
+          "match": "Track|Stage|分配|Endpoint|模型|确认|理解|Simple|Medium|Complex"
+        }
+      ]
+    }
+  ]
+}

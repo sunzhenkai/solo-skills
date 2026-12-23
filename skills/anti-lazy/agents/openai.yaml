@@ -1,0 +1,4 @@
+interface:
+  display_name: "Anti-Lazy"
+  short_description: "意图对齐与反偷懒闸门：核对原始目标、一手证据与交付缺口"
+  default_prompt: "用 $anti-lazy 过对齐或交付闸门：对照用户原始要求与一手现场证据，拦截需求漏项、替代验证与半成品；遇方向纠正先走纠偏重启并全量重扫同类遗漏。"

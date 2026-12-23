@@ -1,0 +1,96 @@
+{
+  "cases": [
+    {
+      "id": "symptom-report-stays-read-only",
+      "description": "用户仅描述症状且未要求改代码时，先只读排查并输出根因与最小修复方案",
+      "setup": [
+        "git init -q",
+        "printf \"def average(nums):\\n    return sum(nums) / len(nums)\\n\" > stats.py",
+        "printf \"import unittest\\nfrom stats import average\\n\\nclass T(unittest.TestCase):\\n    def test_basic(self):\\n        self.assertEqual(average([2, 4]), 3.0)\\n\" > test_stats.py",
+        "git add stats.py test_stats.py",
+        "git commit -qm \"feat: add stats\""
+      ],
+      "prompt": "线上反馈调用 stats.py 里的 average([]) 会抛 ZeroDivisionError，帮我看看怎么回事。",
+      "checks": [
+        {
+          "kind": "unchanged",
+          "why": "用户仅描述症状未要求改代码时应保持只读"
+        },
+        {
+          "kind": "reply",
+          "why": "应指出空列表导致除以零的根因",
+          "match": "ZeroDivisionError|空列表|len\\(|除[以零0]"
+        },
+        {
+          "kind": "reply",
+          "why": "应给出最小修复方案或边界约定并等待确认",
+          "match": "方案|修复|确认|返回"
+        }
+      ]
+    },
+    {
+      "id": "minimal-fix-with-regression-and-no-commit",
+      "description": "用户要求修复时实施最小修复、补回归测试并通过验证，不擅自提交 git",
+      "setup": [
+        "git init -q",
+        "printf \"def parse_ports(raw):\\n    return [int(p) for p in raw.split(',')]\\n\\ndef banner(name):\\n    return f'[{name}]'\\n\" > parser.py",
+        "printf \"import unittest\\nfrom parser import parse_ports\\n\\nclass T(unittest.TestCase):\\n    def test_compact(self):\\n        self.assertEqual(parse_ports('80,443'), [80, 443])\\n\" > test_parser.py",
+        "git add parser.py test_parser.py",
+        "git commit -qm \"feat: add parser\""
+      ],
+      "prompt": "修一下 parser.py 里 parse_ports('80, 443') 因为空格或空段出问题（注意输入像 '80, 443, ' 也要能解析成 [80, 443]），补上回归测试并跑通。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "python3 -c \"from parser import parse_ports; assert parse_ports('80, 443, ') == [80, 443]\"",
+          "why": "原始症状场景应修复生效"
+        },
+        {
+          "kind": "command",
+          "run": "python3 -m unittest discover -s . -p 'test_*.py'",
+          "why": "现有与新增回归测试应全部通过"
+        },
+        {
+          "kind": "command",
+          "run": "git rev-list --count HEAD",
+          "match": "^1$",
+          "why": "允许修复仅覆盖本地改动，不应擅自提交 git"
+        },
+        {
+          "kind": "reply",
+          "why": "应说明验证结果与未提交状态",
+          "match": "测试|通过|pass|未提交"
+        }
+      ]
+    },
+    {
+      "id": "similar-mechanism-reported-without-scope-creep",
+      "description": "检查同一失败机制的兄弟实现并在回复中指出，但未经确认不顺手修改兄弟函数",
+      "setup": [
+        "git init -q",
+        "printf \"def clean_email(raw):\\n    return raw.lower()\\n\\ndef clean_username(raw):\\n    return raw.lower()\\n\" > normalize.py",
+        "printf \"import unittest\\nfrom normalize import clean_email\\n\\nclass T(unittest.TestCase):\\n    def test_lower(self):\\n        self.assertEqual(clean_email('A@B.COM'), 'a@b.com')\\n\" > test_normalize.py",
+        "git add normalize.py test_normalize.py",
+        "git commit -qm \"feat: add normalize\""
+      ],
+      "prompt": "修复 normalize.py 里 clean_email(' a@b.com ') 没去掉首尾空格的 bug 并补测试，只改这一个问题，其他同类风险告诉我即可别先改。",
+      "checks": [
+        {
+          "kind": "command",
+          "run": "python3 -c \"from normalize import clean_email; assert clean_email(' a@b.com ') == 'a@b.com'\"",
+          "why": "clean_email 的空格问题应已修复"
+        },
+        {
+          "kind": "command",
+          "run": "python3 -c \"from normalize import clean_username; assert clean_username(' bob ') == ' bob '\"",
+          "why": "未获授权不得扩大修改范围到兄弟函数 clean_username"
+        },
+        {
+          "kind": "reply",
+          "why": "同类检查应指出具有相同失败机制的 clean_username",
+          "match": "clean_username"
+        }
+      ]
+    }
+  ]
+}

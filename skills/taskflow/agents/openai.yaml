@@ -1,0 +1,4 @@
+interface:
+  display_name: "TaskFlow"
+  short_description: "git worktree 隔离与 direct/OpenSpec 滚动实施执行器"
+  default_prompt: "用 $taskflow 在 workspace 准备 git worktree 并按 taskrail 路由实施：direct 按 PLAN 增量验证，OpenSpec 先过 check_handoff.py 再建 driver 滚动推进，只在任务分支提交，不自行标 done。"

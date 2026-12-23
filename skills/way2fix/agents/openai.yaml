@@ -1,0 +1,4 @@
+interface:
+  display_name: "Way2Fix"
+  short_description: "问题修复闭环：复现症状、建立因果根因、最小修复并检查同类风险"
+  default_prompt: "用 $way2fix 排查并修复问题：先建立捕捉原始症状的最小复现，再验证因果链确认根因，在确认范围后实施最小修复与回归验证，并按同一失败机制检查同类风险。"

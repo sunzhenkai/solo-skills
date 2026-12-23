@@ -4,6 +4,8 @@
 
 **工具命令优先**：项目骨架用 `uv init`、`uv add`、`django-admin startproject` 等官方命令生成，由官方 CLI 产出 `pyproject.toml` 与初始目录树。CLI 缺失时先按 `SKILL.md` 询问是否补齐。
 
+**目录**：[分层](#分层) · [建议 → init 行为](#建议--init-行为) · [需求 → 选层](#需求--选层) · [共用约定](#共用所有-python-api-路径) · [FastAPI](#fastapi默认) · [Django](#django特定场景) · [Flask](#flask用户点名) · [Litestar](#litestar用户点名) · [可选层](#可选层按需不预装) · [align 对照](#align-对照)
+
 ## 分层
 
 「建议」列决定 init 是否默认装入（见下节）。

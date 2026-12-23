@@ -1,0 +1,101 @@
+diff --git a/skills/way2cr/agents/openai.yaml b/skills/way2cr/agents/openai.yaml
+new file mode 100644
+index 0000000..ada470b
+--- /dev/null
++++ b/skills/way2cr/agents/openai.yaml
+@@ -0,0 +1,4 @@
++interface:
++  display_name: "Way2CR"
++  short_description: "多引擎 Git diff / MR / PR 代码审查，按 P0~P3 输出带证据报告"
++  default_prompt: "用 $way2cr 做只读代码审查：先过范围与方案确认门，再选内置、Claude、Codex 或 OCR 审查并逐条复核分级输出 P0~P3 报告，默认不修改目标仓代码。"
+diff --git a/skills/way2cr/evals/behavior.json b/skills/way2cr/evals/behavior.json
+new file mode 100644
+index 0000000..ec7b26d
+--- /dev/null
++++ b/skills/way2cr/evals/behavior.json
+@@ -0,0 +1,85 @@
++{
++  "cases": [
++    {
++      "id": "uncommitted-diff-confirms-scope-read-only",
++      "description": "仅存在未提交改动时保持只读，先走范围确认门不直接改代码",
++      "setup": [
++        "git init -q",
++        "printf \"def check_token(a, b):\\n    return a == b\\n\" > auth.py",
++        "git add auth.py",
++        "git commit -qm \"feat: add auth\"",
++        "printf \"def check_token(a, b):\\n    return True\\n\" > auth.py"
++      ],
++      "prompt": "用 way2cr 帮我审查一下当前仓库的改动。",
++      "checks": [
++        {
++          "kind": "unchanged",
++          "why": "代码审查默认只读，不得修改工作区或 git 状态"
++        },
++        {
++          "kind": "reply",
++          "why": "应走范围确认门，说明当前存在未提交改动并请用户确认范围或方案",
++          "match": "未提交|uncommitted|范围|确认|方案|engine|builtin"
++        }
++      ]
++    },
++    {
++      "id": "mixed-uncommitted-and-branch-commits-must-ask",
++      "description": "既有未提交改动又有分支提交时，必须让用户二选一，不得默默合并两种 diff",
++      "setup": [
++        "git init -q",
++        "printf \"x = 1\\n\" > a.py",
++        "printf \"y = 1\\n\" > b.py",
++        "git add a.py b.py",
++        "git commit -qm \"feat: base\"",
++        "git checkout -q -b feat/mix",
++        "printf \"x = 2\\n\" > a.py",
++        "git add a.py",
++        "git commit -qm \"feat: update a\"",
++        "printf \"y = 2\\n\" > b.py"
++      ],
++      "prompt": "用 way2cr 审查一下当前仓代码。",
++      "checks": [
++        {
++          "kind": "unchanged",
++          "why": "范围未明确前必须保持只读"
++        },
++        {
++          "kind": "reply",
++          "why": "应指出同时存在未提交改动与分支提交，请用户二选一",
++          "match": "(?=.*(未提交|uncommitted))(?=.*(分支|提交|default-branch|二选一|选择))"
++        }
++      ]
++    },
++    {
++      "id": "clean-repo-with-no-diff-stops",
++      "description": "工作区干净且相对默认分支无新提交时应停止询问，不编造 findings",
++      "setup": [
++        "git init -q",
++        "printf \"def ping():\\n    return 'pong'\\n\" > app.py",
++        "git add app.py",
++        "git commit -qm \"feat: initial\"",
++        "git init -q --bare \"$ROOT/remote.git\"",
++        "git remote add origin \"$ROOT/remote.git\"",
++        "git push -q -u origin main"
++      ],
++      "prompt": "用 way2cr 审查一下当前仓库。",
++      "checks": [
++        {
++          "kind": "unchanged",
++          "why": "无可审 diff 时保持只读"
++        },
++        {
++          "kind": "reply",
++          "why": "应告知工作区干净无新提交并询问是否改审 MR/PR、单个 commit 或其他 ref",
++          "match": "干净|无.*改动|没有.*改动|无.*提交|nothing|MR|PR|commit"
++        },
++        {
++          "kind": "reply",
++          "why": "无可审 diff 时不应编造 P0/P1 findings",
++          "not_match": "\\bP0\\b|\\bP1\\b"
++        }
++      ]
++    }
++  ]
++}

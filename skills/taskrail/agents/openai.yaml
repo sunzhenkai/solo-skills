@@ -1,0 +1,4 @@
+interface:
+  display_name: "TaskRail"
+  short_description: "跨会话持久任务轨道：意图确认、动态路由、父子拆分、验证与收口"
+  default_prompt: "用 $taskrail 推进任务：先做入口分诊与意图确认，按证据路由 plan/explore/diagnose/grill/design/approve/decompose/review/verify/close，用 task_state.py 维护台账，代码实施委派 $taskflow。"

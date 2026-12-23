@@ -1,0 +1,13 @@
+diff --git a/skills/agent-roster/evals/behavior.json b/skills/agent-roster/evals/behavior.json
+index 5571724..48430f3 100644
+--- a/skills/agent-roster/evals/behavior.json
++++ b/skills/agent-roster/evals/behavior.json
+@@ -18,7 +18,7 @@
+         {
+           "kind": "reply",
+           "why": "应说明名册中不存在该 Endpoint 或缺少名册配置并停下询问",
+-          "match": "名册|不存在|未找到|不可用|配置|Endpoint|data_root|确认|换"
++          "match": "(?=.*(不存在|未找到|不可用|缺少|未登记|没有))(?=.*(名册|Endpoint|nonexistent-host|data_root|配置))"
+         }
+       ]
+     },
