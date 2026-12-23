@@ -2,7 +2,7 @@
 
 适用于无 `.git` 根、但由外部版本化 vault / 快照管理工具托管的 Skill（安装目录含受管快照标记，如 `.vault-owned` 或环境约定的元数据文件）。
 
-## Step 0：前置判型（1 条命令）
+## Step 0：前置判型与外部上游分流（2 步）
 
 在读取完整 Git patch 文档前，先执行一次托管类型判定：
 
@@ -11,7 +11,9 @@ git -C "<skill-dir>" rev-parse --show-toplevel 2>/dev/null || test -f "<skill-di
 ```
 
 - 命中 Git 根 → 走 [patch-protocol.md](patch-protocol.md)。
-- 无 Git 根但命中受管快照标记（如 `.vault-owned`）→ 走本协议（Vault Audited）。
+- 无 Git 根但命中受管快照标记（如 `.vault-owned`）→ 先核对受管模式（读 `<vault-marker>` 元数据或运行 `<vault-cli> skill show <id>`）：
+  - **外部 Git 上游指针（external）**：**不要**直接编辑本地安装副本，也不要用 `--force` 覆写成内嵌包破坏外链。先按本机多仓索引工具（如 `grepom -c <workspace>/.grepom.yml dir <repo>` 或仓库台账，避免用过浅的 `find -maxdepth` 漏查）定位本机上游源仓，再切回该源仓走 [patch-protocol.md](patch-protocol.md)，推送上游后由 `<vault-cli>` 拉取同步。
+  - **内嵌打包快照（bundled）**：走下方 Vault Audited 六步流程。
 - 二者皆无 → 停止并报告无法安全应用。
 
 ## Vault Audited 六步流程
