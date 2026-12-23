@@ -1,0 +1,15 @@
+diff --git a/skills/commit-push/tests/test_commit_push_contract.py b/skills/commit-push/tests/test_commit_push_contract.py
+index f1dcf80..0b6f264 100644
+--- a/skills/commit-push/tests/test_commit_push_contract.py
++++ b/skills/commit-push/tests/test_commit_push_contract.py
+@@ -76,7 +76,9 @@ class ScaleRoutingContract(unittest.TestCase):
+     def test_commit_uses_multi_m_without_command_substitution_and_lazy_secret_ref(self) -> None:
+         sec = self.text.split("## 提交并推送", 1)[1].split("\n## ", 1)[0]
+         self.assertIn("git commit -m '首行摘要' -m '变更原因。'", sec)
+-        self.assertNotIn("$(cat <<'EOF'", sec)
++        bash_block = sec.split("```bash", 1)[1].split("```", 1)[0]
++        self.assertNotIn("$(cat <<'EOF'", bash_block)
++        self.assertNotIn("git commit -m \"$(", sec)
+         scan_sec = self.text.split("## push 前扫密钥", 1)[1].split("\n## ", 1)[0]
+         self.assertIn("grepom scan -p .", scan_sec)
+         self.assertIn("仅在命中或 `grepom version` 早于 `v0.1.15` 时读 [references/secret-scan.md]", scan_sec)

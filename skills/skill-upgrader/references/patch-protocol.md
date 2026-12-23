@@ -1,17 +1,19 @@
 # Patch Protocol
 
-本协议定义 `skill-upgrader` 生成的更新记录。所有 diff 路径相对**包含目标 Skill 的 Git 仓库根**；记录目录落在目标 Skill 内。
+本协议定义 `skill-upgrader` 生成的更新记录。所有 diff 路径相对**包含目标 Skill 的 Git 仓库根**；记录目录落在 `<audit-dir>`。
 
 ## 目录
 
 ```text
-<skill-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/
+<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/
 ├── proposal.md
 ├── change.patch
 └── result.md
 ```
 
 `<skill-dir>` 是含有待改 `SKILL.md` 的目录（任意仓库中的任意 Skill）。
+
+`<audit-dir>` 按宿主仓约定确定：仓库根 `AGENTS.md` 声明了审计根（如 `audit/<id>/`）时用它，让审计历史不随 Skill 安装分发；未声明时等于 `<skill-dir>`。`evolve` 的 `evolutions/` 用同一个 `<audit-dir>`。
 
 ## proposal.md
 
@@ -107,13 +109,13 @@ index 1111111..2222222 100644
 
 ## 目录规则（原 SKILL.md「Patch 目录协议」）
 
-每轮在**目标 Skill 目录**下创建新目录（不是本 skill 自己的目录，除非目标就是本 skill）：
+每轮在**目标 Skill 的 `<audit-dir>`** 下创建新目录（不是本 skill 自己的目录，除非目标就是本 skill）：
 
 目录结构见上「目录」。
 
 - `<slug>`：小写英文、数字和连字符，概括单一改动目的。
 - 目录必须全新；不得覆盖、改写或删除历史 patch 目录。
-- `<skill-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+- `<audit-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
 - `change.patch` 为 unified diff；路径相对**包含该 Skill 的 Git 仓库根**，且只触及该 `<skill-dir>/` 下生产内容。
 - patch 可增删改 `SKILL.md`、`references/`、`scripts/`、`assets/`、测试及 `self-upgrade` 所需的 `examples/` `evals/` `experience/`，但**不得**修改任何已有 `patches/` 历史记录。
 

@@ -14,7 +14,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进�
 
 | Skill | 职责 |
 |-------|------|
-| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
+| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<audit-dir>/patches/` |
 | `evolve` 模式（原 `skill-evolver`） | 基于多次真实执行：提案 → `evolutions/` 候选 → eval → 晋升生产稿；进入时读 [references/evolve.md](references/evolve.md) |
 | `agent-docs` | 提示词与文档内容的指导者与审阅者（从零创建 Skill、更新 `AGENTS.md`、独立评审，以及本 skill 改写正文时的信息落点、写作剪枝与自审准则源） |
 
@@ -62,7 +62,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进�
 
 ## Patch 目录协议
 
-定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含受管快照标记（如 `.vault-owned`）走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
+定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（建 `<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/`；`<audit-dir>` 是宿主仓 `AGENTS.md` 声明的审计根下该 Skill 的目录，未声明时即 `<skill-dir>`），无 Git 根但含受管快照标记（如 `.vault-owned`）走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
 
 ## 工作流（两模式共用）
 

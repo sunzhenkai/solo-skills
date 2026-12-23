@@ -11,7 +11,7 @@
 **冲突**：是否与现有 frontmatter、门禁、流程、脚本、测试或其他 Skill 职责冲突？
 任一项不明确或存在多种会显著改变结果的解释时，先向用户提出聚焦问题，不写 patch。发现请求不合理或冲突时，说明依据并给出最小替代方案；不得机械执行。
 目录必须全新；不得覆盖、改写或删除历史 patch 目录。
-`<skill-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+`<audit-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
 patch 可增删改 `SKILL.md`、`references/`、`scripts/`、`assets/`、测试及 `self-upgrade` 所需的 `examples/` `evals/` `experience/`，但**不得**修改任何已有 `patches/` 历史记录。
 定位仓库根：从 `<skill-dir>` 向上找 Git 根。找不到 Git 根则停止并说明无法安全 `git apply`，不要改用直接写文件绕过。
 生产稿定位：以含 `SKILL.md` 的目录为准。不要改用户主目录或其它工具同步生成的安装副本，除非用户明确要求改安装位置。
@@ -48,7 +48,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；�
 一次性特例在 Lesson 写明 `Experience only`，不要建议改 Skill。
 <可复用结论；若只是特例，写明 Experience only，不要建议改 Skill>
 `self-upgrade` 时把下列变更编入目标 Skill 的本轮 `change.patch` 再应用；**禁止**先直接写生产目录再补 patch。已存在且非空则跳过对应文件。骨架文件只作日后写入格式参考，**不要**拷进目标目录冒充真实案例。
-本轮审计目录由 `skill-upgrader` 创建在 `<skill>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
+本轮审计目录由 `skill-upgrader` 创建在 `<audit-dir>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
 日后写案例用 `example-case.md` / `experience-entry.md` 的字段，不要在升级时生成假条目。
 `status` 在 proposal 中保持 `proposed`，最终状态写入 `result.md`，不要回写历史提案。
 找不到 Git 仓库根时不得伪造 apply；停止并交由用户处理。
@@ -61,7 +61,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；�
 证据不足时输出 `no-evolve`，说明缺什么，然后停止。不要硬编 Proposal。
 `risk: high`（改变触发条件、删除既有硬规则、扩大权限、改脚本副作用）必须等用户明确同意；沉默不等于同意。
 **禁止**直接改生产稿。先在候选目录做最小 patch：
-`<skill-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+`<audit-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
 一次进化只修一个稳定模式。不要顺手重构、改写无关段落、扩 scope。
 保留现有正确行为；新增规则要可执行（步骤、检查、例子），不要写「注意」「尽量」。
 过拟合禁止：不要把一次任务的路径、文件名、密钥、机器专属环境、内部项目代号、私有 trace/日志文件名写进 Skill，也不要写进本轮任何产物（proposal.yaml / eval.md / decision.md）及关联 commit message。证据先抽象后落盘：一律用「时间 + 次数 + 事件类型」的通用描述（如「2026-09-23 两次真实委派」），把特例细节提取为可复用的特性或功能描述，而不是照抄原始任务细节。

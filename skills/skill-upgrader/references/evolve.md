@@ -136,7 +136,7 @@ risk:
 **禁止**直接改生产稿。先在候选目录做最小 patch：
 
 ```text
-<skill-dir>/evolutions/<YYYYMMDD>-<slug>/
+<audit-dir>/evolutions/<YYYYMMDD>-<slug>/   # <audit-dir> 见 patch-protocol.md「目录」
   proposal.yaml
   SKILL.md.candidate  # 候选正文
   eval.md           # 验证记录（下一步写）
@@ -148,7 +148,7 @@ risk:
   tests/test_<name>.py.candidate
 ```
 
-`<skill-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+`<audit-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
 
 规则：
 

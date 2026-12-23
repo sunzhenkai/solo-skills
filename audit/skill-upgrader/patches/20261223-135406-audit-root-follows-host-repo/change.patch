@@ -1,0 +1,172 @@
+diff --git a/skills/skill-upgrader/SKILL.md b/skills/skill-upgrader/SKILL.md
+index 77cbd94..9048481 100644
+--- a/skills/skill-upgrader/SKILL.md
++++ b/skills/skill-upgrader/SKILL.md
+@@ -14,7 +14,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进
+ 
+ | Skill | 职责 |
+ |-------|------|
+-| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<skill-dir>/patches/` |
++| **本 skill** | 任意已有 Skill 的升级与审计流程：模式门禁后，`update`（改正文/配套）或 `self-upgrade`（加 examples/evals/experience）；二者都走 `<audit-dir>/patches/` |
+ | `evolve` 模式（原 `skill-evolver`） | 基于多次真实执行：提案 → `evolutions/` 候选 → eval → 晋升生产稿；进入时读 [references/evolve.md](references/evolve.md) |
+ | `agent-docs` | 提示词与文档内容的指导者与审阅者（从零创建 Skill、更新 `AGENTS.md`、独立评审，以及本 skill 改写正文时的信息落点、写作剪枝与自审准则源） |
+ 
+@@ -62,7 +62,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进
+ 
+ ## Patch 目录协议
+ 
+-定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（在目标下建 `patches/<YYYYMMDD-HHMMSS>-<slug>/`），无 Git 根但含受管快照标记（如 `.vault-owned`）走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
++定位目标后先判托管类型：有 Git 根走 [references/patch-protocol.md](references/patch-protocol.md)（建 `<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/`；`<audit-dir>` 是宿主仓 `AGENTS.md` 声明的审计根下该 Skill 的目录，未声明时即 `<skill-dir>`），无 Git 根但含受管快照标记（如 `.vault-owned`）走 [references/vault-protocol.md](references/vault-protocol.md)，二者皆无则停止。
+ 
+ ## 工作流（两模式共用）
+ 
+diff --git a/skills/skill-upgrader/references/evolve.md b/skills/skill-upgrader/references/evolve.md
+index 49ab0eb..f94ae5a 100644
+--- a/skills/skill-upgrader/references/evolve.md
++++ b/skills/skill-upgrader/references/evolve.md
+@@ -136,7 +136,7 @@ risk:
+ **禁止**直接改生产稿。先在候选目录做最小 patch：
+ 
+ ```text
+-<skill-dir>/evolutions/<YYYYMMDD>-<slug>/
++<audit-dir>/evolutions/<YYYYMMDD>-<slug>/   # <audit-dir> 见 patch-protocol.md「目录」
+   proposal.yaml
+   SKILL.md.candidate  # 候选正文
+   eval.md           # 验证记录（下一步写）
+@@ -148,7 +148,7 @@ risk:
+   tests/test_<name>.py.candidate
+ ```
+ 
+-`<skill-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
++`<audit-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+ 
+ 规则：
+ 
+diff --git a/skills/skill-upgrader/references/layout.md b/skills/skill-upgrader/references/layout.md
+index 67e9ba8..de8aec4 100644
+--- a/skills/skill-upgrader/references/layout.md
++++ b/skills/skill-upgrader/references/layout.md
+@@ -16,6 +16,6 @@
+ - `experience/successes/`
+ - `experience/patterns/`
+ 
+-本轮审计目录由 `skill-upgrader` 创建在 `<skill>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
++本轮审计目录由 `skill-upgrader` 创建在 `<audit-dir>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
+ 
+ 日后写案例用 `example-case.md` / `experience-entry.md` 的字段，不要在升级时生成假条目。
+diff --git a/skills/skill-upgrader/references/patch-protocol.md b/skills/skill-upgrader/references/patch-protocol.md
+index 85b3fd9..fe01543 100644
+--- a/skills/skill-upgrader/references/patch-protocol.md
++++ b/skills/skill-upgrader/references/patch-protocol.md
+@@ -1,11 +1,11 @@
+ # Patch Protocol
+ 
+-本协议定义 `skill-upgrader` 生成的更新记录。所有 diff 路径相对**包含目标 Skill 的 Git 仓库根**；记录目录落在目标 Skill 内。
++本协议定义 `skill-upgrader` 生成的更新记录。所有 diff 路径相对**包含目标 Skill 的 Git 仓库根**；记录目录落在 `<audit-dir>`。
+ 
+ ## 目录
+ 
+ ```text
+-<skill-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/
++<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/
+ ├── proposal.md
+ ├── change.patch
+ └── result.md
+@@ -13,6 +13,8 @@
+ 
+ `<skill-dir>` 是含有待改 `SKILL.md` 的目录（任意仓库中的任意 Skill）。
+ 
++`<audit-dir>` 按宿主仓约定确定：仓库根 `AGENTS.md` 声明了审计根（如 `audit/<id>/`）时用它，让审计历史不随 Skill 安装分发；未声明时等于 `<skill-dir>`。`evolve` 的 `evolutions/` 用同一个 `<audit-dir>`。
++
+ ## proposal.md
+ 
+ ```markdown
+@@ -107,13 +109,13 @@ index 1111111..2222222 100644
+ 
+ ## 目录规则（原 SKILL.md「Patch 目录协议」）
+ 
+-每轮在**目标 Skill 目录**下创建新目录（不是本 skill 自己的目录，除非目标就是本 skill）：
++每轮在**目标 Skill 的 `<audit-dir>`** 下创建新目录（不是本 skill 自己的目录，除非目标就是本 skill）：
+ 
+ 目录结构见上「目录」。
+ 
+ - `<slug>`：小写英文、数字和连字符，概括单一改动目的。
+ - 目录必须全新；不得覆盖、改写或删除历史 patch 目录。
+-- `<skill-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
++- `<audit-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+ - `change.patch` 为 unified diff；路径相对**包含该 Skill 的 Git 仓库根**，且只触及该 `<skill-dir>/` 下生产内容。
+ - patch 可增删改 `SKILL.md`、`references/`、`scripts/`、`assets/`、测试及 `self-upgrade` 所需的 `examples/` `evals/` `experience/`，但**不得**修改任何已有 `patches/` 历史记录。
+ 
+diff --git a/skills/skill-upgrader/references/workflow.md b/skills/skill-upgrader/references/workflow.md
+index b4f7a56..ddcc362 100644
+--- a/skills/skill-upgrader/references/workflow.md
++++ b/skills/skill-upgrader/references/workflow.md
+@@ -54,7 +54,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；
+ 在 Git 仓库根执行：
+ 
+ ```bash
+-git apply --check --recount "<skill-dir>/patches/<patch-id>/change.patch"
++git apply --check --recount "<audit-dir>/patches/<patch-id>/change.patch"
+ ```
+ 
+ 校验失败时只修 `change.patch`，不得绕过或直接改生产文件。通过后按风险等级执行确认门禁。
+@@ -62,7 +62,7 @@ git apply --check --recount "<skill-dir>/patches/<patch-id>/change.patch"
+ ### 6. 应用与验证
+ 
+ ```bash
+-git apply --recount "<skill-dir>/patches/<patch-id>/change.patch"
++git apply --recount "<audit-dir>/patches/<patch-id>/change.patch"
+ git diff --check -- "<skill-dir>"
+ ```
+ 
+diff --git a/skills/skill-upgrader/tests/gate_lines.txt b/skills/skill-upgrader/tests/gate_lines.txt
+index f2aa244..e48dc78 100644
+--- a/skills/skill-upgrader/tests/gate_lines.txt
++++ b/skills/skill-upgrader/tests/gate_lines.txt
+@@ -11,7 +11,7 @@
+ **冲突**：是否与现有 frontmatter、门禁、流程、脚本、测试或其他 Skill 职责冲突？
+ 任一项不明确或存在多种会显著改变结果的解释时，先向用户提出聚焦问题，不写 patch。发现请求不合理或冲突时，说明依据并给出最小替代方案；不得机械执行。
+ 目录必须全新；不得覆盖、改写或删除历史 patch 目录。
+-`<skill-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
++`<audit-dir>/patches/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+ patch 可增删改 `SKILL.md`、`references/`、`scripts/`、`assets/`、测试及 `self-upgrade` 所需的 `examples/` `evals/` `experience/`，但**不得**修改任何已有 `patches/` 历史记录。
+ 定位仓库根：从 `<skill-dir>` 向上找 Git 根。找不到 Git 根则停止并说明无法安全 `git apply`，不要改用直接写文件绕过。
+ 生产稿定位：以含 `SKILL.md` 的目录为准。不要改用户主目录或其它工具同步生成的安装副本，除非用户明确要求改安装位置。
+@@ -48,7 +48,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；
+ 一次性特例在 Lesson 写明 `Experience only`，不要建议改 Skill。
+ <可复用结论；若只是特例，写明 Experience only，不要建议改 Skill>
+ `self-upgrade` 时把下列变更编入目标 Skill 的本轮 `change.patch` 再应用；**禁止**先直接写生产目录再补 patch。已存在且非空则跳过对应文件。骨架文件只作日后写入格式参考，**不要**拷进目标目录冒充真实案例。
+-本轮审计目录由 `skill-upgrader` 创建在 `<skill>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
++本轮审计目录由 `skill-upgrader` 创建在 `<audit-dir>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
+ 日后写案例用 `example-case.md` / `experience-entry.md` 的字段，不要在升级时生成假条目。
+ `status` 在 proposal 中保持 `proposed`，最终状态写入 `result.md`，不要回写历史提案。
+ 找不到 Git 仓库根时不得伪造 apply；停止并交由用户处理。
+@@ -61,7 +61,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；
+ 证据不足时输出 `no-evolve`，说明缺什么，然后停止。不要硬编 Proposal。
+ `risk: high`（改变触发条件、删除既有硬规则、扩大权限、改脚本副作用）必须等用户明确同意；沉默不等于同意。
+ **禁止**直接改生产稿。先在候选目录做最小 patch：
+-`<skill-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
++`<audit-dir>/evolutions/` 不存在（如历史已按仓库维护决定清理，改由 Git 追溯）时按需创建（`mkdir -p`），不得因缺目录中止。
+ 一次进化只修一个稳定模式。不要顺手重构、改写无关段落、扩 scope。
+ 保留现有正确行为；新增规则要可执行（步骤、检查、例子），不要写「注意」「尽量」。
+ 过拟合禁止：不要把一次任务的路径、文件名、密钥、机器专属环境、内部项目代号、私有 trace/日志文件名写进 Skill，也不要写进本轮任何产物（proposal.yaml / eval.md / decision.md）及关联 commit message。证据先抽象后落盘：一律用「时间 + 次数 + 事件类型」的通用描述（如「2026-09-23 两次真实委派」），把特例细节提取为可复用的特性或功能描述，而不是照抄原始任务细节。
+diff --git a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+index ab7a549..515144a 100644
+--- a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
++++ b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+@@ -66,6 +66,15 @@ class UpdateContract(unittest.TestCase):
+         self.assertIn("patches/", SKILL)
+         self.assertIn("git apply --check", CORPUS)
+ 
++    def test_audit_dir_follows_host_repo_and_defaults_to_skill_dir(self) -> None:
++        protocol = (ROOT / "references" / "patch-protocol.md").read_text(encoding="utf-8")
++        self.assertIn("<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/", protocol)
++        self.assertIn("未声明时等于 `<skill-dir>`", protocol)
++        self.assertIn("未声明时即 `<skill-dir>`", SKILL)
++        for text in (SKILL, CORPUS):
++            self.assertNotIn("<skill-dir>/patches/", text)
++            self.assertNotIn("<skill-dir>/evolutions/", text)
++
+     def test_missing_patches_dir_created_on_demand(self) -> None:
+         self.assertIn("mkdir -p", CORPUS)
+ 

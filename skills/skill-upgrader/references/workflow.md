@@ -54,7 +54,7 @@ patch 必须：只含 proposal 声明的改动；上下文足以精确应用；�
 在 Git 仓库根执行：
 
 ```bash
-git apply --check --recount "<skill-dir>/patches/<patch-id>/change.patch"
+git apply --check --recount "<audit-dir>/patches/<patch-id>/change.patch"
 ```
 
 校验失败时只修 `change.patch`，不得绕过或直接改生产文件。通过后按风险等级执行确认门禁。
@@ -62,7 +62,7 @@ git apply --check --recount "<skill-dir>/patches/<patch-id>/change.patch"
 ### 6. 应用与验证
 
 ```bash
-git apply --recount "<skill-dir>/patches/<patch-id>/change.patch"
+git apply --recount "<audit-dir>/patches/<patch-id>/change.patch"
 git diff --check -- "<skill-dir>"
 ```
 

@@ -1,0 +1,34 @@
+diff --git a/skills/commit-push/SKILL.md b/skills/commit-push/SKILL.md
+index 734532e..32b2b67 100644
+--- a/skills/commit-push/SKILL.md
++++ b/skills/commit-push/SKILL.md
+@@ -15,7 +15,7 @@ description: "提交并推送：分析 git 变更、起草提交说明、commit
+ 首轮一条定长只读命令收齐上下文（防截断，不执行 add/commit/push）：
+ 
+ ```bash
+-git status -sb | head -n 25; git diff --cached --shortstat; git diff --shortstat; git ls-files --others --exclude-standard | head -n 20; echo "---"; git log -3 --oneline 2>/dev/null; git remote -v | head -n 4; git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null; echo "---"; (git diff HEAD --stat 2>/dev/null || git diff --cached --stat 2>/dev/null) | head -n 25; echo "---"; for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$(git rev-parse --git-path "$f" 2>/dev/null)" ] && echo "op:$f"; done; head -n 3 .githooks/commit-msg 2>/dev/null; command -v grepom >/dev/null 2>&1 && grepom version || echo "grepom: no"
++git status -sb | head -n 25; git diff --cached --shortstat; git diff --shortstat; git ls-files --others --exclude-standard | head -n 20; echo "---"; git log -3 --oneline 2>/dev/null; git remote -v | head -n 4; git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null; echo "---"; (git diff HEAD --stat 2>/dev/null || git diff --cached --stat 2>/dev/null) | head -n 25; echo "---"; for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$(git rev-parse --git-path "$f" 2>/dev/null)" ] && echo "op:$f"; done; head -n 3 .githooks/commit-msg 2>/dev/null; command -v grepom >/dev/null 2>&1 && echo "grepom: yes" || echo "grepom: no"
+ ```
+ 
+ 按首轮输出分流：
+diff --git a/skills/commit-push/tests/test_commit_push_contract.py b/skills/commit-push/tests/test_commit_push_contract.py
+index 0b6f264..1755b94 100644
+--- a/skills/commit-push/tests/test_commit_push_contract.py
++++ b/skills/commit-push/tests/test_commit_push_contract.py
+@@ -67,11 +67,14 @@ class ScaleRoutingContract(unittest.TestCase):
+         for token in ("git status -sb", "git log -3 --oneline", "git diff HEAD --stat", "command -v grepom"):
+             self.assertIn(token, sec)
+ 
+-    def test_first_round_collection_is_bounded_and_queries_grepom_version(self) -> None:
++    def test_first_round_collection_is_bounded_and_fast(self) -> None:
+         sec = self.text.split("## 收集（按规模分流）", 1)[1].split("\n## ", 1)[0]
+-        for token in ("head -n 25", "--shortstat", "refs/remotes/origin/HEAD", "grepom version"):
++        for token in ("head -n 25", "--shortstat", "refs/remotes/origin/HEAD", "echo \"grepom: yes\""):
+             self.assertIn(token, sec)
++        self.assertNotIn("grepom version", sec)
+         self.assertNotIn("grepom --version", self.text)
++        sec_ref = (SKILL_ROOT / "references" / "secret-scan.md").read_text(encoding="utf-8")
++        self.assertIn("grepom version", sec_ref)
+ 
+     def test_commit_uses_multi_m_without_command_substitution_and_lazy_secret_ref(self) -> None:
+         sec = self.text.split("## 提交并推送", 1)[1].split("\n## ", 1)[0]

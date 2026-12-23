@@ -16,6 +16,6 @@
 - `experience/successes/`
 - `experience/patterns/`
 
-本轮审计目录由 `skill-upgrader` 创建在 `<skill>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
+本轮审计目录由 `skill-upgrader` 创建在 `<audit-dir>/patches/<patch-id>/`，不要把 `patches/` 写进「复制清单」当业务内容。
 
 日后写案例用 `example-case.md` / `experience-entry.md` 的字段，不要在升级时生成假条目。

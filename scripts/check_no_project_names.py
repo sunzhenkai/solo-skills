@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""阻止具体项目名泄漏进 solo-skills 的 skills/**、docs/** 与根文档（示例、测试、经验记录）。
+"""阻止具体项目名泄漏进 solo-skills 的 skills/**、audit/**、docs/** 与根文档（示例、测试、经验记录）。
 
 读取仓库根的 .project-denylist（一行一词，# 注释），在目标目录下的文本文件里
 大小写不敏感、按词边界（前后不是字母或数字；下划线视作分隔符）匹配；命中打印 file:line 并以 1 退出。
@@ -67,7 +67,7 @@ def scan(roots: list[Path], pattern: re.Pattern[str], exclude: set[Path]) -> lis
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="*", default=["skills", "docs", "tests", "scripts", "README.md", "AGENTS.md", "Makefile"], help="扫描目录或文件（默认 skills docs tests scripts README.md AGENTS.md Makefile）")
+    parser.add_argument("paths", nargs="*", default=["skills", "audit", "docs", "tests", "scripts", "README.md", "AGENTS.md", "Makefile"], help="扫描目录或文件（默认 skills audit docs tests scripts README.md AGENTS.md Makefile）")
     parser.add_argument("--denylist", default=str(ROOT / ".project-denylist"))
     args = parser.parse_args(argv)
     denylist = Path(args.denylist).resolve()
@@ -83,7 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     if hits:
         print(f"\n发现 {len(hits)} 处具体项目名；请改为中性写法，或在该行加 `{ALLOW_MARKER}`。", file=sys.stderr)
         return 1
-    print(f"OK: 未发现 denylist 项目名（{len(terms)} 个词，扫描 {", ".join(map(str, args.paths))}）")
+    scanned = ", ".join(map(str, args.paths))
+    print(f"OK: 未发现 denylist 项目名（{len(terms)} 个词，扫描 {scanned}）")
     return 0
 
 

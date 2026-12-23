@@ -66,6 +66,15 @@ class UpdateContract(unittest.TestCase):
         self.assertIn("patches/", SKILL)
         self.assertIn("git apply --check", CORPUS)
 
+    def test_audit_dir_follows_host_repo_and_defaults_to_skill_dir(self) -> None:
+        protocol = (ROOT / "references" / "patch-protocol.md").read_text(encoding="utf-8")
+        self.assertIn("<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/", protocol)
+        self.assertIn("未声明时等于 `<skill-dir>`", protocol)
+        self.assertIn("未声明时即 `<skill-dir>`", SKILL)
+        for text in (SKILL, CORPUS):
+            self.assertNotIn("<skill-dir>/patches/", text)
+            self.assertNotIn("<skill-dir>/evolutions/", text)
+
     def test_missing_patches_dir_created_on_demand(self) -> None:
         self.assertIn("mkdir -p", CORPUS)
 

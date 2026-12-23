@@ -37,7 +37,7 @@ skill 安装到各 agent 目录是**字节复制**而非软链，运行时往 sk
 
 ## 修改能力正文
 
-改 `SKILL.md` 走 `$skill-upgrader`，走 `patches/` 审计，不要直接编辑绕过。
+改 `SKILL.md` 走 `$skill-upgrader`，走 `audit/agent-roster/patches/` 审计，不要直接编辑绕过。
 
 ## 语言
 
