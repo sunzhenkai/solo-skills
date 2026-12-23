@@ -1,0 +1,12 @@
+diff --git a/skills/agent-roster/references/delegation-contract.md b/skills/agent-roster/references/delegation-contract.md
+index 527bec9..4c12d6c 100644
+--- a/skills/agent-roster/references/delegation-contract.md
++++ b/skills/agent-roster/references/delegation-contract.md
+@@ -90,6 +90,7 @@ argv（`Failed to spawn agent command: <argv>`）——拿那个名字去 `which
+ 
+ 0. **用入口脚本，不手动拼命令**：`scripts/delegate.py` 把 run 目录创建、decision.md、status.json、timeout 兜底、acpx 启动合成一条命令（全局旗标位置、权限档位映射都在脚本内固定），杜绝手工拼接出错与漏带 timeout；`--env KEY=VAL` 可给委派进程注入认证环境变量。启动后的一切状态判定仍走第 3 条的 run_status.py。
+ 1. **timeout 必填**：契约字段 `timeout` 不是文档摆设。长任务用外层 `timeout <seconds>` 或执行器等价旗标兜底；未设 timeout 的失败只能靠人肉发现。delegate.py 的 `--timeout` 必填即是落地。
++1a. **只读委派设工具调用预算**：大仓只读评审或调研委派在 prompt 的 `Constraints` 中写明优先直读目标范围与只读工具调用软上限（默认 ≤20 次，仅对高风险疑点下钻相邻源码），防止受派方在 `timeout` 内无界探索导致输出前截断。
+ 2. **PID 监控**：后台委派在启动时记录 PID（`echo $! > run-dir/pid`），之后只用 `ps -p "$(cat run-dir/pid)"` 判断存活。
+ 3. **状态判定用脚本**：启动时把 endpoint/model/pid/started_at/timeout_seconds 写进 `run-dir/status.json`；之后用 `scripts/run_status.py <run-id>` 读状态（done / stuck / truncated / cancelled / timed-out / running），不靠肉眼读 NDJSON 或 `pgrep`。
+ 3a. **冒烟门禁用脚本裁决**：正式委派前用 `scripts/smoke_gate.py <host>/<kind> [model]` 查该组合有无 L3 成功记录——输出 `skip` 可直接委派，`required` 必须先发冒烟。不翻画像靠记忆裁决。

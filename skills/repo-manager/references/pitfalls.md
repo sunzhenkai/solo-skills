@@ -59,6 +59,7 @@
 - **克隆基目录应纳入忽略**：如果 `base` 指向项目内的 `repos/`，将 `repos/` 加入项目 `.gitignore`，避免把被管理仓库的工作树误提交到当前配置仓库；配置文件 `.grepom.yml` 是否提交则按项目约定处理。
 - **`grepom push/mr` 遇到 linked worktree 可能误判**：worktree 的 `.git` 是文件而非目录时，`git status` 正常，但 grepom 可能报 `current directory is not a git repository`。回到主 checkout 显式传 `--from <branch>` 执行 `grepom mr`；push 场景先用 `grepom scan -p <worktree>` 确认无密钥，再走标准 `git push`。
 - **安全推送**：完成仓库内提交后优先用 `grepom push -- origin <branch>`，它会先执行 secret scan；扫描包含大二进制文件时可能较安静且耗时，等待命令返回，不要在未确认结果前重复 push。发现命中时先清理或配置 allowlist，不要默认使用 `-f`。
+- **`gitleaks.toml` 保留 `[extend] useDefault = true`**：`.grepom.yml` 同目录的 `gitleaks.toml` 会被 `grepom push` 与配置模式 `grepom scan` 自动加载（`--gitleaks-config` 可覆盖；旧版 `--help` 未提及时显式传 `--gitleaks-config`）。该文件是完整 gitleaks 配置——缺少 `[extend] useDefault = true` 会替换默认规则，只写 allowlist 等于零规则扫描；`extend.path` 相对配置文件目录解析，且拒绝 `extend.url`。若旧版 `grepom scan --help` 未提及 `[extend]`，跨多仓配置模式扫描可能静默跳规则，改按单仓执行 `grepom scan <repo>`。allowlist 仅放已复核的精确误报值，排除真实凭据。
 
 ---
 

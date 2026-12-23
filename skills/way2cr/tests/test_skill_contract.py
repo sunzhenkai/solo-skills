@@ -197,6 +197,11 @@ class BoundaryAndEvolutionTest(unittest.TestCase):
         self.assertIn("确认修复范围后再改代码", SKILL)
         self.assertIn("way2fix", SKILL)
 
+    def test_external_agents_tool_call_budget(self) -> None:
+        ext = (ROOT / "references" / "external-agents.md").read_text(encoding="utf-8")
+        self.assertIn("范围与工具调用预算", ext)
+        self.assertIn("≤20 次", ext)
+
 
 if __name__ == "__main__":
     unittest.main()

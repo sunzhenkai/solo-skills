@@ -6,6 +6,7 @@
               （注意：请求 id 不是固定的 0/1/2——set_config_option（如 acpx 应用
               --model）会占用一个 id，prompt RESULT 实测落在 id=3。必须按
               session/prompt 事件的实际 id 匹配，不能硬编码）
+- init-error  initialize 或 session/new 返回 JSON-RPC error（如未登录/认证失败），直接快失败
 - stuck       恰好停在 initialize/RESULT/session/new 三事件，无 RESULT(id=1)（会话建立无响应）
 - cancelled   出现 session/cancel
 - truncated   prompt 已发、有 update 流，但无 RESULT(id=2)（被截断的半成品）
@@ -96,6 +97,17 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
     size = ndjson.stat().st_size if ndjson.exists() else 0
     init_result = result_for(events, 0)
     session_result = result_for(events, 1)
+    init_error: str | None = None
+    for res in (init_result, session_result):
+        if res and isinstance(res.get("error"), dict):
+            err_obj = res["error"]
+            parts = [str(err_obj.get("message") or "").strip()]
+            if err_obj.get("code") is not None:
+                parts.insert(0, f"code={err_obj['code']}")
+            if err_obj.get("data"):
+                parts.append(f"({err_obj['data']})")
+            init_error = " ".join(p for p in parts if p) or "JSON-RPC error"
+            break
     prompt_id = None
     for event in events:
         if event.get("method") == "session/prompt":
@@ -126,6 +138,8 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
         state = "not-started"
     elif stop_reason == "end_turn" and text_length > 0:
         state = "done"
+    elif init_error is not None:
+        state = "init-error"
     elif timed_out:
         state = "timed-out"
     elif cancelled:
@@ -146,6 +160,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
         "done": "回收产出；核对最终文本体量与任务是否相称。",
         "timed-out": "按 timeout 处置：已产生部分产出可作输入缩小范围重发一次，否则换人。",
         "cancelled": "被终止（timeout 或手动）。确认截断点后决定重发或换人。",
+        "init-error": "初始化或会话建立返回 JSON-RPC error（如未登录/认证失效）：按「受派方没起来」处置——不要重试同一 Endpoint，先探测修复登录态或换候选。",
         "stuck": "会话建立无响应：按「受派方没起来」处置——不要重试同一 Endpoint，先探测再换候选。",
         "running": "仍在运行：等下一轮复查；若体积连续复查不涨且 pid 仍在，按 stuck 处置。",
         "truncated": "半成品：不算完成。缩小范围重发一次（同一 Endpoint 仅一次），仍失败换人。",
@@ -161,6 +176,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
         "ndjson_bytes": size,
         "final_text_length": text_length,
         "stop_reason": stop_reason,
+        "error": init_error,
         "timed_out": timed_out,
         "endpoint": status.get("endpoint"),
         "model": status.get("model"),
@@ -188,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"events: {report['events']}  ndjson: {report['ndjson_bytes']}B  final_text: {report['final_text_length']}B")
         if report["stop_reason"]:
             print(f"stop_reason: {report['stop_reason']}")
+        if report.get("error"):
+            print(f"error: {report['error']}")
         print(f"pid: {report['pid']} (alive={report['pid_alive']})")
     return 0
 

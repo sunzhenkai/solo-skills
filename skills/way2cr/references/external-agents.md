@@ -7,6 +7,7 @@
 1. **只读与不动工作区**：外部引擎只允许读仓库和执行只读 `git diff` / `git show`，严禁修改业务文件、执行 `git checkout` / `stash` / `reset` 或自动发布远程评论。
 2. **模型记忆**：模型确定后执行 `reviewctl prefs set --engine <claude|codex> --model <model>` 保存；下次自动复用，直到用户显式要求「换模型」或传新 `model=`。
 3. **未安装或报错处理**：`reviewctl probe` 显示未安装时，说明缺失原因并引导安装或让用户切换 `builtin`；鉴权/额度失败时如实报错并停下，禁止编造 API key 或静默切换引擎。
+4. **范围与工具调用预算**：大仓或较大 diff 下发外部引擎审查时，在提示词中要求优先一次拉取目标 diff 与底线文件，设定只读工具调用软上限（默认 ≤20 次，仅对 `P0/P1` 候选下钻相邻实现），避免外部引擎无界探索在超时前截断输出。
 
 ---
 
@@ -40,6 +41,7 @@ claude --model <model> -p "<审查 prompt>" \
 1. 精确只读范围命令（`git --no-pager diff <merge_base>..<to>` / `git show <commit>` / `git diff HEAD` + untracked）；
 2. 若存在 `AGENTS.md` / `CLAUDE.md` 等底线文件，要求先读取并优先校验；
 3. 要求仅做只读审查，输出按 `P0~P3` 分级的 JSON findings（含 `path`、`start_line`、`end_line`、`priority`、`content`、`existing_code`、`suggestion_code`）。
+4. 明确工具调用软预算（默认 ≤20 次，优先基于 diff 证据判断，仅对 `P0/P1` 候选读相邻源码），确保在超时前收敛输出。
 
 ---
 

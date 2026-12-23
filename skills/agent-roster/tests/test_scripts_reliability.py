@@ -21,6 +21,7 @@ import list_assignments  # noqa: E402
 import probe_endpoints  # noqa: E402
 import resolve_role  # noqa: E402
 import retry_check  # noqa: E402
+import run_status  # noqa: E402
 import smoke_gate  # noqa: E402
 
 
@@ -194,6 +195,86 @@ class DelegateBoundariesTest(unittest.TestCase):
             with mock.patch.object(collect_handoff, "classify", return_value={"state": "done"}),                  mock.patch.object(collect_handoff, "final_text", return_value="ok"),                  redirect_stderr(err2):
                 self.assertEqual(collect_handoff.main([str(run_dir)]), 2)
             self.assertIn("status.json", err2.getvalue())
+
+
+    def test_run_status_classifies_session_new_error_as_init_error_even_when_pid_alive(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-auth-err"
+            run_dir.mkdir()
+            (run_dir / "status.json").write_text(
+                json.dumps({"pid": os.getpid(), "started_at": 1000.0, "timeout_seconds": 600}),
+                encoding="utf-8",
+            )
+            (run_dir / "run.ndjson").write_text(
+                '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}\n'
+                '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}\n'
+                '{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}\n'
+                '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required","data":"no auth method id provided"}}\n',
+                encoding="utf-8",
+            )
+            report = run_status.classify(run_dir, now=1005.0)
+            self.assertEqual(report["state"], "init-error")
+            self.assertTrue(report["pid_alive"])
+            self.assertIn("-32000", report["error"] or "")
+            self.assertIn("Authentication required", report["error"] or "")
+
+    def test_delegate_wait_fast_fails_and_kills_pg_on_init_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_root = Path(tmp) / "runs"
+
+            class FakeProc:
+                pid = 424242
+
+                def __init__(self) -> None:
+                    self.killed = False
+
+                def poll(self):
+                    return 1 if self.killed else None
+
+            fake_proc = FakeProc()
+
+            def fake_popen(cmd, stdout=None, stderr=None, **kwargs):
+                if stdout is not None:
+                    stdout.write(
+                        '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}\n'
+                        '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}\n'
+                        '{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}\n'
+                        '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required"}}\n'
+                    )
+                    stdout.flush()
+                return fake_proc
+
+            kill_calls = []
+
+            def fake_killpg(pgid, sig):
+                kill_calls.append((pgid, sig))
+                fake_proc.killed = True
+
+            out = io.StringIO()
+            with mock.patch.object(delegate, "RUNS_ROOT", runs_root), \
+                 mock.patch.object(delegate.shutil, "which", return_value="/usr/bin/acpx"), \
+                 mock.patch.object(delegate.subprocess, "Popen", side_effect=fake_popen), \
+                 mock.patch.object(delegate.os, "killpg", side_effect=fake_killpg), \
+                 mock.patch.object(delegate.time, "sleep") as sleep_mock, \
+                 redirect_stdout(out):
+                rc = delegate.main([
+                    "--endpoint", "example-host/codex",
+                    "--kind", "codex",
+                    "--cwd", tmp,
+                    "--timeout", "300",
+                    "--slug", "init-err",
+                    "--reason", "test",
+                    "--wait",
+                    "--smoke",
+                ])
+            self.assertEqual(rc, 1)
+            self.assertTrue(kill_calls, "应立即终止挂起进程组")
+            self.assertIn('"state": "init-error"', out.getvalue())
+            # 不应进入 5 秒等待循环（最多仅杀进程组时的 3 秒等待）
+            for call in sleep_mock.call_args_list:
+                self.assertNotEqual(call.args, (5,))
 
 
 if __name__ == "__main__":

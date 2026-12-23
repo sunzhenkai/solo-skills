@@ -210,8 +210,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     deadline = status["started_at"] + args.timeout
+    report = classify(run_dir)
     while time.time() < deadline:
         report = classify(run_dir)
+        if report["state"] == "init-error":
+            break
         if report["state"] in ("done", "stuck", "truncated", "cancelled") \
                 and not report["pid_alive"]:
             break
@@ -219,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
             break
         time.sleep(5)
 
-    if proc.poll() is None and time.time() >= deadline:
+    if proc.poll() is None and (time.time() >= deadline or report["state"] == "init-error"):
         try:
             os.killpg(proc.pid, signal.SIGTERM)
             time.sleep(3)

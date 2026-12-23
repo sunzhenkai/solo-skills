@@ -1,0 +1,187 @@
+diff --git a/skills/agent-roster/scripts/run_status.py b/skills/agent-roster/scripts/run_status.py
+index bfc3841..b6e334c 100755
+--- a/skills/agent-roster/scripts/run_status.py
++++ b/skills/agent-roster/scripts/run_status.py
+@@ -6,6 +6,7 @@
+               （注意：请求 id 不是固定的 0/1/2——set_config_option（如 acpx 应用
+               --model）会占用一个 id，prompt RESULT 实测落在 id=3。必须按
+               session/prompt 事件的实际 id 匹配，不能硬编码）
++- init-error  initialize 或 session/new 返回 JSON-RPC error（如未登录/认证失败），直接快失败
+ - stuck       恰好停在 initialize/RESULT/session/new 三事件，无 RESULT(id=1)（会话建立无响应）
+ - cancelled   出现 session/cancel
+ - truncated   prompt 已发、有 update 流，但无 RESULT(id=2)（被截断的半成品）
+@@ -96,6 +97,17 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+     size = ndjson.stat().st_size if ndjson.exists() else 0
+     init_result = result_for(events, 0)
+     session_result = result_for(events, 1)
++    init_error: str | None = None
++    for res in (init_result, session_result):
++        if res and isinstance(res.get("error"), dict):
++            err_obj = res["error"]
++            parts = [str(err_obj.get("message") or "").strip()]
++            if err_obj.get("code") is not None:
++                parts.insert(0, f"code={err_obj['code']}")
++            if err_obj.get("data"):
++                parts.append(f"({err_obj['data']})")
++            init_error = " ".join(p for p in parts if p) or "JSON-RPC error"
++            break
+     prompt_id = None
+     for event in events:
+         if event.get("method") == "session/prompt":
+@@ -126,6 +138,8 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+         state = "not-started"
+     elif stop_reason == "end_turn" and text_length > 0:
+         state = "done"
++    elif init_error is not None:
++        state = "init-error"
+     elif timed_out:
+         state = "timed-out"
+     elif cancelled:
+@@ -146,6 +160,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+         "done": "回收产出；核对最终文本体量与任务是否相称。",
+         "timed-out": "按 timeout 处置：已产生部分产出可作输入缩小范围重发一次，否则换人。",
+         "cancelled": "被终止（timeout 或手动）。确认截断点后决定重发或换人。",
++        "init-error": "初始化或会话建立返回 JSON-RPC error（如未登录/认证失效）：按「受派方没起来」处置——不要重试同一 Endpoint，先探测修复登录态或换候选。",
+         "stuck": "会话建立无响应：按「受派方没起来」处置——不要重试同一 Endpoint，先探测再换候选。",
+         "running": "仍在运行：等下一轮复查；若体积连续复查不涨且 pid 仍在，按 stuck 处置。",
+         "truncated": "半成品：不算完成。缩小范围重发一次（同一 Endpoint 仅一次），仍失败换人。",
+@@ -161,6 +176,7 @@ def classify(run_dir: Path, now: float | None = None) -> dict:
+         "ndjson_bytes": size,
+         "final_text_length": text_length,
+         "stop_reason": stop_reason,
++        "error": init_error,
+         "timed_out": timed_out,
+         "endpoint": status.get("endpoint"),
+         "model": status.get("model"),
+@@ -188,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
+         print(f"events: {report['events']}  ndjson: {report['ndjson_bytes']}B  final_text: {report['final_text_length']}B")
+         if report["stop_reason"]:
+             print(f"stop_reason: {report['stop_reason']}")
++        if report.get("error"):
++            print(f"error: {report['error']}")
+         print(f"pid: {report['pid']} (alive={report['pid_alive']})")
+     return 0
+ 
+diff --git a/skills/agent-roster/scripts/delegate.py b/skills/agent-roster/scripts/delegate.py
+index 74648c9..4be9dee 100644
+--- a/skills/agent-roster/scripts/delegate.py
++++ b/skills/agent-roster/scripts/delegate.py
+@@ -210,8 +210,11 @@ def main(argv: list[str] | None = None) -> int:
+         return 0
+ 
+     deadline = status["started_at"] + args.timeout
++    report = classify(run_dir)
+     while time.time() < deadline:
+         report = classify(run_dir)
++        if report["state"] == "init-error":
++            break
+         if report["state"] in ("done", "stuck", "truncated", "cancelled") \
+                 and not report["pid_alive"]:
+             break
+@@ -219,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
+             break
+         time.sleep(5)
+ 
+-    if proc.poll() is None and time.time() >= deadline:
++    if proc.poll() is None and (time.time() >= deadline or report["state"] == "init-error"):
+         try:
+             os.killpg(proc.pid, signal.SIGTERM)
+             time.sleep(3)
+diff --git a/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+index cdbaf8e..7e8c2aa 100644
+--- a/skills/agent-roster/tests/test_scripts_reliability.py
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -21,6 +21,7 @@ import list_assignments  # noqa: E402
+ import probe_endpoints  # noqa: E402
+ import resolve_role  # noqa: E402
+ import retry_check  # noqa: E402
++import run_status  # noqa: E402
+ import smoke_gate  # noqa: E402
+ 
+ 
+@@ -196,5 +197,85 @@ class DelegateBoundariesTest(unittest.TestCase):
+             self.assertIn("status.json", err2.getvalue())
+ 
+ 
++    def test_run_status_classifies_session_new_error_as_init_error_even_when_pid_alive(self) -> None:
++        import json
++
++        with tempfile.TemporaryDirectory() as tmp:
++            run_dir = Path(tmp) / "run-auth-err"
++            run_dir.mkdir()
++            (run_dir / "status.json").write_text(
++                json.dumps({"pid": os.getpid(), "started_at": 1000.0, "timeout_seconds": 600}),
++                encoding="utf-8",
++            )
++            (run_dir / "run.ndjson").write_text(
++                '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}\n'
++                '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}\n'
++                '{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}\n'
++                '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required","data":"no auth method id provided"}}\n',
++                encoding="utf-8",
++            )
++            report = run_status.classify(run_dir, now=1005.0)
++            self.assertEqual(report["state"], "init-error")
++            self.assertTrue(report["pid_alive"])
++            self.assertIn("-32000", report["error"] or "")
++            self.assertIn("Authentication required", report["error"] or "")
++
++    def test_delegate_wait_fast_fails_and_kills_pg_on_init_error(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            runs_root = Path(tmp) / "runs"
++
++            class FakeProc:
++                pid = 424242
++
++                def __init__(self) -> None:
++                    self.killed = False
++
++                def poll(self):
++                    return 1 if self.killed else None
++
++            fake_proc = FakeProc()
++
++            def fake_popen(cmd, stdout=None, stderr=None, **kwargs):
++                if stdout is not None:
++                    stdout.write(
++                        '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}\n'
++                        '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1}}\n'
++                        '{"jsonrpc":"2.0","id":1,"method":"session/new","params":{}}\n'
++                        '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Authentication required"}}\n'
++                    )
++                    stdout.flush()
++                return fake_proc
++
++            kill_calls = []
++
++            def fake_killpg(pgid, sig):
++                kill_calls.append((pgid, sig))
++                fake_proc.killed = True
++
++            out = io.StringIO()
++            with mock.patch.object(delegate, "RUNS_ROOT", runs_root), \
++                 mock.patch.object(delegate.shutil, "which", return_value="/usr/bin/acpx"), \
++                 mock.patch.object(delegate.subprocess, "Popen", side_effect=fake_popen), \
++                 mock.patch.object(delegate.os, "killpg", side_effect=fake_killpg), \
++                 mock.patch.object(delegate.time, "sleep") as sleep_mock, \
++                 redirect_stdout(out):
++                rc = delegate.main([
++                    "--endpoint", "example-host/codex",
++                    "--kind", "codex",
++                    "--cwd", tmp,
++                    "--timeout", "300",
++                    "--slug", "init-err",
++                    "--reason", "test",
++                    "--wait",
++                    "--smoke",
++                ])
++            self.assertEqual(rc, 1)
++            self.assertTrue(kill_calls, "应立即终止挂起进程组")
++            self.assertIn('"state": "init-error"', out.getvalue())
++            # 不应进入 5 秒等待循环（最多仅杀进程组时的 3 秒等待）
++            for call in sleep_mock.call_args_list:
++                self.assertNotEqual(call.args, (5,))
++
++
+ if __name__ == "__main__":
+     unittest.main()
