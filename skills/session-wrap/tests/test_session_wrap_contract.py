@@ -262,6 +262,8 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("cleanup_worktree.py", MERGE)
         self.assertIn("git worktree prune", MERGE)
         self.assertIn("空壳目录", MERGE)
+        self.assertIn("merge-base --is-ancestor", MERGE)
+        self.assertIn("--merged-into", MERGE)
 
     def test_dual_channel_self_sufficient_closing_and_compaction_guard(self) -> None:
         self.assertIn("自足尾句", SKILL)

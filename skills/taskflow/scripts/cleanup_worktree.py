@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Safely remove task worktree(s), prune source repo registrations, and clean empty shells.
 
-Usage: cleanup_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> [repo-id] [--delete-branch] [--json]
+Usage: cleanup_worktree.py <workspace> <task-id|parent/subtasks/child|parent/integration> [repo-id] [--delete-branch [--merged-into <ref>]] [--json]
 Only Python's standard library and the git CLI are required.
 """
 from __future__ import annotations
@@ -55,12 +55,30 @@ def is_git_worktree_root(path: Path) -> bool:
     return canonical(Path(proc.stdout.strip())) == canonical(path)
 
 
+def is_branch_merged_into(source_repo: Path, branch: str, ref: str) -> bool:
+    ref_ok = run_git(source_repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+    if ref_ok.returncode != 0:
+        return False
+    ancestor_ok = run_git(
+        source_repo,
+        "merge-base",
+        "--is-ancestor",
+        f"refs/heads/{branch}",
+        ref,
+        check=False,
+    )
+    return ancestor_ok.returncode == 0
+
+
 def cleanup(
     workspace: Path,
     task_id: str,
     repo_id: str | None = None,
     delete_branch: bool = False,
+    merged_into: str | None = None,
 ) -> dict:
+    if merged_into and not delete_branch:
+        raise WorktreeError("--merged-into requires --delete-branch", 2)
     worktree_key, task_path = parse_task_ref(task_id)
     if repo_id is not None:
         validate_id(repo_id, "repo-id")
@@ -123,23 +141,38 @@ def cleanup(
                 pruned = run_git(source_repo, "worktree", "prune", check=False).returncode == 0
 
             branch_deleted = False
+            deleted_via_ref: str | None = None
             if delete_branch and branch and source_repo is not None and source_repo.is_dir():
                 exists = run_git(source_repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode == 0
                 if exists:
                     proc = run_git(source_repo, "branch", "-d", branch, check=False)
                     if proc.returncode == 0:
                         branch_deleted = True
+                    elif merged_into and is_branch_merged_into(source_repo, branch, merged_into):
+                        force_proc = run_git(source_repo, "branch", "-D", branch, check=False)
+                        if force_proc.returncode == 0:
+                            branch_deleted = True
+                            deleted_via_ref = merged_into
+                        else:
+                            branch_errors.append({
+                                "repo_id": rid,
+                                "branch": branch,
+                                "error": force_proc.stderr.strip() or force_proc.stdout.strip() or f"failed to delete merged branch {branch}",
+                            })
                     else:
+                        err = proc.stderr.strip() or proc.stdout.strip() or f"branch {branch} is not fully merged"
+                        if merged_into:
+                            err = f"{err} (and not an ancestor of {merged_into})"
                         branch_errors.append({
                             "repo_id": rid,
                             "branch": branch,
-                            "error": proc.stderr.strip() or proc.stdout.strip() or f"branch {branch} is not fully merged",
+                            "error": err,
                         })
 
             if rid in repos_map:
                 del repos_map[rid]
 
-            cleaned.append({
+            item: dict = {
                 "repo_id": rid,
                 "source_repo": str(source_repo) if source_repo else None,
                 "worktree": str(target),
@@ -147,7 +180,10 @@ def cleanup(
                 "pruned": pruned,
                 "branch": branch,
                 "branch_deleted": branch_deleted,
-            })
+            }
+            if deleted_via_ref:
+                item["merged_into"] = deleted_via_ref
+            cleaned.append(item)
 
         registry_removed = False
         if has_registry:
@@ -188,14 +224,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("task_id")
     parser.add_argument("repo_id", nargs="?")
     parser.add_argument("--delete-branch", action="store_true")
+    parser.add_argument("--merged-into", default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.merged_into and not args.delete_branch:
+        parser.error("--merged-into requires --delete-branch")
     try:
         result = cleanup(
             Path(args.workspace),
             args.task_id,
             args.repo_id,
             delete_branch=args.delete_branch,
+            merged_into=args.merged_into,
         )
     except (WorktreeError, json.JSONDecodeError, OSError) as exc:
         if isinstance(exc, WorktreeError) and exc.extra and "ok" in exc.extra:

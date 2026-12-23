@@ -1,0 +1,43 @@
+diff --git a/skills/taskflow/tests/test_cleanup_worktree.py b/skills/taskflow/tests/test_cleanup_worktree.py
+index 21c127e..bc1ee30 100644
+--- a/skills/taskflow/tests/test_cleanup_worktree.py
++++ b/skills/taskflow/tests/test_cleanup_worktree.py
+@@ -155,24 +155,34 @@ class CleanupWorktreeTest(unittest.TestCase):
+         git(self.source, "remote", "add", "origin", str(remote))
+         git(self.source, "push", "-u", "origin", "main")
+ 
++        no_ref_task = self.run_prepare(task="remote-merged-no-ref")
++        wt_no_ref = Path(no_ref_task["worktree"])
++        (wt_no_ref / "first.txt").write_text("first\n", encoding="utf-8")
++        git(wt_no_ref, "add", "first.txt")
++        git(wt_no_ref, "commit", "-m", "feat 1")
++
+         created = self.run_prepare(task="remote-merged")
+         wt = Path(created["worktree"])
+         (wt / "feature.txt").write_text("ok\n", encoding="utf-8")
+         git(wt, "add", "feature.txt")
+-        git(wt, "commit", "-m", "feat")
++        git(wt, "commit", "-m", "feat 2")
+ 
+         (self.source / "README.md").write_text("dirty local main\n", encoding="utf-8")
+ 
+         integrate_wt = self.root / "temp-merge"
+         git(self.source, "worktree", "add", "--detach", str(integrate_wt), "origin/main")
+-        git(integrate_wt, "merge", "--no-ff", "task/remote-merged", "-m", "merge remote-merged")
++        git(integrate_wt, "merge", "--no-ff", "task/remote-merged-no-ref", "-m", "merge first")
++        git(integrate_wt, "merge", "--no-ff", "task/remote-merged", "-m", "merge second")
+         git(integrate_wt, "push", "origin", "HEAD:refs/heads/main")
+         git(self.source, "worktree", "remove", str(integrate_wt))
+         git(self.source, "fetch", "origin", "main")
+ 
+-        fail_without_ref = self.run_cleanup(task="remote-merged", delete_branch=True)
++        requires_delete_flag = self.run_cleanup(task="remote-merged", merged_into="origin/main")
++        self.assertEqual(requires_delete_flag.returncode, 2)
++
++        fail_without_ref = self.run_cleanup(task="remote-merged-no-ref", delete_branch=True)
+         self.assertEqual(fail_without_ref.returncode, 6, fail_without_ref.stdout + fail_without_ref.stderr)
+-        self.assertIn("task/remote-merged", git(self.source, "branch", "--list", "task/remote-merged"))
++        self.assertIn("task/remote-merged-no-ref", git(self.source, "branch", "--list", "task/remote-merged-no-ref"))
+ 
+         res = self.run_cleanup(task="remote-merged", delete_branch=True, merged_into="origin/main")
+         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

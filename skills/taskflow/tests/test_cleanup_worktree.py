@@ -56,12 +56,20 @@ class CleanupWorktreeTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         return json.loads(proc.stdout)
 
-    def run_cleanup(self, task: str = "demo-task", repo: str | None = None, delete_branch: bool = False) -> subprocess.CompletedProcess:
+    def run_cleanup(
+        self,
+        task: str = "demo-task",
+        repo: str | None = None,
+        delete_branch: bool = False,
+        merged_into: str | None = None,
+    ) -> subprocess.CompletedProcess:
         cmd = [sys.executable, str(CLEANUP), str(self.workspace), task]
         if repo is not None:
             cmd.append(repo)
         if delete_branch:
             cmd.append("--delete-branch")
+        if merged_into is not None:
+            cmd.extend(["--merged-into", merged_into])
         cmd.append("--json")
         return subprocess.run(cmd, text=True, capture_output=True)
 
@@ -140,6 +148,60 @@ class CleanupWorktreeTest(unittest.TestCase):
         self.assertFalse(payload2["ok"])
         self.assertTrue(payload2["parent_removed"])
         self.assertIn("task/unmerged-task", git(self.source, "branch", "--list", "task/unmerged-task"))
+
+    def test_delete_branch_with_merged_into_deletes_remote_merged_and_preserves_unmerged(self) -> None:
+        remote = self.root / "remote.git"
+        git(self.root, "init", "--bare", str(remote))
+        git(self.source, "remote", "add", "origin", str(remote))
+        git(self.source, "push", "-u", "origin", "main")
+
+        no_ref_task = self.run_prepare(task="remote-merged-no-ref")
+        wt_no_ref = Path(no_ref_task["worktree"])
+        (wt_no_ref / "first.txt").write_text("first\n", encoding="utf-8")
+        git(wt_no_ref, "add", "first.txt")
+        git(wt_no_ref, "commit", "-m", "feat 1")
+
+        created = self.run_prepare(task="remote-merged")
+        wt = Path(created["worktree"])
+        (wt / "feature.txt").write_text("ok\n", encoding="utf-8")
+        git(wt, "add", "feature.txt")
+        git(wt, "commit", "-m", "feat 2")
+
+        (self.source / "README.md").write_text("dirty local main\n", encoding="utf-8")
+
+        integrate_wt = self.root / "temp-merge"
+        git(self.source, "worktree", "add", "--detach", str(integrate_wt), "origin/main")
+        git(integrate_wt, "merge", "--no-ff", "task/remote-merged-no-ref", "-m", "merge first")
+        git(integrate_wt, "merge", "--no-ff", "task/remote-merged", "-m", "merge second")
+        git(integrate_wt, "push", "origin", "HEAD:refs/heads/main")
+        git(self.source, "worktree", "remove", str(integrate_wt))
+        git(self.source, "fetch", "origin", "main")
+
+        requires_delete_flag = self.run_cleanup(task="remote-merged", merged_into="origin/main")
+        self.assertEqual(requires_delete_flag.returncode, 2)
+
+        fail_without_ref = self.run_cleanup(task="remote-merged-no-ref", delete_branch=True)
+        self.assertEqual(fail_without_ref.returncode, 6, fail_without_ref.stdout + fail_without_ref.stderr)
+        self.assertIn("task/remote-merged-no-ref", git(self.source, "branch", "--list", "task/remote-merged-no-ref"))
+
+        res = self.run_cleanup(task="remote-merged", delete_branch=True, merged_into="origin/main")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["cleaned"][0]["branch_deleted"])
+        self.assertEqual(payload["cleaned"][0]["merged_into"], "origin/main")
+        self.assertEqual(git(self.source, "branch", "--list", "task/remote-merged"), "")
+        self.assertEqual((self.source / "README.md").read_text(encoding="utf-8"), "dirty local main\n")
+
+        unmerged = self.run_prepare(task="still-unmerged")
+        wt2 = Path(unmerged["worktree"])
+        (wt2 / "wip.txt").write_text("wip\n", encoding="utf-8")
+        git(wt2, "add", "wip.txt")
+        git(wt2, "commit", "-m", "wip")
+
+        res2 = self.run_cleanup(task="still-unmerged", delete_branch=True, merged_into="origin/main")
+        self.assertEqual(res2.returncode, 6, res2.stdout + res2.stderr)
+        self.assertIn("task/still-unmerged", git(self.source, "branch", "--list", "task/still-unmerged"))
 
     def test_manual_worktree_without_registry_is_cleaned_completely(self) -> None:
         task_dir = self.workspace / "worktrees" / "manual-task"
