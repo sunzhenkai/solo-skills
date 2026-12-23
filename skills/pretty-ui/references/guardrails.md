@@ -16,12 +16,14 @@
   - **固定头与滚动容器物理分离**：当顶栏或面板头需要固定且要求底线贴满右边缘、滚动条起于头部下沿时，采用外层 `flex-col overflow-hidden` + 头部 `shrink-0`（在滚动容器外）+ 下方内容区 `min-h-0 flex-1` 独立滚动，不把固定头用 `position: sticky; top: 0` 塞进滚动容器内部（滚动条永远覆盖滚动容器全高，会与 `sticky` 顶部平齐）；`position: sticky` 仅用于内容区内部随滚定位的元素（如长表格表头）；
   - 触屏设备（`@media (hover: none), (pointer: coarse)`）交给系统原生 overlay 滚动条；`@media (prefers-reduced-motion: reduce)` 关闭淡入淡出过渡。
 - **G-L6 动态视口高度与截断补全**：满屏与吸底布局优先用 `100dvh` / `min-h-dvh`（避免移动端 `100vh` 被地址栏裁切），吸底操作栏预留 `env(safe-area-inset-bottom)`；被 `truncate` / `line-clamp` 截断的关键信息提供查看全貌途径（如 `title`、tooltip 或展开）；表格数字与时间列加 `white-space: nowrap` 与 `tabular-nums` 防止误折行。
+- **G-L7 设置/表单页适度限宽与全站同类对齐**：设置或表单类页面需要加宽时，采用有上限的居中表单列（如 `max-w-4xl`）而非直接拉满全宽；调整页面宽度或表单控件尺寸时，同步对齐站内同类设置/表单页，并核查下拉框与输入框文本不被截断。
 
 ## 2. 浮层与覆盖件
 
 - **G-O1 内边距与防双线**：Drawer / Dialog / Popover / Dropdown / Tooltip 打开后，内容区必有内边距，不贴容器边框；内部卡片或分割线不与浮层外框紧贴形成双线。
 - **G-O2 滚动隔离**：浮层内部可滚动区域设置 `overscroll-behavior: contain`，明确滚动边界，避免滚穿到底层页面。
 - **G-O3 焦点进出与防遮挡**：模态/抽屉打开时焦点进入内部，支持 `Esc` 关闭且关闭后焦点归还触发元素；有 sticky / fixed 顶栏的页面给锚点与可聚焦元素留 `scroll-margin-top`，确保键盘聚焦不被顶栏遮挡。
+- **G-O4 信息图标收纳去重**：用信息图标（如 `ⓘ` + Tooltip/Popover）承载说明性文案时，旁侧不再重复直出同一段内联文本，保持页头与表单标签区干净克制。
 
 ## 3. 状态与连续性
 

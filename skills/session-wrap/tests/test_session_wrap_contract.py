@@ -92,9 +92,7 @@ class SessionWrapContractTest(unittest.TestCase):
         self.assertIn("必须调用工具", SKILL)
         self.assertIn("同轮发出", SKILL)
         self.assertIn("不以空引语结束本轮", SKILL)
-        self.assertIn("不重复展开选项", SKILL)
         self.assertIn("无异常检查项与已入账遗留直接省略", SKILL)
-        self.assertNotIn("两边不重复列选项", SKILL)
         self.assertIn("必须同步调用该工具", PLAN)
         self.assertIn("同轮发出", PLAN)
         self.assertIn("第一轮不下结束结论", SKILL)
@@ -267,9 +265,13 @@ class SessionWrapContractTest(unittest.TestCase):
 
     def test_dual_channel_self_sufficient_closing_and_compaction_guard(self) -> None:
         self.assertIn("自足尾句", SKILL)
+        self.assertIn("按「拟执行 / 本次暂不做」标明每条推荐动作", SKILL)
+        self.assertIn("显式列明编号范围", SKILL)
         self.assertIn("发生上下文压缩，发清单前先复核同轮调用提问工具", SKILL)
         self.assertIn("自足收束尾句", PLAN)
-        self.assertIn("不用「请在下方选择」等依赖控件渲染的引语", PLAN)
+        self.assertIn("不留只问「是否……」的中性条目", PLAN)
+        self.assertIn("首位推荐项须与正文「拟执行 / 本次暂不做」完全一致", PLAN)
+        self.assertIn("不用「请在下方选择」「通过下方选择项」等依赖控件渲染的引语", PLAN)
         self.assertIn("若只读排查途中发生上下文压缩，发第一轮清单前先复核同轮调用提问工具的约束", PLAN)
         self.assertIn("确认「按推荐做」或按编号增删即可开始执行。", PLAN)
 

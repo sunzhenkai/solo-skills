@@ -1,6 +1,6 @@
 # 模式卡：agent 数据接入
 
-> 应用如何让外部 agent 安全地管理自己的数据；agent 侧如何接入与操作。三处独立落地验证。
+> 应用如何让外部 agent 安全地管理自己的数据；agent 侧如何接入与操作。四处独立落地验证。
 
 ## 动机
 
@@ -35,7 +35,7 @@
 
 话术必须让 agent 拿到「调什么端点」，两条通道按应用能力选：
 
-- **应用侧 skill 接口**（推荐）：应用提供 `GET /skill.md`（或 `/api/v1/skills` 列表）自描述发布，永远与应用版本一致。先例：个人知识库服务端（`go:embed` + `/skill.md` + `/api/v1/skills`）、另一条个人产品线（`/skill.md` 免鉴权）。通用操作规范约定「有则先 fetch」。
+- **应用侧 skill 接口**（推荐）：应用提供 `GET /skill.md`（或 `/api/v1/skills` 列表）自描述发布，永远与应用版本一致。先例：个人知识库服务端（`go:embed` + `/skill.md` + `/api/v1/skills`）、另一条个人产品线（`/skill.md` 免鉴权）。通用操作规范约定「有则先 fetch」。落地避坑：SPA 反代须在 catch-all 之前放行 `/skill.md`；带 PWA Service Worker 的前端须在 `navigateFallbackDenylist` 排除 `/skill.md` 并设为 `NetworkOnly`；TS/Node 构建（`tsc` 不复制 `.md`）须显式将 `skill.md` 拷贝进产物与运行镜像。
 - **话术内嵌端点概览**：应用暂无 skill 接口时的兜底，话术直接携带端点表。缺点：接口演进要同步改话术文案，且与实现存在漂移风险。
 
 ## 边界
@@ -52,6 +52,7 @@
 | 个人办公产品线 A | `sk_<app>_…` | hash + AES-GCM 密文；鉴权先 Key 后 cookie 会话 | 应用 `/skill.md` |
 | 个人助手服务端 | `app_sk_…`（与推送 token `app_pt_` 同族） | SHA-256 哈希；Key 覆盖业务接口、管凭证 403 | 应用 `/skill.md`（go:embed 随版本发布，头部声明 `skill: project-patterns@1.3.0`，原 `project-design-patterns@1.1.0`）+ 话术指针 |
 | 个人知识库服务端 | （会话之外无独立 Key，API 面向本机 / 可信网） | — | `/skill.md` + `/api/v1/skills` 自描述 |
+| 局域网个人工具集 | `<app>_sk_…`（与会话 `Token`/设备 Key 隔离） | SHA-256 哈希；Key 覆盖全业务接口，凭证/登出/接口统计 403 | 免鉴权 `/skill.md`（自动 12 位哈希 `version` + `X-Patterns-Version: 1.6.0`）+ 话术指针 |
 
 ## 更正记录
 
@@ -60,3 +61,4 @@
 - 2026-11-22：通用操作 skill 引入版本化与升级通道（skill `version` + 应用声明期望版本 + 会话首用比对，尽量 subagent）。
 - 2026-11-23：`agent-api-ops` 并入本 skill，成为 [agent-api-ops.md](agent-api-ops.md) 引用件（不再独立安装）；安装/升级命令与版本声明统一走本 skill（1.1.0），应用话术同步。
 - 2026-11-28：本 skill 由原 `project-design-patterns` 改名为 `project-patterns`（本版 1.3.0），安装/升级命令与 `/skill.md` 头部声明同步切换为 `project-patterns`。
+- 2026-12-11：补充第 4 处独立落地先例（局域网个人工具集），并在「应用侧 skill 接口」变体补充 SPA 反代、PWA `navigateFallbackDenylist` 与 TS 构建拷贝 `.md` 的避坑要点。

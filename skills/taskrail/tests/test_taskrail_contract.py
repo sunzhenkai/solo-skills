@@ -112,6 +112,11 @@ class ContractTest(unittest.TestCase):
         self.assertIn("`RF-n`", review)
         self.assertNotIn("`F-n`", review)
 
+    def test_review_forbids_author_unilateral_closure(self) -> None:
+        review = read("references", "review.md")
+        self.assertIn("fixed-pending-recheck", review)
+        self.assertIn("不得由作者单方面宣称已彻底闭合", review)
+
     def test_hub_soft_links_in_on_demand_references(self) -> None:
         review = read("references", "review.md")
         self.assertIn("role-review", review)

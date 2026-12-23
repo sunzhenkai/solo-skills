@@ -5,7 +5,7 @@
 1. 记录的 PID 已退出（os.kill(pid, 0)，不用 pgrep -f，避开自匹配假等待）
 2. 无残留适配器子进程（按 run 的 kind 查 /proc 真实 cmdline，排除自身与祖先）
 3. run.ndjson 体积复查两次停涨（前一轮确实死了）
-4. 失败已归类（run_status 判为 stuck / truncated / timed-out / cancelled，done 不许重发）
+4. 失败已归类（run_status 判为 failed / stuck / truncated / timed-out / cancelled，done 不许重发）
 
 「同一 Endpoint 只重发一次」的额度核对不由本脚本判断——它不知道历史，交由调用方。
 """
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _roster import ADAPTER_MARKERS, load_run_status  # noqa: E402
 from run_status import RUNS_ROOT, classify  # noqa: E402
 
-FAILED_STATES = {"stuck", "truncated", "timed-out", "cancelled"}
+FAILED_STATES = {"failed", "stuck", "truncated", "timed-out", "cancelled"}
 
 
 def pid_alive(pid: int) -> bool:

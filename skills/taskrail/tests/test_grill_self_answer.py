@@ -15,6 +15,10 @@ class GrillSelfAnswerTest(unittest.TestCase):
         self.assertIn("user-report.md", TEXT)
         self.assertIn("只有真阻塞", TEXT)
 
+    def test_greenfield_product_premises_checked_early(self) -> None:
+        for phrase in ("从零独立产品方案首轮四前提", "许可与商用形态", "分发渠道约束", "部署边界"):
+            self.assertIn(phrase, TEXT, phrase)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -460,6 +460,19 @@ class TaskStateTest(unittest.TestCase):
         self.assertIn("待合入：", res_text.stdout)
         self.assertIn("task/gamma", res_text.stdout)
 
+    def test_confirm_state_allows_inline_cjk_parenthetical_note(self) -> None:
+        self.init("cjk-note")
+        root = self.workspace / "tasks" / "ongoing" / "cjk-note"
+        (root / "context" / "current.md").write_text(
+            "# 当前事实与假设\n\n## 意图\n- 确认状态：confirmed（2026-12-11 用户回复「确认」）\n",
+            encoding="utf-8",
+        )
+        (root / "PLAN.md").write_text(
+            "# plan\n\n## 实施确认\n- 状态：confirmed（2026-12-11 用户批准）\n",
+            encoding="utf-8",
+        )
+        res = self.run_state("update", str(self.workspace), "cjk-note", "--current-ref", "execute")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 if __name__ == "__main__":
     unittest.main()
