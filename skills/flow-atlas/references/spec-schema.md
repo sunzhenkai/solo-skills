@@ -2,7 +2,7 @@
 
 `layout_flow.py`、`validate_flow.py`、`render_flow.py` 与 `build_atlas.py` 共同消费同一份 JSON 文件。
 
-**目录**：[档位模式](#档位模式metamode) · [顶层结构](#顶层结构) · [字段说明](#字段说明)（[configs](#configs去重真实全量配置仓库) / [spine](#spine顶部主干阶段导览推荐) / [lanes](#lanes) / [services](#services虚线边界) / [nodes](#nodes) / [flow & sample](#结构化-flow-与步骤级数据样例sample) / [edges](#edges) / [concepts](#concepts) / [logicExplainers](#logicexplainers顶栏核心逻辑解读-多-tab-白话面板)） · [伪代码规范](#伪代码规范pseudocode-强制标准)
+**目录**：[档位模式](#档位模式metamode) · [顶层结构](#顶层结构) · [字段说明](#字段说明)（[configs](#configs去重真实全量配置仓库) / [spine](#spine顶部主干阶段导览推荐) / [lanes](#lanes) / [services](#services虚线边界) / [nodes](#nodes) / [flow & sample](#结构化-flow-与步骤级数据样例sample) / [edges](#edges) / [concepts](#concepts) / [logicExplainers](#logicexplainers顶栏核心逻辑解读-多-tab-解读面板)） · [伪代码规范](#伪代码规范pseudocode-强制标准)
 
 ## 档位模式（`meta.mode`）
 
@@ -15,7 +15,7 @@
 | `pseudocode` | 仅复杂循环/分支/状态机核心节点填写 | 核心处理节点与关键转换边填写 |
 | 连线说明 | 带 `label` 或跨服务转换边写 `plain`/`desc`/`flow`；同服务普通直连边可省略 | 涉及转换/过滤/映射的连线配齐 `flow[]` 与 `pseudocode` |
 | `concepts` & `configs` | 核心实体/配置/枚举/ID，配置放 `configs{}` 去重 | 全量实体（含关键内存中间对象、`storage[]`/`fields[]`）与全量配置 |
-| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 白话拆解、对比表与误区纠偏 |
+| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 拆解、对比表与误区纠偏 |
 
 > **大系统 `deep` 模式分块装配建议**：当链路跨越多个仓库或泳道时，优先先产出骨架（`meta` / `lanes` / `services` / `configs` / 核心 `concepts`），再按泳道分批生成 `nodes[]`、`edges[]` 与 `logicExplainers[]` 后由脚本合并，避免单次长输出截断或超时。
 
@@ -102,7 +102,7 @@
 | `x`, `y`, `w`, `h` | 否（自动布局可省） | 泳道背景框坐标与尺寸；省略后由 `layout_flow.py` / `build_atlas.py --auto-layout` 按泳道顺序与节点包络自动计算 |
 | `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
 | `stageCode`, `subtitle` | 否 | 阶段编号徽标（如 `"阶段1"`）与阶段副标题摘要；提供任一阶段详情字段后，泳道角标自动附加 `i` 图标、顶部 `spine` 胶囊右侧附加 `详情 ↗` 按钮，支持点击展开阶段概述卡与 4-Tab 完整阶段详情弹窗（详情 / 实体与存储 / 配置 / 枚举） |
-| `plain`, `inputs`, `outputs`, `source` | 否 | 阶段级大白话职责、阶段输入/输出边界与代码配置入口 |
+| `plain`, `inputs`, `outputs`, `source` | 否 | 阶段级简明职责、阶段输入/输出边界与代码配置入口 |
 | `flow[]`, `pseudocode`, `details[]` | 否 | 阶段级处理步骤（支持 `nodeRef` 指向画布节点 `id` 一键直达、以及 `uses[]`/`sample`）、配套中文伪代码与关键约束列表 |
 
 ### `services[]`（虚线边界）
@@ -134,7 +134,7 @@
 | `container` | 否 | `true` 表示父容器框，渲染在子节点下方 |
 | `milestone` | 否 | `true` 表示主链路关键里程碑节点（橙色醒目高亮框），用于强化视觉主轴层级 |
 | `mainline` | 否 | `true` 表示属于核心业务主线（供顶栏「仅看主线」一键淡化配置与旁路节点；全图均省略时自动将非 `config` 节点视为主线） |
-| `plain` | 推荐（实体/配置必填） | **大白话说明**（1~3 句人话讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
+| `plain` | 推荐（实体/配置必填） | **简述说明**（1~3 句直白讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
 | `source`, `desc`, `inputs`, `outputs` | 否 | 事实源、技术职责说明、上下游流向文本（正文内符号自动转为可点击链接；弹窗左栏将「上下游流向」展示在「处理步骤」之前，便于先看清交接边界再读步骤细节） |
 | `configRef` / `configRefs[]` | 否（`config` 推荐） | 指向顶层 `configs{}` 的键名或键名列表，自动渲染为默认折叠、带元信息与一键复制的真实全量配置块 |
 | `quickEntities[]` | 否 | 融合详情弹窗「实体与存储」Tab 与右下角概述卡快捷按钮绑定的 `entity` 概念 `id` 列表；省略时 `render_flow.py` 自动从关联 `entity` 概念推导 |
@@ -196,7 +196,7 @@
 | `id` | 是 | 连线唯一标识 |
 | `from`, `to` | 是 | 起点与终点节点 `id` |
 | `name` | 否 | 连线弹窗标题，如 `"OrderDraft → PaymentIntent 金额校验与映射"` |
-| `plain` | 否 | 一句话大白话说明该连线到底完成了什么事 |
+| `plain` | 否 | 一句话说明该连线完成了什么事 |
 | `label` | 否 | 画布上的可点击短标签 |
 | `labelPos` | 否 | `[x, y]`，省略时由 `layout_flow.py` 自动搜索无碰撞走廊位（静态渲染默认取折线最长直线段中点） |
 | `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时 `layout_flow.py` 自动分配列间通道或上下独立走廊避开中间节点，`render_flow.py` 直接按起终点生成正交折线 |
@@ -209,7 +209,7 @@
 | `id` | 是 | 概念唯一标识 |
 | `cat` | 是 | 对应 `categories` 的 key（如 `entity`/`config`/`id`/`enum`/`transform`） |
 | `name` | 是 | 规范名称（同时用于全文符号自动链接）。**按真实数据结构做概念归一化**（Map 叫 `*Map`/`*Index`、集合叫 `*Set`、缓存叫 `*Cache`，禁止把 Map 照搬历史代码命名成 `*Id`） |
-| `plain` | 强烈要求（推荐全量填写） | **大白话说明**：用 1~3 句直白业务语言讲透「它是什么、谁决定它、和哪个容易混淆的词不同」，前端在概述卡、弹窗顶部与关联卡置顶渲染并纳入搜索（若概念做了归一化改名，在此注明「代码原变量为 `...`」） |
+| `plain` | 强烈要求（推荐全量填写） | **简述说明**：用 1~3 句直白业务语言讲透「它是什么、谁决定它、和哪个容易混淆的词不同」，前端在概述卡、弹窗顶部与关联卡置顶渲染并纳入搜索（若概念做了归一化改名，在此注明「代码原变量为 `...`」） |
 | `alias` | 否 | 1:1 等价的原代码/表字段别名。**约束**：① 标量 ID/Key 与内存索引 Map、容器与元素对象严禁共用同一概念的 `alias`（避免点击符号错跳）；② 文件路径/行号放 `source` 而非 `alias`；③ 避免在中英混排备注里夹带裸英文泛词；④ `cat="transform"` 的 `alias` 仅作可读摘要展示，不参与全局符号自动链接注册 |
 | `source` | 否（`config` 必填） | 文件路径、表名或**配置具体存放位置** |
 | `nodes[]` | 是 | 关联的画布节点 `id` 列表（用于高亮定位） |
@@ -221,7 +221,7 @@
 | `values` | 否 | 仅 `enum` 使用：`[["取值", "名称", "说明"], ...]`（若不同枚举存在数值重号，务必在 `plain` 显式区分） |
 | `fromTo`, `why` | 否 | 仅 `transform` 使用：转换路径与架构演进原因 |
 
-### `logicExplainers[]`（顶栏「核心逻辑解读 ✦」多 Tab 白话面板）
+### `logicExplainers[]`（顶栏「核心逻辑解读 ✦」多 Tab 解读面板）
 
 用于集中拆解画布上难以单靠方块讲透的隐形核心机制（离线组合三步、启动期预计算、跨段 ID 接力、嵌套回调、多级缓存、新旧架构对照、降级门禁等）。每个对象渲染为一个 Tab：
 
@@ -274,7 +274,7 @@
 |---|---|---|
 | `id` | 是 | Tab 唯一标识（可被其他 Tab 的 `jumps` 引用） |
 | `tab` | 是 | 顶部 Tab 按钮标题（如 `"1. 规则组合与子集校验"`） |
-| `tldr` | 是 | 一句话白话总结（顶部靛蓝高亮条，不堆砌源码字段名） |
+| `tldr` | 是 | 一句话结论（顶部靛蓝高亮条，不堆砌源码字段名） |
 | `steps[]` | 否 | 2~4 步横向分步卡（`badge`, `title`, `body`, 可选 `code`, `highlight`） |
 | `demos[]` | 否 | 白板推演 / 对照区；每个 demo 支持可选 `table`（`headers[]`, `rows[][]`）、可选 `boxes[]`（`title`, `tone: info\|ok\|bad\|warn`, `body`, 可选 `chips[]`, `code`）、可选 `code` 及可选 `foldableConfigs[]`（引用 `configRef` 或内联 `{title, source, content, open}`，自动渲染为默认折叠的全量配置块） |
 | `myths[]` | 否 | 误区纠偏对比卡（`no`, `yes`, `detail`） |

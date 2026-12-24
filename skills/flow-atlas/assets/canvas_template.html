@@ -1403,7 +1403,7 @@ function fmtBytes(str){
 
 function renderPlainBox(plain, compact = false){
   if(!plain) return "";
-  return `<div class="plain-box${compact ? " compact" : ""}"><span class="plain-tag">大白话</span>${linkifyText(plain)}</div>`;
+  return `<div class="plain-box${compact ? " compact" : ""}"><span class="plain-tag">简述</span>${linkifyText(plain)}</div>`;
 }
 
 function renderCfgFoldHtml(cfg, opts = {}){
@@ -2201,7 +2201,7 @@ function showOverviewCard(type, id){
     mKind.textContent = KIND_LABELS.edge;
     mEntity.textContent = `${info.fromLabel || info.from} → ${info.toLabel || info.to}`;
     mSub.textContent = info.name || "";
-    if(info.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">大白话</span>${escHtml(info.plain)}</div>`;
+    if(info.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">简述</span>${escHtml(info.plain)}</div>`;
     if(info.source) bodyHtml += `<div class="mini-src">${escHtml(info.source)}</div>`;
     const summary = info.desc || flowTexts(info.flow).slice(0, 3).join(" → ") || "";
     if(summary) bodyHtml += `<div class="mini-desc">${escHtml(summary)}</div>`;
@@ -2230,7 +2230,7 @@ function showOverviewCard(type, id){
     mKind.textContent = cfg.label;
     mEntity.textContent = c.name;
     mSub.textContent = c.alias ? `别名: ${c.alias}` : "";
-    if(c.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">大白话</span>${escHtml(c.plain)}</div>`;
+    if(c.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">简述</span>${escHtml(c.plain)}</div>`;
     if(c.fromTo) bodyHtml += `<div class="tr-route" style="margin-bottom:0">${escHtml(c.fromTo)}</div>`;
     if(c.source) bodyHtml += `<div class="mini-src">${escHtml(c.source)}</div>`;
     if(c.desc) bodyHtml += `<div class="mini-desc">${escHtml(c.desc)}</div>`;

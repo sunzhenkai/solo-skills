@@ -181,7 +181,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
             f"# {ent['name']}\n",
         ]
         if ent.get("plain"):
-            body.append(f"> **大白话**：{ent['plain']}\n")
+            body.append(f"> **简述**：{ent['plain']}\n")
         body.extend([
             f"## 核心定义\n\n{ent.get('desc', '')}\n",
             f"## 事实源与代码位置\n\n- **来源**：`{ent.get('source', '待核实')}`",
@@ -232,7 +232,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
         for cfg in configs:
             secs.append(f"## {cfg['name']}\n")
             if cfg.get("plain"):
-                secs.append(f"> **大白话**：{cfg['plain']}\n")
+                secs.append(f"> **简述**：{cfg['plain']}\n")
             secs.append(f"- **存放位置**：`{cfg.get('source', '待核实')}`")
             if cfg.get("alias"):
                 secs.append(f"- **别名**：`{cfg['alias']}`")
@@ -306,7 +306,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
                 title_part = f"{n['entity']}（{n['name']}）" if n.get("name") else n["entity"]
                 secs.append(f"### {title_part}\n")
                 if n.get("plain"):
-                    secs.append(f"> **大白话**：{linkify_entities(n['plain'], entity_links, link_style)}\n")
+                    secs.append(f"> **简述**：{linkify_entities(n['plain'], entity_links, link_style)}\n")
                 if n.get("source"):
                     secs.append(f"- **实现位置**：`{n['source']}`")
                 if n.get("inputs"):

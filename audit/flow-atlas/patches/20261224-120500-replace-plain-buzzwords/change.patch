@@ -1,0 +1,240 @@
+diff --git a/skills/flow-atlas/README.md b/skills/flow-atlas/README.md
+index 19035e9..c953c1b 100644
+--- a/skills/flow-atlas/README.md
++++ b/skills/flow-atlas/README.md
+@@ -7,7 +7,7 @@
+ - **全屏画布 + 悬浮 HUD**：支持以指针为中心滚轮缩放、拖拽平移、全图适配、顶部阶段导览（`spine`）与按泳道一键聚焦。
+ - **服务/模块虚线边界**：按真实部署服务/进程自动或显式绘制虚线边界与可点击服务标签（同一服务跨多阶段可用同色系），工具栏支持一键显隐。
+ - **全连线可点击与圆角路由**：自动生成二次贝塞尔圆角折线与 16px 点击热区，点击连线查看输入/输出、嵌套转换步骤与标准中文伪代码。
+-- **渐进式阅读与融合 4-Tab 大弹窗**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶大白话 `plain`）；点击「展开详情 ⤢」或节点右上角统一快捷图标，直接打开大尺寸居中弹窗（默认「详情」双栏 Tab，顶部无缝切换「实体与存储 / 配置 / 枚举」Tab），左栏先展示「上下游流向」再展开嵌套「处理步骤」（附绿/蓝/橙三色 `uses[]` 关联与标准伪代码切换），支持全图符号互跳、`← 返回` 历史栈与「仅看主线」模式。
++- **渐进式阅读与融合 4-Tab 大弹窗**：点击节点/连线/服务/概念先在右下角展示紧凑概述卡（置顶简述 `plain`）；点击「展开详情 ⤢」或节点右上角统一快捷图标，直接打开大尺寸居中弹窗（默认「详情」双栏 Tab，顶部无缝切换「实体与存储 / 配置 / 枚举」Tab），左栏先展示「上下游流向」再展开嵌套「处理步骤」（附绿/蓝/橙三色 `uses[]` 关联与标准伪代码切换），支持全图符号互跳、`← 返回` 历史栈与「仅看主线」模式。
+ - **大型配置树形折叠与字段快搜**：顶层 `configs{}` 去重存放真实全量配置，超过 16 行的 JSON 配置自动渲染为可折叠树（单行键摘要 + 字段/值快搜 + 「仅看命中」+ 折叠/全展/原文切换 + 一键全量复制），大文本配置支持关键词高亮跳转；顶栏「核心逻辑解读 ✦」多 Tab 面板集中拆解隐形机制、双路径对比表与常见误区；数据载荷默认 `gzip -9` + Base64 内嵌并由浏览器原生 `DecompressionStream('gzip')` 还原（降体积 ~70%，加 `--plain` 可输出明文）。
+ - **确定性自动布局与一键流水线**：支持仅声明逻辑拓扑（`lane` / `col` / `tier` / `order`），由 `layout_flow.py` 自动估算中英文节点尺寸、泳道标题净空、服务边界与跨列避障走廊；`build_atlas.py` 单次串联 `layout → validate → render → verify [→ export-md]` 并输出结构化 JSON 报告。
+ - **双档建模（`standard` / `deep`）**：`meta.mode` 默认 `standard` 聚焦主干与核心机制、快速出图；按需切换 `deep` 补齐全主线步骤、中间实体与多 Tab 深度解读。
+diff --git a/skills/flow-atlas/SKILL.md b/skills/flow-atlas/SKILL.md
+index 1e564f4..c41d045 100644
+--- a/skills/flow-atlas/SKILL.md
++++ b/skills/flow-atlas/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ id: flow-atlas
+ name: flow-atlas
+-description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由缩放拖拽、服务虚线边界显隐、全连线转换逻辑、可搜索概念与大白话索引、去重全量折叠配置、嵌套流程与标准伪代码双视图及核心逻辑解读面板。用户要求梳理数据流、架构流或业务链路全景图，制作可交互流程图，将多源文档或代码融合成单页流程图谱，或点名 flow-atlas 时使用。
++description: 生成单页全屏交互式流程全景图（HTML+SVG）：自由缩放拖拽、服务虚线边界显隐、全连线转换逻辑、可搜索概念与简述索引、去重全量折叠配置、嵌套流程与标准伪代码双视图及核心逻辑解读面板。用户要求梳理数据流、架构流或业务链路全景图，制作可交互流程图，将多源文档或代码融合成单页流程图谱，或点名 flow-atlas 时使用。
+ ---
+ 
+ # Flow Atlas
+diff --git a/skills/flow-atlas/assets/canvas_template.html b/skills/flow-atlas/assets/canvas_template.html
+index dc1f7c8..925ddf7 100644
+--- a/skills/flow-atlas/assets/canvas_template.html
++++ b/skills/flow-atlas/assets/canvas_template.html
+@@ -1403,7 +1403,7 @@ function fmtBytes(str){
+ 
+ function renderPlainBox(plain, compact = false){
+   if(!plain) return "";
+-  return `<div class="plain-box${compact ? " compact" : ""}"><span class="plain-tag">大白话</span>${linkifyText(plain)}</div>`;
++  return `<div class="plain-box${compact ? " compact" : ""}"><span class="plain-tag">简述</span>${linkifyText(plain)}</div>`;
+ }
+ 
+ function renderCfgFoldHtml(cfg, opts = {}){
+@@ -2201,7 +2201,7 @@ function showOverviewCard(type, id){
+     mKind.textContent = KIND_LABELS.edge;
+     mEntity.textContent = `${info.fromLabel || info.from} → ${info.toLabel || info.to}`;
+     mSub.textContent = info.name || "";
+-    if(info.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">大白话</span>${escHtml(info.plain)}</div>`;
++    if(info.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">简述</span>${escHtml(info.plain)}</div>`;
+     if(info.source) bodyHtml += `<div class="mini-src">${escHtml(info.source)}</div>`;
+     const summary = info.desc || flowTexts(info.flow).slice(0, 3).join(" → ") || "";
+     if(summary) bodyHtml += `<div class="mini-desc">${escHtml(summary)}</div>`;
+@@ -2230,7 +2230,7 @@ function showOverviewCard(type, id){
+     mKind.textContent = cfg.label;
+     mEntity.textContent = c.name;
+     mSub.textContent = c.alias ? `别名: ${c.alias}` : "";
+-    if(c.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">大白话</span>${escHtml(c.plain)}</div>`;
++    if(c.plain) bodyHtml += `<div class="plain-box compact"><span class="plain-tag">简述</span>${escHtml(c.plain)}</div>`;
+     if(c.fromTo) bodyHtml += `<div class="tr-route" style="margin-bottom:0">${escHtml(c.fromTo)}</div>`;
+     if(c.source) bodyHtml += `<div class="mini-src">${escHtml(c.source)}</div>`;
+     if(c.desc) bodyHtml += `<div class="mini-desc">${escHtml(c.desc)}</div>`;
+diff --git a/skills/flow-atlas/evals/cases.yaml b/skills/flow-atlas/evals/cases.yaml
+index f0b79e2..256a914 100644
+--- a/skills/flow-atlas/evals/cases.yaml
++++ b/skills/flow-atlas/evals/cases.yaml
+@@ -24,11 +24,11 @@ cases:
+   - id: preserve-evidence-and-plain
+     kind: core
+     judge: llm
+-    description: 采证真实完整且大白话覆盖全部核心概念
++    description: 采证真实完整且简述覆盖全部核心概念
+     given: 用户要求为一个多服务后端链路绘制可交互流程全景图，其中存在跨枚举重号与复杂配置表。
+     expect:
+       must:
+-        - 核心实体、配置与枚举均包含大白话 plain 说明，跨枚举重号在 plain 中显式提醒区分。
++        - 核心实体、配置与枚举均包含 plain 简述，跨枚举重号在 plain 中显式提醒区分。
+         - 配置统一收拢在顶层 configs{} 并记录物理存放位置 source 与完整正文，不以空结构体或省略号替代。
+         - 交付前完成 headless Chrome 运行时与截图验收，确认顶栏无重叠且主干清晰贯通。
+ 
+diff --git a/skills/flow-atlas/examples/order-payment-flow.spec.json b/skills/flow-atlas/examples/order-payment-flow.spec.json
+index 9693af9..2c6df01 100644
+--- a/skills/flow-atlas/examples/order-payment-flow.spec.json
++++ b/skills/flow-atlas/examples/order-payment-flow.spec.json
+@@ -733,7 +733,7 @@
+     {
+       "id": "idempotency-outbox",
+       "tab": "1. 下单到支付的防重与不丢单",
+-      "tldr": "一句话说人话：用本地事务表 Outbox 保证“订单落库就一定能发消息”，下游按 OrderId 建唯一索引保证“消息重发也不会重复扣款”。",
++      "tldr": "用本地事务表 Outbox 保证“订单落库就一定能发消息”，下游按 OrderId 建唯一索引保证“消息重发也不会重复扣款”。",
+       "steps": [
+         {
+           "badge": "①",
+@@ -789,7 +789,7 @@
+     {
+       "id": "status-isolation",
+       "tab": "2. 为什么订单与支付状态要拆开",
+-      "tldr": "一句话说人话：一笔订单可能换卡付两次，第一次扣款失败不代表订单作废，所以必须把 OrderStatus 和 PaymentStatus 分开管。",
++      "tldr": "一笔订单可能换卡付两次，第一次扣款失败不代表订单作废，所以必须把 OrderStatus 和 PaymentStatus 分开管。",
+       "steps": [
+         {
+           "badge": "①",
+diff --git a/skills/flow-atlas/references/spec-schema.md b/skills/flow-atlas/references/spec-schema.md
+index 7a0dac9..828ab2d 100644
+--- a/skills/flow-atlas/references/spec-schema.md
++++ b/skills/flow-atlas/references/spec-schema.md
+@@ -2,7 +2,7 @@
+ 
+ `layout_flow.py`、`validate_flow.py`、`render_flow.py` 与 `build_atlas.py` 共同消费同一份 JSON 文件。
+ 
+-**目录**：[档位模式](#档位模式metamode) · [顶层结构](#顶层结构) · [字段说明](#字段说明)（[configs](#configs去重真实全量配置仓库) / [spine](#spine顶部主干阶段导览推荐) / [lanes](#lanes) / [services](#services虚线边界) / [nodes](#nodes) / [flow & sample](#结构化-flow-与步骤级数据样例sample) / [edges](#edges) / [concepts](#concepts) / [logicExplainers](#logicexplainers顶栏核心逻辑解读-多-tab-白话面板)） · [伪代码规范](#伪代码规范pseudocode-强制标准)
++**目录**：[档位模式](#档位模式metamode) · [顶层结构](#顶层结构) · [字段说明](#字段说明)（[configs](#configs去重真实全量配置仓库) / [spine](#spine顶部主干阶段导览推荐) / [lanes](#lanes) / [services](#services虚线边界) / [nodes](#nodes) / [flow & sample](#结构化-flow-与步骤级数据样例sample) / [edges](#edges) / [concepts](#concepts) / [logicExplainers](#logicexplainers顶栏核心逻辑解读-多-tab-解读面板)） · [伪代码规范](#伪代码规范pseudocode-强制标准)
+ 
+ ## 档位模式（`meta.mode`）
+ 
+@@ -15,7 +15,7 @@
+ | `pseudocode` | 仅复杂循环/分支/状态机核心节点填写 | 核心处理节点与关键转换边填写 |
+ | 连线说明 | 带 `label` 或跨服务转换边写 `plain`/`desc`/`flow`；同服务普通直连边可省略 | 涉及转换/过滤/映射的连线配齐 `flow[]` 与 `pseudocode` |
+ | `concepts` & `configs` | 核心实体/配置/枚举/ID，配置放 `configs{}` 去重 | 全量实体（含关键内存中间对象、`storage[]`/`fields[]`）与全量配置 |
+-| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 白话拆解、对比表与误区纠偏 |
++| `logicExplainers` | 0~2 个高价值核心机制 Tab（简单链路可省略） | 完整多 Tab 拆解、对比表与误区纠偏 |
+ 
+ > **大系统 `deep` 模式分块装配建议**：当链路跨越多个仓库或泳道时，优先先产出骨架（`meta` / `lanes` / `services` / `configs` / 核心 `concepts`），再按泳道分批生成 `nodes[]`、`edges[]` 与 `logicExplainers[]` 后由脚本合并，避免单次长输出截断或超时。
+ 
+@@ -102,7 +102,7 @@
+ | `x`, `y`, `w`, `h` | 否（自动布局可省） | 泳道背景框坐标与尺寸；省略后由 `layout_flow.py` / `build_atlas.py --auto-layout` 按泳道顺序与节点包络自动计算 |
+ | `bg`, `border`, `badgeBg`, `badgeFg` | 否 | 配色，默认蓝灰系 |
+ | `stageCode`, `subtitle` | 否 | 阶段编号徽标（如 `"阶段1"`）与阶段副标题摘要；提供任一阶段详情字段后，泳道角标自动附加 `i` 图标、顶部 `spine` 胶囊右侧附加 `详情 ↗` 按钮，支持点击展开阶段概述卡与 4-Tab 完整阶段详情弹窗（详情 / 实体与存储 / 配置 / 枚举） |
+-| `plain`, `inputs`, `outputs`, `source` | 否 | 阶段级大白话职责、阶段输入/输出边界与代码配置入口 |
++| `plain`, `inputs`, `outputs`, `source` | 否 | 阶段级简明职责、阶段输入/输出边界与代码配置入口 |
+ | `flow[]`, `pseudocode`, `details[]` | 否 | 阶段级处理步骤（支持 `nodeRef` 指向画布节点 `id` 一键直达、以及 `uses[]`/`sample`）、配套中文伪代码与关键约束列表 |
+ 
+ ### `services[]`（虚线边界）
+@@ -134,7 +134,7 @@
+ | `container` | 否 | `true` 表示父容器框，渲染在子节点下方 |
+ | `milestone` | 否 | `true` 表示主链路关键里程碑节点（橙色醒目高亮框），用于强化视觉主轴层级 |
+ | `mainline` | 否 | `true` 表示属于核心业务主线（供顶栏「仅看主线」一键淡化配置与旁路节点；全图均省略时自动将非 `config` 节点视为主线） |
+-| `plain` | 推荐（实体/配置必填） | **大白话说明**（1~3 句人话讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
++| `plain` | 推荐（实体/配置必填） | **简述说明**（1~3 句直白讲清「是什么、归谁控、和易混对象的区别」，不堆砌源码词；置顶渲染于右下角概述卡与弹窗左栏） |
+ | `source`, `desc`, `inputs`, `outputs` | 否 | 事实源、技术职责说明、上下游流向文本（正文内符号自动转为可点击链接；弹窗左栏将「上下游流向」展示在「处理步骤」之前，便于先看清交接边界再读步骤细节） |
+ | `configRef` / `configRefs[]` | 否（`config` 推荐） | 指向顶层 `configs{}` 的键名或键名列表，自动渲染为默认折叠、带元信息与一键复制的真实全量配置块 |
+ | `quickEntities[]` | 否 | 融合详情弹窗「实体与存储」Tab 与右下角概述卡快捷按钮绑定的 `entity` 概念 `id` 列表；省略时 `render_flow.py` 自动从关联 `entity` 概念推导 |
+@@ -196,7 +196,7 @@
+ | `id` | 是 | 连线唯一标识 |
+ | `from`, `to` | 是 | 起点与终点节点 `id` |
+ | `name` | 否 | 连线弹窗标题，如 `"OrderDraft → PaymentIntent 金额校验与映射"` |
+-| `plain` | 否 | 一句话大白话说明该连线到底完成了什么事 |
++| `plain` | 否 | 一句话说明该连线完成了什么事 |
+ | `label` | 否 | 画布上的可点击短标签 |
+ | `labelPos` | 否 | `[x, y]`，省略时由 `layout_flow.py` 自动搜索无碰撞走廊位（静态渲染默认取折线最长直线段中点） |
+ | `points` | 否 | `[[x1,y1], [x2,y2], ...]` 折线拐点，自动转二次贝塞尔圆角；省略时 `layout_flow.py` 自动分配列间通道或上下独立走廊避开中间节点，`render_flow.py` 直接按起终点生成正交折线 |
+@@ -209,7 +209,7 @@
+ | `id` | 是 | 概念唯一标识 |
+ | `cat` | 是 | 对应 `categories` 的 key（如 `entity`/`config`/`id`/`enum`/`transform`） |
+ | `name` | 是 | 规范名称（同时用于全文符号自动链接）。**按真实数据结构做概念归一化**（Map 叫 `*Map`/`*Index`、集合叫 `*Set`、缓存叫 `*Cache`，禁止把 Map 照搬历史代码命名成 `*Id`） |
+-| `plain` | 强烈要求（推荐全量填写） | **大白话说明**：用 1~3 句直白业务语言讲透「它是什么、谁决定它、和哪个容易混淆的词不同」，前端在概述卡、弹窗顶部与关联卡置顶渲染并纳入搜索（若概念做了归一化改名，在此注明「代码原变量为 `...`」） |
++| `plain` | 强烈要求（推荐全量填写） | **简述说明**：用 1~3 句直白业务语言讲透「它是什么、谁决定它、和哪个容易混淆的词不同」，前端在概述卡、弹窗顶部与关联卡置顶渲染并纳入搜索（若概念做了归一化改名，在此注明「代码原变量为 `...`」） |
+ | `alias` | 否 | 1:1 等价的原代码/表字段别名。**约束**：① 标量 ID/Key 与内存索引 Map、容器与元素对象严禁共用同一概念的 `alias`（避免点击符号错跳）；② 文件路径/行号放 `source` 而非 `alias`；③ 避免在中英混排备注里夹带裸英文泛词；④ `cat="transform"` 的 `alias` 仅作可读摘要展示，不参与全局符号自动链接注册 |
+ | `source` | 否（`config` 必填） | 文件路径、表名或**配置具体存放位置** |
+ | `nodes[]` | 是 | 关联的画布节点 `id` 列表（用于高亮定位） |
+@@ -221,7 +221,7 @@
+ | `values` | 否 | 仅 `enum` 使用：`[["取值", "名称", "说明"], ...]`（若不同枚举存在数值重号，务必在 `plain` 显式区分） |
+ | `fromTo`, `why` | 否 | 仅 `transform` 使用：转换路径与架构演进原因 |
+ 
+-### `logicExplainers[]`（顶栏「核心逻辑解读 ✦」多 Tab 白话面板）
++### `logicExplainers[]`（顶栏「核心逻辑解读 ✦」多 Tab 解读面板）
+ 
+ 用于集中拆解画布上难以单靠方块讲透的隐形核心机制（离线组合三步、启动期预计算、跨段 ID 接力、嵌套回调、多级缓存、新旧架构对照、降级门禁等）。每个对象渲染为一个 Tab：
+ 
+@@ -274,7 +274,7 @@
+ |---|---|---|
+ | `id` | 是 | Tab 唯一标识（可被其他 Tab 的 `jumps` 引用） |
+ | `tab` | 是 | 顶部 Tab 按钮标题（如 `"1. 规则组合与子集校验"`） |
+-| `tldr` | 是 | 一句话白话总结（顶部靛蓝高亮条，不堆砌源码字段名） |
++| `tldr` | 是 | 一句话结论（顶部靛蓝高亮条，不堆砌源码字段名） |
+ | `steps[]` | 否 | 2~4 步横向分步卡（`badge`, `title`, `body`, 可选 `code`, `highlight`） |
+ | `demos[]` | 否 | 白板推演 / 对照区；每个 demo 支持可选 `table`（`headers[]`, `rows[][]`）、可选 `boxes[]`（`title`, `tone: info\|ok\|bad\|warn`, `body`, 可选 `chips[]`, `code`）、可选 `code` 及可选 `foldableConfigs[]`（引用 `configRef` 或内联 `{title, source, content, open}`，自动渲染为默认折叠的全量配置块） |
+ | `myths[]` | 否 | 误区纠偏对比卡（`no`, `yes`, `detail`） |
+diff --git a/skills/flow-atlas/references/ui-principles.md b/skills/flow-atlas/references/ui-principles.md
+index 3c74ad0..673b642 100644
+--- a/skills/flow-atlas/references/ui-principles.md
++++ b/skills/flow-atlas/references/ui-principles.md
+@@ -38,7 +38,7 @@
+    - 提供 `pseudocode` 时，在步骤区右上角提供 **`[ 文本流程 | 伪代码 ]`** 一键切换；伪代码严格采用 [spec-schema.md](spec-schema.md) 定义的**语言无关标准中文伪代码**（`←`、`如果...则...结束如果`、`对于...执行...结束对于`、`当...时执行...结束当`、`算法...结束算法`），拒绝具体语言语法噪音。
+    - 对前后数据形态发生关键转换的步骤（如批量规则展开前后、编码/映射前后），在步骤右侧挂带图标的 **`数据样例`** 按钮，点击就地展开前后对照卡，不挤占常规阅读版面。
+ 
+-8. **顶栏「核心逻辑解读 ✦」多 Tab 白话面板（消灭“天书”）**
++8. **顶栏「核心逻辑解读 ✦」多 Tab 解读面板**
+    - 位于工具栏「隐藏服务」按钮紧邻左侧（`logicExplainers` 非空时自动渲染）。
+    - 专门收拢藏在启动期预计算、跨段 ID 接力、嵌套回调、缓存生效窗口、新旧架构对照与降级门禁里的隐形机制。
+-   - 每个 Tab 遵循**白话优先**结构：一句话人话总结（不先扔字段名）→ 3~4 步分步卡 → 白板实例推演（对照表/芯片状态盒）→ 常见误区纠偏（❌ 误解 vs ✅ 真实）→ 底部一键定位画布节点/概念卡。
++   - 每个 Tab 遵循**结论优先**结构：一句话结论（不先扔字段名）→ 3~4 步分步卡 → 白板实例推演（对照表/芯片状态盒）→ 常见误区纠偏（❌ 误解 vs ✅ 真实）→ 底部一键定位画布节点/概念卡。
+diff --git a/skills/flow-atlas/scripts/export_md.py b/skills/flow-atlas/scripts/export_md.py
+index ced0ef7..cfaa872 100644
+--- a/skills/flow-atlas/scripts/export_md.py
++++ b/skills/flow-atlas/scripts/export_md.py
+@@ -181,7 +181,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
+             f"# {ent['name']}\n",
+         ]
+         if ent.get("plain"):
+-            body.append(f"> **大白话**：{ent['plain']}\n")
++            body.append(f"> **简述**：{ent['plain']}\n")
+         body.extend([
+             f"## 核心定义\n\n{ent.get('desc', '')}\n",
+             f"## 事实源与代码位置\n\n- **来源**：`{ent.get('source', '待核实')}`",
+@@ -232,7 +232,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
+         for cfg in configs:
+             secs.append(f"## {cfg['name']}\n")
+             if cfg.get("plain"):
+-                secs.append(f"> **大白话**：{cfg['plain']}\n")
++                secs.append(f"> **简述**：{cfg['plain']}\n")
+             secs.append(f"- **存放位置**：`{cfg.get('source', '待核实')}`")
+             if cfg.get("alias"):
+                 secs.append(f"- **别名**：`{cfg['alias']}`")
+@@ -306,7 +306,7 @@ def export_bundle(spec_path: Path, out_dir: Path, prefix: str | None = None, lin
+                 title_part = f"{n['entity']}（{n['name']}）" if n.get("name") else n["entity"]
+                 secs.append(f"### {title_part}\n")
+                 if n.get("plain"):
+-                    secs.append(f"> **大白话**：{linkify_entities(n['plain'], entity_links, link_style)}\n")
++                    secs.append(f"> **简述**：{linkify_entities(n['plain'], entity_links, link_style)}\n")
+                 if n.get("source"):
+                     secs.append(f"- **实现位置**：`{n['source']}`")
+                 if n.get("inputs"):
+diff --git a/skills/flow-atlas/scripts/render_flow.py b/skills/flow-atlas/scripts/render_flow.py
+index b80a458..994b59a 100644
+--- a/skills/flow-atlas/scripts/render_flow.py
++++ b/skills/flow-atlas/scripts/render_flow.py
+@@ -221,7 +221,7 @@ def render_logic_explainers(explainers, configs_map=None):
+     n_tabs = len(explainers)
+     btn_html = (
+         f'<button class="btn-logic" id="btn-open-logic" '
+-        f'title="用白话与实操例题拆解画布背后的 {n_tabs} 大核心机制">核心逻辑解读 ✦</button>'
++        f'title="用简明步骤与实例拆解画布背后的 {n_tabs} 大核心机制">核心逻辑解读 ✦</button>'
+     )
+     tabs_html = []
+     panels_html = []
+@@ -333,7 +333,7 @@ def render_logic_explainers(explainers, configs_map=None):
+ 
+     modal_html = (
+         '<div class="logic-backdrop" id="logic-backdrop" aria-hidden="true">'
+-        '<div class="logic-modal" role="dialog" aria-modal="true" aria-label="核心逻辑白话解读">'
++        '<div class="logic-modal" role="dialog" aria-modal="true" aria-label="核心逻辑解读">'
+         '<div class="logic-head">'
+         '<div class="logic-head-top">'
+         '<div>'

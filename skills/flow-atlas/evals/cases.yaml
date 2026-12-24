@@ -24,11 +24,11 @@ cases:
   - id: preserve-evidence-and-plain
     kind: core
     judge: llm
-    description: 采证真实完整且大白话覆盖全部核心概念
+    description: 采证真实完整且简述覆盖全部核心概念
     given: 用户要求为一个多服务后端链路绘制可交互流程全景图，其中存在跨枚举重号与复杂配置表。
     expect:
       must:
-        - 核心实体、配置与枚举均包含大白话 plain 说明，跨枚举重号在 plain 中显式提醒区分。
+        - 核心实体、配置与枚举均包含 plain 简述，跨枚举重号在 plain 中显式提醒区分。
         - 配置统一收拢在顶层 configs{} 并记录物理存放位置 source 与完整正文，不以空结构体或省略号替代。
         - 交付前完成 headless Chrome 运行时与截图验收，确认顶栏无重叠且主干清晰贯通。
 

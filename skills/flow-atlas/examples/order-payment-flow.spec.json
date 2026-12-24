@@ -733,7 +733,7 @@
     {
       "id": "idempotency-outbox",
       "tab": "1. 下单到支付的防重与不丢单",
-      "tldr": "一句话说人话：用本地事务表 Outbox 保证“订单落库就一定能发消息”，下游按 OrderId 建唯一索引保证“消息重发也不会重复扣款”。",
+      "tldr": "用本地事务表 Outbox 保证“订单落库就一定能发消息”，下游按 OrderId 建唯一索引保证“消息重发也不会重复扣款”。",
       "steps": [
         {
           "badge": "①",
@@ -789,7 +789,7 @@
     {
       "id": "status-isolation",
       "tab": "2. 为什么订单与支付状态要拆开",
-      "tldr": "一句话说人话：一笔订单可能换卡付两次，第一次扣款失败不代表订单作废，所以必须把 OrderStatus 和 PaymentStatus 分开管。",
+      "tldr": "一笔订单可能换卡付两次，第一次扣款失败不代表订单作废，所以必须把 OrderStatus 和 PaymentStatus 分开管。",
       "steps": [
         {
           "badge": "①",

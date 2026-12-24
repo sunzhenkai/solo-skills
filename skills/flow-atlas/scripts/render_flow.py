@@ -221,7 +221,7 @@ def render_logic_explainers(explainers, configs_map=None):
     n_tabs = len(explainers)
     btn_html = (
         f'<button class="btn-logic" id="btn-open-logic" '
-        f'title="用白话与实操例题拆解画布背后的 {n_tabs} 大核心机制">核心逻辑解读 ✦</button>'
+        f'title="用简明步骤与实例拆解画布背后的 {n_tabs} 大核心机制">核心逻辑解读 ✦</button>'
     )
     tabs_html = []
     panels_html = []
@@ -333,7 +333,7 @@ def render_logic_explainers(explainers, configs_map=None):
 
     modal_html = (
         '<div class="logic-backdrop" id="logic-backdrop" aria-hidden="true">'
-        '<div class="logic-modal" role="dialog" aria-modal="true" aria-label="核心逻辑白话解读">'
+        '<div class="logic-modal" role="dialog" aria-modal="true" aria-label="核心逻辑解读">'
         '<div class="logic-head">'
         '<div class="logic-head-top">'
         '<div>'
