@@ -84,6 +84,10 @@ class Way2BetterContractTest(unittest.TestCase):
         self.assertIn("以 `agent-docs` 指导与审阅正文，经 `skill-upgrader` 走", SKILL)
         self.assertIn("`agent-docs`（内容指导与审阅）+ `skill-upgrader`（审计流程）", ROUTE)
 
+    def test_l6_guards_reusable_first_run_workflow_fallback_to_l5(self) -> None:
+        self.assertIn("未达 L3 门槛时的保底落点", ROUTE)
+        self.assertIn("因未满 L3 证据直接丢进 L6 而未回落 L5", ROUTE)
+
 
 if __name__ == "__main__":
     unittest.main()
