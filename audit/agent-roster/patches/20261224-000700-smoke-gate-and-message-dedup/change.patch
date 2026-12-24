@@ -1,0 +1,249 @@
+diff --git a/skills/agent-roster/scripts/collect_handoff.py b/skills/agent-roster/scripts/collect_handoff.py
+index f4cd971..5061de9 100644
+--- a/skills/agent-roster/scripts/collect_handoff.py
++++ b/skills/agent-roster/scripts/collect_handoff.py
+@@ -16,28 +16,13 @@ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parent))
+ from _roster import load_run_status  # noqa: E402
+-from run_status import RUNS_ROOT, classify  # noqa: E402
++from run_status import RUNS_ROOT, classify, extract_final_text, load_events  # noqa: E402
+ 
+ MIN_EXPECTED_CHARS = 200  # 低于此长度的「完成」值得人工复核
+ 
+ 
+ def final_text(run_dir: Path) -> str:
+-    chunks: list[str] = []
+-    for line in (run_dir / "run.ndjson").read_text(encoding="utf-8", errors="replace").splitlines():
+-        line = line.strip()
+-        if not line:
+-            continue
+-        try:
+-            event = json.loads(line)
+-        except json.JSONDecodeError:
+-            continue
+-        update = (event.get("params") or {}).get("update") or {}
+-        if update.get("sessionUpdate") != "agent_message_chunk":
+-            continue
+-        content = update.get("content") or {}
+-        if content.get("type") == "text":
+-            chunks.append(content.get("text", ""))
+-    return "".join(chunks)
++    return extract_final_text(load_events(run_dir / "run.ndjson"))
+ 
+ 
+ def strip_think(text: str) -> str:
+diff --git a/skills/agent-roster/scripts/run_status.py b/skills/agent-roster/scripts/run_status.py
+index caa8d56..60304d7 100755
+--- a/skills/agent-roster/scripts/run_status.py
++++ b/skills/agent-roster/scripts/run_status.py
+@@ -54,13 +54,29 @@ def result_for(events: list[dict], request_id: object) -> dict | None:
+ 
+ 
+ def extract_final_text(events: list[dict]) -> str:
++    """提取最终 assistant 文本，并去重同 messageId 在 usage_update 后的完整重放块。"""
+     chunks: list[str] = []
++    accumulated: dict[str, str] = {}
++    seen_usage_after: set[str] = set()
+     for event in events:
+         update = (event.get("params") or {}).get("update") or {}
+-        if update.get("sessionUpdate") == "agent_message_chunk":
+-            content = update.get("content") or {}
+-            if content.get("type") == "text":
+-                chunks.append(content.get("text", ""))
++        kind = update.get("sessionUpdate")
++        if kind == "usage_update":
++            seen_usage_after.update(accumulated.keys())
++            continue
++        if kind != "agent_message_chunk":
++            continue
++        content = update.get("content") or {}
++        if content.get("type") != "text":
++            continue
++        text = content.get("text", "")
++        message_id = update.get("messageId")
++        if isinstance(message_id, str) and message_id:
++            prev = accumulated.get(message_id, "")
++            if message_id in seen_usage_after and prev and text == prev:
++                continue
++            accumulated[message_id] = prev + text
++        chunks.append(text)
+     return "".join(chunks)
+ 
+ 
+diff --git a/skills/agent-roster/scripts/smoke_gate.py b/skills/agent-roster/scripts/smoke_gate.py
+index b09d969..c3b5633 100644
+--- a/skills/agent-roster/scripts/smoke_gate.py
++++ b/skills/agent-roster/scripts/smoke_gate.py
+@@ -50,6 +50,13 @@ def endpoint_mentioned_as_target(text: str, endpoint: str) -> bool:
+     return re.search(pat, text) is not None
+ 
+ 
++def model_mentioned_as_target(text: str, model: str) -> bool:
++    for m in re.finditer(r"(?m)^(?:-\s*)?(?:\*\*)?Model(?:\*\*)?\s*[:：]\s*(.+)$", text):
++        if model_mentioned(m.group(1), model):
++            return True
++    return False
++
++
+ def trace_hits(endpoint: str, model: str | None) -> list[str]:
+     td = traces_dir()
+     if not td.is_dir():
+@@ -59,7 +66,7 @@ def trace_hits(endpoint: str, model: str | None) -> list[str]:
+         t = f.read_text(encoding="utf-8", errors="replace")
+         if not endpoint_mentioned_as_target(t, endpoint):
+             continue
+-        if model and not model_mentioned(t, model):
++        if model and not model_mentioned_as_target(t, model):
+             continue
+         if not re.search(r"Outcome:\s*completed", t):
+             continue
+diff --git a/skills/agent-roster/tests/test_scripts_reliability.py b/skills/agent-roster/tests/test_scripts_reliability.py
+index 546434f..815abb6 100644
+--- a/skills/agent-roster/tests/test_scripts_reliability.py
++++ b/skills/agent-roster/tests/test_scripts_reliability.py
+@@ -119,6 +119,42 @@ class SmokeGatePrecisionTest(unittest.TestCase):
+                 self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-5"), ["t1.md"])
+                 self.assertEqual(smoke_gate.trace_hits("host-b/codex", "gpt-5"), [])
+ 
++    def test_model_mentioned_only_in_body_does_not_bypass_smoke_gate(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            traces = Path(tmp) / "traces"
++            traces.mkdir()
++            (traces / "t-body-warn.md").write_text(
++                "# trace\n"
++                "- Endpoint: host-a/codex\n"
++                "- Model: gpt-6-astra\n"
++                "- Outcome: completed\n\n"
++                "## 实际结果\n"
++                "- 首次尝试默认模型 gpt-6.3-astra 报 400 不在目录中，改用 gpt-6-astra 成功。\n",
++                encoding="utf-8",
++            )
++            (traces / "t-no-model-header.md").write_text(
++                "# trace\n"
++                "- Endpoint: host-a/codex\n"
++                "- Outcome: completed\n\n"
++                "## 实际结果\n"
++                "- 正文顺带提到 gpt-6.3-astra。\n",
++                encoding="utf-8",
++            )
++            (traces / "t-bold-backtick.md").write_text(
++                "# trace\n"
++                "- Endpoint: host-a/codex\n"
++                "- **Model**: `gpt-6-astra`\n"
++                "- Outcome: completed\n",
++                encoding="utf-8",
++            )
++            with mock.patch.object(smoke_gate, "traces_dir", return_value=traces):
++                self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-6.3-astra"), [])
++                self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-6"), [])
++                self.assertEqual(
++                    smoke_gate.trace_hits("host-a/codex", "gpt-6-astra"),
++                    ["t-body-warn.md", "t-bold-backtick.md"],
++                )
++
+ 
+ class RetryAndKindRegistryTest(unittest.TestCase):
+     def test_qoder_registered_in_shared_roster_maps(self) -> None:
+@@ -450,6 +486,101 @@ class RunStatusFailureDetectionTest(unittest.TestCase):
+             self.assertEqual(rep["state"], "done")
+             self.assertIsNone(rep["error"])
+ 
++    def test_same_message_id_replay_after_usage_update_is_deduplicated(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            run_dir = self._write_run(
++                Path(tmp),
++                "smoke-claude-replay",
++                {
++                    "endpoint": "example-host/claude",
++                    "kind": "claude",
++                    "model": "example-model",
++                    "started_at": 100.0,
++                    "timeout_seconds": 120,
++                    "smoke": True,
++                },
++                [
++                    {"jsonrpc": "2.0", "id": 0, "result": {}},
++                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
++                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
++                    {
++                        "jsonrpc": "2.0",
++                        "method": "session/update",
++                        "params": {"update": {"sessionUpdate": "usage_update", "used": 100}},
++                    },
++                    {
++                        "jsonrpc": "2.0",
++                        "method": "session/update",
++                        "params": {
++                            "update": {
++                                "sessionUpdate": "agent_message_chunk",
++                                "messageId": "mid-1",
++                                "content": {"type": "text", "text": "ok"},
++                            }
++                        },
++                    },
++                    {
++                        "jsonrpc": "2.0",
++                        "method": "session/update",
++                        "params": {"update": {"sessionUpdate": "usage_update", "used": 102}},
++                    },
++                    {
++                        "jsonrpc": "2.0",
++                        "method": "session/update",
++                        "params": {
++                            "update": {
++                                "sessionUpdate": "agent_message_chunk",
++                                "messageId": "mid-1",
++                                "content": {"type": "text", "text": "ok"},
++                            }
++                        },
++                    },
++                    {
++                        "jsonrpc": "2.0",
++                        "method": "session/update",
++                        "params": {"update": {"sessionUpdate": "usage_update", "used": 102}},
++                    },
++                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
++                ],
++            )
++            rep = run_status.classify(run_dir, now=110.0)
++            self.assertEqual(rep["state"], "done")
++            self.assertIsNone(rep["error"])
++            self.assertEqual(rep["final_text_length"], 2)
++            self.assertEqual(collect_handoff.final_text(run_dir), "ok")
++
++    def test_streaming_chunks_and_distinct_messages_are_preserved(self) -> None:
++        # 同 messageId 流式分片后遇 usage_update 重放整条累积文本 -> 去重
++        streamed_with_replay = [
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "hel"}}}},
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "lo"}}}},
++            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "hello"}}}},
++        ]
++        self.assertEqual(run_status.extract_final_text(streamed_with_replay), "hello")
++
++        # 同 messageId 未跨 usage_update 的重复内容属正常流式分片 -> 保留
++        same_chunk_no_usage = [
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "ha"}}}},
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "ha"}}}},
++        ]
++        self.assertEqual(run_status.extract_final_text(same_chunk_no_usage), "haha")
++
++        # 不同 messageId 或缺失 messageId 即使文本相同也不误去重
++        distinct_ids = [
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m3", "content": {"type": "text", "text": "ok"}}}},
++            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m4", "content": {"type": "text", "text": "ok"}}}},
++        ]
++        self.assertEqual(run_status.extract_final_text(distinct_ids), "okok")
++
++        no_message_id = [
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}},
++            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
++            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}},
++        ]
++        self.assertEqual(run_status.extract_final_text(no_message_id), "okok")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

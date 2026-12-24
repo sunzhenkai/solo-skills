@@ -54,13 +54,29 @@ def result_for(events: list[dict], request_id: object) -> dict | None:
 
 
 def extract_final_text(events: list[dict]) -> str:
+    """提取最终 assistant 文本，并去重同 messageId 在 usage_update 后的完整重放块。"""
     chunks: list[str] = []
+    accumulated: dict[str, str] = {}
+    seen_usage_after: set[str] = set()
     for event in events:
         update = (event.get("params") or {}).get("update") or {}
-        if update.get("sessionUpdate") == "agent_message_chunk":
-            content = update.get("content") or {}
-            if content.get("type") == "text":
-                chunks.append(content.get("text", ""))
+        kind = update.get("sessionUpdate")
+        if kind == "usage_update":
+            seen_usage_after.update(accumulated.keys())
+            continue
+        if kind != "agent_message_chunk":
+            continue
+        content = update.get("content") or {}
+        if content.get("type") != "text":
+            continue
+        text = content.get("text", "")
+        message_id = update.get("messageId")
+        if isinstance(message_id, str) and message_id:
+            prev = accumulated.get(message_id, "")
+            if message_id in seen_usage_after and prev and text == prev:
+                continue
+            accumulated[message_id] = prev + text
+        chunks.append(text)
     return "".join(chunks)
 
 

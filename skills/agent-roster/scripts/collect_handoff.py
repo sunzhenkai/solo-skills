@@ -16,28 +16,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _roster import load_run_status  # noqa: E402
-from run_status import RUNS_ROOT, classify  # noqa: E402
+from run_status import RUNS_ROOT, classify, extract_final_text, load_events  # noqa: E402
 
 MIN_EXPECTED_CHARS = 200  # 低于此长度的「完成」值得人工复核
 
 
 def final_text(run_dir: Path) -> str:
-    chunks: list[str] = []
-    for line in (run_dir / "run.ndjson").read_text(encoding="utf-8", errors="replace").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        update = (event.get("params") or {}).get("update") or {}
-        if update.get("sessionUpdate") != "agent_message_chunk":
-            continue
-        content = update.get("content") or {}
-        if content.get("type") == "text":
-            chunks.append(content.get("text", ""))
-    return "".join(chunks)
+    return extract_final_text(load_events(run_dir / "run.ndjson"))
 
 
 def strip_think(text: str) -> str:

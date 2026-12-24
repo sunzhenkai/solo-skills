@@ -50,6 +50,13 @@ def endpoint_mentioned_as_target(text: str, endpoint: str) -> bool:
     return re.search(pat, text) is not None
 
 
+def model_mentioned_as_target(text: str, model: str) -> bool:
+    for m in re.finditer(r"(?m)^(?:-\s*)?(?:\*\*)?Model(?:\*\*)?\s*[:：]\s*(.+)$", text):
+        if model_mentioned(m.group(1), model):
+            return True
+    return False
+
+
 def trace_hits(endpoint: str, model: str | None) -> list[str]:
     td = traces_dir()
     if not td.is_dir():
@@ -59,7 +66,7 @@ def trace_hits(endpoint: str, model: str | None) -> list[str]:
         t = f.read_text(encoding="utf-8", errors="replace")
         if not endpoint_mentioned_as_target(t, endpoint):
             continue
-        if model and not model_mentioned(t, model):
+        if model and not model_mentioned_as_target(t, model):
             continue
         if not re.search(r"Outcome:\s*completed", t):
             continue

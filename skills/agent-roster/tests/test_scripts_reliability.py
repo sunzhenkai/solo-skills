@@ -119,6 +119,42 @@ class SmokeGatePrecisionTest(unittest.TestCase):
                 self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-5"), ["t1.md"])
                 self.assertEqual(smoke_gate.trace_hits("host-b/codex", "gpt-5"), [])
 
+    def test_model_mentioned_only_in_body_does_not_bypass_smoke_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            traces = Path(tmp) / "traces"
+            traces.mkdir()
+            (traces / "t-body-warn.md").write_text(
+                "# trace\n"
+                "- Endpoint: host-a/codex\n"
+                "- Model: gpt-6-astra\n"
+                "- Outcome: completed\n\n"
+                "## 实际结果\n"
+                "- 首次尝试默认模型 gpt-6.3-astra 报 400 不在目录中，改用 gpt-6-astra 成功。\n",
+                encoding="utf-8",
+            )
+            (traces / "t-no-model-header.md").write_text(
+                "# trace\n"
+                "- Endpoint: host-a/codex\n"
+                "- Outcome: completed\n\n"
+                "## 实际结果\n"
+                "- 正文顺带提到 gpt-6.3-astra。\n",
+                encoding="utf-8",
+            )
+            (traces / "t-bold-backtick.md").write_text(
+                "# trace\n"
+                "- Endpoint: host-a/codex\n"
+                "- **Model**: `gpt-6-astra`\n"
+                "- Outcome: completed\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(smoke_gate, "traces_dir", return_value=traces):
+                self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-6.3-astra"), [])
+                self.assertEqual(smoke_gate.trace_hits("host-a/codex", "gpt-6"), [])
+                self.assertEqual(
+                    smoke_gate.trace_hits("host-a/codex", "gpt-6-astra"),
+                    ["t-body-warn.md", "t-bold-backtick.md"],
+                )
+
 
 class RetryAndKindRegistryTest(unittest.TestCase):
     def test_qoder_registered_in_shared_roster_maps(self) -> None:
@@ -449,6 +485,101 @@ class RunStatusFailureDetectionTest(unittest.TestCase):
             rep = run_status.classify(good, now=110.0)
             self.assertEqual(rep["state"], "done")
             self.assertIsNone(rep["error"])
+
+    def test_same_message_id_replay_after_usage_update_is_deduplicated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(
+                Path(tmp),
+                "smoke-claude-replay",
+                {
+                    "endpoint": "example-host/claude",
+                    "kind": "claude",
+                    "model": "example-model",
+                    "started_at": 100.0,
+                    "timeout_seconds": 120,
+                    "smoke": True,
+                },
+                [
+                    {"jsonrpc": "2.0", "id": 0, "result": {}},
+                    {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1"}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {}},
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {"update": {"sessionUpdate": "usage_update", "used": 100}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "messageId": "mid-1",
+                                "content": {"type": "text", "text": "ok"},
+                            }
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {"update": {"sessionUpdate": "usage_update", "used": 102}},
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "messageId": "mid-1",
+                                "content": {"type": "text", "text": "ok"},
+                            }
+                        },
+                    },
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {"update": {"sessionUpdate": "usage_update", "used": 102}},
+                    },
+                    {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}},
+                ],
+            )
+            rep = run_status.classify(run_dir, now=110.0)
+            self.assertEqual(rep["state"], "done")
+            self.assertIsNone(rep["error"])
+            self.assertEqual(rep["final_text_length"], 2)
+            self.assertEqual(collect_handoff.final_text(run_dir), "ok")
+
+    def test_streaming_chunks_and_distinct_messages_are_preserved(self) -> None:
+        # 同 messageId 流式分片后遇 usage_update 重放整条累积文本 -> 去重
+        streamed_with_replay = [
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "hel"}}}},
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "lo"}}}},
+            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "hello"}}}},
+        ]
+        self.assertEqual(run_status.extract_final_text(streamed_with_replay), "hello")
+
+        # 同 messageId 未跨 usage_update 的重复内容属正常流式分片 -> 保留
+        same_chunk_no_usage = [
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "ha"}}}},
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "text", "text": "ha"}}}},
+        ]
+        self.assertEqual(run_status.extract_final_text(same_chunk_no_usage), "haha")
+
+        # 不同 messageId 或缺失 messageId 即使文本相同也不误去重
+        distinct_ids = [
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m3", "content": {"type": "text", "text": "ok"}}}},
+            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "messageId": "m4", "content": {"type": "text", "text": "ok"}}}},
+        ]
+        self.assertEqual(run_status.extract_final_text(distinct_ids), "okok")
+
+        no_message_id = [
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}},
+            {"params": {"update": {"sessionUpdate": "usage_update", "used": 10}}},
+            {"params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}},
+        ]
+        self.assertEqual(run_status.extract_final_text(no_message_id), "okok")
 
 
 if __name__ == "__main__":
