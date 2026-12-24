@@ -66,7 +66,7 @@ description: "以可审计 patch 更新已有 Skill（update）、升级自进�
 
 ## 工作流（两模式共用）
 
-update / self-upgrade 共用 7 步（模式门禁与定位 → 提案 → 风险 → 先写 patch → 校验与门禁 → 应用与验证 → 写结果）及 Progress 清单：**选定模式后先读** [references/workflow.md](references/workflow.md)。
+update / self-upgrade 共用 7 步（模式门禁与定位 → 提案 → 风险 → 隔离起草与测试 → 生成 patch、正向校验与确认 → 应用与复验 → 写结果）及 Progress 清单：**选定模式后先读** [references/workflow.md](references/workflow.md)。
 
 ## 模式：update
 

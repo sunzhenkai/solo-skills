@@ -90,7 +90,8 @@ index 1111111..2222222 100644
 
 - `git apply --check --recount`: pass | fail
 - `git diff --check`: pass | fail | not-run
-- target tests: <命令与结果，或 not-available>
+- draft tests: <应用前的测试和门禁结果，或 not-available>
+- target tests: <应用后复验命令与结果，或 not-available>
 - privacy check: pass | fail
 - mode check: pass | fail
 
@@ -101,11 +102,11 @@ index 1111111..2222222 100644
 
 ## 状态规则
 
-- `proposed`：patch 已生成，尚未应用或正在等待确认。
+- `proposed`：提案已建立，尚未尝试应用。草稿测试或正向校验失败时仍为 `proposed`。
 - `applied`：patch 已成功应用且验证通过。
-- `failed`：应用或验证失败；停止继续修改生产内容。
+- `failed`：尝试应用或应用后复验失败，停止继续修改生产内容。
 
-已生成的 patch 目录是审计记录。若 proposed patch 尚未应用，可以在同一目录修正 `change.patch`；一旦应用尝试已经发生，不再改写该目录，后续修复创建新 patch。
+已生成的 patch 目录是审计记录。若 proposed patch 尚未应用，可以在同一目录从通过测试的草稿重新生成 `change.patch`；一旦应用尝试已经发生，不再改写该目录，后续修复创建新 patch。
 
 ## 目录规则（原 SKILL.md「Patch 目录协议」）
 

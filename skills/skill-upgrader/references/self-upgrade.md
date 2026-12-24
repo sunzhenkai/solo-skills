@@ -18,9 +18,10 @@ my-skill/
 ├── SKILL.md
 ├── examples/
 ├── evals/
-├── experience/
-└── patches/          # 本轮与后续审计记录（本模式创建的首轮 patch 即在此）
+└── experience/
 ```
+
+本轮审计记录写入 `<audit-dir>/patches/<patch-id>/`，按 `patch-protocol.md` 的目录规则定位。
 
 目录模板、Eval schema、注入指针（SKILL.md 已逐个直链）：
 

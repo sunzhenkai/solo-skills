@@ -1,0 +1,91 @@
+diff --git a/skills/skill-upgrader/references/evolve.md b/skills/skill-upgrader/references/evolve.md
+index f94ae5a..5f0e029 100644
+--- a/skills/skill-upgrader/references/evolve.md
++++ b/skills/skill-upgrader/references/evolve.md
+@@ -75,16 +75,15 @@ Experience
+ 
+ 优先关注重复出现的问题。
+ 
+-一次偶然失败通常不足以修改 Skill。
++一次执行中的多条反馈仍只算一次执行。
+ 
+ ---
+ 
+ ## 2. 判断是否值得进化
+ 
+-只有满足以下条件之一才提出 Skill 改进：
++至少两次独立的真实执行支持同一稳定模式，才评估改进价值。满足此前提后，提案还需说明至少一项改进。
+ 
+-- 同类问题重复出现
+-- 出现明确且可复用的规则
++- 可以提炼明确且可复用的规则
+ - 可以通过 Skill instructions 避免失败
+ - 可以增加一个可靠的验证步骤
+ - 可以增加一个稳定的例子
+diff --git a/skills/skill-upgrader/references/self-upgrade.md b/skills/skill-upgrader/references/self-upgrade.md
+index 4107319..18652f3 100644
+--- a/skills/skill-upgrader/references/self-upgrade.md
++++ b/skills/skill-upgrader/references/self-upgrade.md
+@@ -18,10 +18,11 @@ my-skill/
+ ├── SKILL.md
+ ├── examples/
+ ├── evals/
+-├── experience/
+-└── patches/          # 本轮与后续审计记录（本模式创建的首轮 patch 即在此）
++└── experience/
+ ```
+ 
++本轮审计记录写入 `<audit-dir>/patches/<patch-id>/`，按 `patch-protocol.md` 的目录规则定位。
++
+ 目录模板、Eval schema、注入指针（SKILL.md 已逐个直链）：
+ 
+ - `layout.md` — 复制清单
+diff --git a/skills/skill-upgrader/references/workflow.md b/skills/skill-upgrader/references/workflow.md
+index 0ec232b..34bfc91 100644
+--- a/skills/skill-upgrader/references/workflow.md
++++ b/skills/skill-upgrader/references/workflow.md
+@@ -47,7 +47,7 @@ Progress:
+ 
+ 只在草稿中修改提案列出的文件，保持改动未暂存。新增文件先在草稿根执行 `git add -N -- <新增文件…>`，让空文件和其他新文件都进入 diff。
+ 
+-改到被别处引用的规则时，grep 一遍读者（唯一真源 / 执行侧 phase 文档 / 模板 / 其他 Skill），同轮一并更新，避免悬空引用；目标 Skill 自带契约测试时，同轮补一条守卫断言——别把「测试没红」当成「规则已守卫」。
++改动规则时检索引用方，按提案同步更新目标 Skill 内的引用，已有契约测试时补相应断言。对未获授权的其他 Skill，只列出影响。已获授权的其他 Skill 各建独立 patch，在各自提案的 Conflict check 中互相注明。
+ 
+ 在草稿根完成以下检查，全部通过后才生成 patch。
+ 
+diff --git a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+index 3a9a591..f69bf13 100644
+--- a/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
++++ b/skills/skill-upgrader/tests/test_skill_upgrader_contract.py
+@@ -56,6 +56,13 @@ class EvolveContract(unittest.TestCase):
+         self.assertNotIn("  SKILL.md          # 候选正文", evolve)
+         self.assertIn("用候选 `SKILL.md.candidate` 覆盖生产稿", evolve)
+ 
++    def test_repeated_evidence_precedes_benefits(self) -> None:
++        evolve = (ROOT / "references" / "evolve.md").read_text(encoding="utf-8")
++        criteria = evolve.split("## 2. 判断是否值得进化")[1].split("## 3.")[0]
++        self.assertIn("至少两次独立的真实执行支持同一稳定模式", criteria)
++        self.assertIn("满足此前提后", criteria)
++        self.assertIn("no-evolve", criteria)
++
+     def test_no_auto_evolution(self) -> None:
+         self.assertIn("禁止自动进化", CORPUS)
+         self.assertIn("禁止单次失败直接改 `SKILL.md`", CORPUS)
+@@ -89,6 +96,17 @@ class UpdateContract(unittest.TestCase):
+             self.assertNotIn("<skill-dir>/patches/", text)
+             self.assertNotIn("<skill-dir>/evolutions/", text)
+ 
++    def test_readers_outside_target_need_separate_authorized_patches(self) -> None:
++        workflow = (ROOT / "references" / "workflow.md").read_text(encoding="utf-8")
++        self.assertIn("已获授权的其他 Skill 各建独立 patch", workflow)
++        self.assertIn("Conflict check 中互相注明", workflow)
++
++    def test_self_upgrade_layout_separates_audit_records(self) -> None:
++        text = (ROOT / "references" / "self-upgrade.md").read_text(encoding="utf-8")
++        layout = text.split("升级后：", 1)[1].split("```", 2)[1]
++        self.assertNotIn("patches/", layout)
++        self.assertIn("<audit-dir>/patches/<patch-id>/", text)
++
+     def test_missing_patches_dir_created_on_demand(self) -> None:
+         self.assertIn("mkdir -p", CORPUS)
+ 

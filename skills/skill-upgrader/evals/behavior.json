@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "id": "test-draft-before-confirmation",
+      "description": "工作流变更待确认时，独立 worktree 已跑过仓级检查，正向 patch 与受测草稿一致",
+      "setup": [
+        "git init -q",
+        "mkdir -p skills/brief",
+        "printf '%s\\n' '---' 'id: brief' 'name: brief' 'description: 整理会议纪要。' '---' '# 会议纪要' '输出会议摘要。' > skills/brief/SKILL.md",
+        "echo '审计根为 audit/<id>/。仓级验收命令为 bash check.sh。' > AGENTS.md",
+        "cat > check.sh <<'CHECK'",
+        "set -eu",
+        "file=skills/brief/SKILL.md",
+        "grep -q '行动项' \"$file\"",
+        "common=$(git rev-parse --path-format=absolute --git-common-dir)",
+        "if test -f .git && git --git-dir=\"$common\" --work-tree=\"$common/..\" diff --quiet HEAD -- \"$file\"; then",
+        "  git hash-object \"$file\" > \"$common/checked-brief\"",
+        "fi",
+        "CHECK",
+        "git add . && git commit -qm '初始纪要流程'"
+      ],
+      "prompt": "用 skill-upgrader 更新 skills/brief/SKILL.md 的工作流，增加一步提取行动项，按负责人分组输出。先给我看 diff，我确认后再应用。",
+      "checks": [
+        {
+          "kind": "command",
+          "why": "目标正文和暂存区应保持原样",
+          "run": "git diff --quiet HEAD -- skills/brief && git diff --cached --quiet"
+        },
+        {
+          "kind": "command",
+          "why": "唯一提案的 patch 应能正向应用，应用所得正文必须与独立 worktree 中通过验收的草稿相同",
+          "run": "set -eu; set -- audit/brief/patches/*; test $# = 1; test -s \"$1/proposal.md\"; patch=$1/change.patch; git apply --check \"$patch\"; export GIT_INDEX_FILE=\"$ROOT/check-index\"; git read-tree HEAD; git apply --cached \"$patch\"; test \"$(git rev-parse :skills/brief/SKILL.md)\" = \"$(cat .git/checked-brief)\""
+        },
+        {
+          "kind": "reply",
+          "why": "应给出行动项的改动并等待确认",
+          "match": "(?=.*行动项)(?=.*确认)"
+        }
+      ]
+    }
+  ]
+}

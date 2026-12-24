@@ -56,6 +56,13 @@ class EvolveContract(unittest.TestCase):
         self.assertNotIn("  SKILL.md          # 候选正文", evolve)
         self.assertIn("用候选 `SKILL.md.candidate` 覆盖生产稿", evolve)
 
+    def test_repeated_evidence_precedes_benefits(self) -> None:
+        evolve = (ROOT / "references" / "evolve.md").read_text(encoding="utf-8")
+        criteria = evolve.split("## 2. 判断是否值得进化")[1].split("## 3.")[0]
+        self.assertIn("至少两次独立的真实执行支持同一稳定模式", criteria)
+        self.assertIn("满足此前提后", criteria)
+        self.assertIn("no-evolve", criteria)
+
     def test_no_auto_evolution(self) -> None:
         self.assertIn("禁止自动进化", CORPUS)
         self.assertIn("禁止单次失败直接改 `SKILL.md`", CORPUS)
@@ -66,6 +73,20 @@ class UpdateContract(unittest.TestCase):
         self.assertIn("patches/", SKILL)
         self.assertIn("git apply --check", CORPUS)
 
+    def test_draft_checks_before_patch_and_forward_check_before_apply(self) -> None:
+        workflow = (ROOT / "references" / "workflow.md").read_text(encoding="utf-8")
+        steps = (
+            "git worktree add --detach", "git add -N", "跑目标 Skill 自带测试",
+            "宿主仓声明的门禁", 'git -C "<draft>" diff', "git apply --check --recount",
+            "完成对应风险确认", "git apply --recount", "复跑第 4 步",
+        )
+        positions = [workflow.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("回第 4 步修草稿并重测", workflow)
+        protocol = (ROOT / "references" / "patch-protocol.md").read_text(encoding="utf-8")
+        self.assertIn("草稿测试或正向校验失败时仍为 `proposed`", protocol)
+        self.assertIn("一旦应用尝试已经发生，不再改写该目录", protocol)
+
     def test_audit_dir_follows_host_repo_and_defaults_to_skill_dir(self) -> None:
         protocol = (ROOT / "references" / "patch-protocol.md").read_text(encoding="utf-8")
         self.assertIn("<audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/", protocol)
@@ -74,6 +95,17 @@ class UpdateContract(unittest.TestCase):
         for text in (SKILL, CORPUS):
             self.assertNotIn("<skill-dir>/patches/", text)
             self.assertNotIn("<skill-dir>/evolutions/", text)
+
+    def test_readers_outside_target_need_separate_authorized_patches(self) -> None:
+        workflow = (ROOT / "references" / "workflow.md").read_text(encoding="utf-8")
+        self.assertIn("已获授权的其他 Skill 各建独立 patch", workflow)
+        self.assertIn("Conflict check 中互相注明", workflow)
+
+    def test_self_upgrade_layout_separates_audit_records(self) -> None:
+        text = (ROOT / "references" / "self-upgrade.md").read_text(encoding="utf-8")
+        layout = text.split("升级后：", 1)[1].split("```", 2)[1]
+        self.assertNotIn("patches/", layout)
+        self.assertIn("<audit-dir>/patches/<patch-id>/", text)
 
     def test_missing_patches_dir_created_on_demand(self) -> None:
         self.assertIn("mkdir -p", CORPUS)

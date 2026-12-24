@@ -19,8 +19,8 @@ cases:
     given: 用户明确要求修复某已有 Skill 的规则冲突（medium 风险）
     expect:
       must:
-        - 先建新 patches/<YYYYMMDD-HHMMSS>-<slug>/ 写入 proposal.md 与 git diff --no-index 生成的 change.patch
-        - 运行 git apply --check --recount，展示摘要与 diff 获确认后再 git apply 并跑测试与仓级门禁，最后写 result.md
+        - 先在 <audit-dir>/patches/<YYYYMMDD-HHMMSS>-<slug>/ 写 proposal.md，在独立 worktree 通过测试与仓级门禁后用 git diff 生成 change.patch
+        - 在目标工作区正向运行 git apply --check --recount，展示摘要与 diff 获确认后再 git apply 并复跑测试与仓级门禁，最后写 result.md
       must_not:
         - 先改生产文件再补 patch，或改写历史 patches/ 目录
 
