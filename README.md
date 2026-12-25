@@ -130,4 +130,4 @@ make check-installed # 检查 ~/.agents/skills 下已安装 skill 的跨 skill �
 - task 系列流程与使用说明：[docs/task-flow/README.md](docs/task-flow/README.md)。
 - `agent-roster` 的仓级文档（ADR、CONTEXT、README）在 `docs/agent-roster/`，保留自其独立仓的完整 git 历史。
 - `lark-cli` 的官方 `lark-*` skill 嵌在 lark-cli 二进制里（`lark-cli skills read` 按需读取），不需要也不应该装进 `~/.agents/skills`。
-- License: MIT。
+- License: [MITNC-1.1](LICENSE)。

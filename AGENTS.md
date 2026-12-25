@@ -6,7 +6,7 @@
 
 ## 这是什么
 
-sunzhenkai 的第一方 Agent Skills 集合（公开仓，MIT）：任务流编排、交付闭环、角色评审、跨 agent 委派、代码/仓库/知识工具链。**无业务代码、无构建**——git 真相只有 `skills/<id>/`。skill 清单与用途见 `README.md`。
+sunzhenkai 的第一方 Agent Skills 集合（公开仓，MITNC-1.1）：任务流编排、交付闭环、角色评审、跨 agent 委派、代码/仓库/知识工具链。**无业务代码、无构建**——git 真相只有 `skills/<id>/`。skill 清单与用途见 `README.md`。
 
 - 根目录 `.claude/skills -> ../skills` 是整目录单软链，仅为本仓开发时在 Claude Code 里即时生效，不是安装路径。
 - 安装方式见 README「安装」一节（`npx skills` / GitHub 上游源消费如 `senv skill` / Makefile）；`skills-lock.json`、`.agents/` 已 gitignore。

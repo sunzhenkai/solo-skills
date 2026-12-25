@@ -81,4 +81,4 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 ## License
 
-遵循仓库根目录的 [MIT License](../../LICENSE)。
+遵循仓库根目录的 [MITNC-1.1](../../LICENSE)。
